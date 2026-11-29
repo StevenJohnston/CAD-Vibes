@@ -147,12 +147,13 @@ function showToast(msg, isError = false) {
 // =========================================================================
 const SLIDER_GROUPS = {
   kinematics: [
-    { key: 'bladeOD', label: 'Diamond Blade OD', min: 110, max: 190, step: 1, unit: 'mm', decimals: 0 },
+    { key: 'bladeOD', label: 'Diamond Blade OD', min: 115, max: 190, step: 1, unit: 'mm', decimals: 0 },
     { key: 'bladeThickness', label: 'Blade Thickness', min: 1.2, max: 3.0, step: 0.1, unit: 'mm', decimals: 1 },
-    { key: 'driveWheelOD', label: 'Drive Wheel Groove Ø', min: 26, max: 46, step: 1, unit: 'mm', decimals: 0 },
-    { key: 'idlerWheelOD', label: 'Guide Roller Groove Ø', min: 22, max: 36, step: 0.5, unit: 'mm', decimals: 1 },
-    { key: 'drivenPulleyTeeth', label: 'Driven GT2 Pulley Teeth', min: 40, max: 76, step: 2, unit: 'T', decimals: 0 },
-    { key: 'motorPulleyTeeth', label: 'Motor GT2 Pulley Teeth', min: 16, max: 30, step: 2, unit: 'T', decimals: 0 }
+    { key: 'primaryBeltThick', label: 'Primary C-Belt Thickness', min: 2.2, max: 4.8, step: 0.2, unit: 'mm', decimals: 1 },
+    { key: 'driveWheelOD', label: 'Rear Belt Drive Pulley Ø', min: 26, max: 42, step: 1, unit: 'mm', decimals: 0 },
+    { key: 'idlerWheelOD', label: 'Belt Return Idlers Ø (5×)', min: 20, max: 32, step: 0.5, unit: 'mm', decimals: 1 },
+    { key: 'drivenPulleyTeeth', label: 'Motor GT2 Driven Teeth', min: 40, max: 76, step: 2, unit: 'T', decimals: 0 },
+    { key: 'motorPulleyTeeth', label: 'Motor GT2 Pinion Teeth', min: 16, max: 30, step: 2, unit: 'T', decimals: 0 }
   ],
   chassis: [
     { key: 'tableWidth', label: 'Worktable Width', min: 150, max: 240, step: 2, unit: 'mm', decimals: 0 },
@@ -279,9 +280,9 @@ function updateHudAndBadges() {
 
   els.hudEnvelope.textContent = `${m.overallWidthMm.toFixed(0)}×${m.overallDepthMm.toFixed(0)}×${m.overallHeightMm.toFixed(0)} mm`;
   els.hudThroat.textContent = `${m.usableThroatDepthMm.toFixed(0)} × ${m.usableThroatHeightMm.toFixed(0)} mm`;
-  els.hudBelt.textContent = `GT2-${kin.beltLengthMm}mm (${kin.gearRatio.toFixed(1)}:1)`;
+  els.hudBelt.textContent = `C-Belt ~${Math.round(m.primaryBeltLengthMm)}mm (${m.primaryBeltWrapDeg.toFixed(0)}°) • GT2-${kin.motorBeltLengthMm}mm`;
   els.hudSpeed.textContent = `~${Math.round(m.bladeRpm)} RPM (${m.bladeSurfaceMps.toFixed(1)} m/s)`;
-  els.hudDry.textContent = `+${m.shaftAboveWaterMm.toFixed(1)} mm`;
+  els.hudDry.textContent = `+${m.motorAboveWaterMm.toFixed(0)} mm`;
   els.hudWeight.textContent = `~${estFilamentGrams} g`;
 
   if (validation.allWatertight) {

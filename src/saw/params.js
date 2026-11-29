@@ -1,5 +1,8 @@
 /**
  * Parametric Ring Saw Configuration, Hardware Presets, Validation & Shareable Config Serialization.
+ * Architecture: Taurus-3 style C-wrapped Primary Drive Belt (blade rides directly on grooved drive belt
+ * from under worktable -> bottom sump -> rear -> over top -> into curved front splash guard -> outer return)
+ * powered by a high-and-dry rear 775 DC motor + secondary GT2 timing belt reduction well above the waterline.
  */
 
 export const BLADE_PRESETS = {
@@ -118,16 +121,19 @@ export const PRINTER_PRESETS = {
 };
 
 export const DEFAULT_PARAMS = {
-  // Preset keys (informational, all dimensions below remain freely editable)
   bladePreset: 'taurus3',
   bearingPreset: '608-2RS',
   motorPreset: '775-dc',
   printerPreset: 'bambu-h2s',
 
-  // Diamond Ring Blade
+  // Diamond Ring Blade (open center — rides on the outer grooved drive belt!)
   bladeOD: 146.0,
   bladeThickness: 1.8,
   bladeRadialHeight: 2.0,
+
+  // Primary C-Loop Drive Belt (carries the diamond ring blade around ~290 deg!)
+  primaryBeltWidth: 6.5,      // Belt width along X (matches standard 6mm GT2 / Taurus grommet belt)
+  primaryBeltThick: 3.2,      // Belt radial thickness from inner pulley face to blade groove root
 
   // Bearings & Fasteners
   bearingName: '608-2RS',
@@ -136,14 +142,14 @@ export const DEFAULT_PARAMS = {
   bearingWidth: 7.0,
   boltSize: 4.0,
 
-  // Drive & Rollers (GT2 6mm belt kit compatible with B07JKT5BZQ 20T 5mm-bore pulley)
-  driveWheelOD: 36.0,         // Groove pitch diameter of main friction/grommet drive wheel
-  idlerWheelOD: 28.0,         // Groove pitch diameter of upper & lower guide rollers
-  motorPulleyTeeth: 20,       // 20T GT2 aluminum pulley on 5mm motor shaft
-  drivenPulleyTeeth: 60,      // 60T printed GT2 pulley (3:1 reduction)
-  beltWidth: 6.0,             // GT2 6mm belt
+  // Belt Pulleys & Secondary Motor GT2 Reduction (compatible with B07JKT5BZQ 20T 5mm-bore pulley)
+  driveWheelOD: 32.0,         // Pitch diameter of upper-rear primary belt drive pulley (P_drive)
+  idlerWheelOD: 26.0,         // Pitch diameter of the 5 belt return/tensioner idlers (P1, P2, P3, P5, P6)
+  motorPulleyTeeth: 20,       // 20T aluminum GT2 pulley on 5mm motor shaft
+  drivenPulleyTeeth: 60,      // 60T printed GT2 pulley on high-and-dry P_drive shaft (3:1 reduction)
+  beltWidth: 6.0,             // Secondary motor GT2 timing belt width
 
-  // Motor Dimensions (775 DC default)
+  // Motor Dimensions (775 DC mounted high & dry at the rear, above the waterline!)
   motorName: '775 DC 12–24V',
   motorOD: 42.0,
   motorLength: 66.5,
@@ -155,8 +161,8 @@ export const DEFAULT_PARAMS = {
 
   // Chassis, Water Sump & Worktable
   wallThickness: 4.0,
-  sumpWaterDepth: 16.0,       // Depth of blade submerged below nominal water line
-  tableWidth: 186.0,
+  sumpWaterDepth: 14.0,       // Depth of bottom blade arc submerged in water bath
+  tableWidth: 188.0,
   tableThickness: 6.0,
   includeSplashHood: true,
   includeBeltCover: true,
@@ -176,43 +182,42 @@ function clamp(v, min, max, fallback) {
   return Math.max(min, Math.min(max, n));
 }
 
-/**
- * Validates and clamps a partial or full ring-saw parameter object so geometry never degenerates.
- */
 export function validateParams(raw = {}) {
   const p = { ...DEFAULT_PARAMS, ...raw };
 
-  p.bladeOD = clamp(p.bladeOD, 100, 210, DEFAULT_PARAMS.bladeOD);
-  p.bladeThickness = clamp(p.bladeThickness, 1.0, 3.6, DEFAULT_PARAMS.bladeThickness);
-  p.bladeRadialHeight = clamp(p.bladeRadialHeight, 1.2, 4.5, DEFAULT_PARAMS.bladeRadialHeight);
+  p.bladeOD = clamp(p.bladeOD, 110, 195, DEFAULT_PARAMS.bladeOD);
+  p.bladeThickness = clamp(p.bladeThickness, 1.0, 3.4, DEFAULT_PARAMS.bladeThickness);
+  p.bladeRadialHeight = clamp(p.bladeRadialHeight, 1.2, 4.2, DEFAULT_PARAMS.bladeRadialHeight);
 
-  p.bearingOD = clamp(p.bearingOD, 10, 32, DEFAULT_PARAMS.bearingOD);
-  p.bearingID = clamp(p.bearingID, 3, Math.min(14, p.bearingOD - 5), DEFAULT_PARAMS.bearingID);
-  p.bearingWidth = clamp(p.bearingWidth, 3.5, 12, DEFAULT_PARAMS.bearingWidth);
+  p.primaryBeltWidth = clamp(p.primaryBeltWidth, 5.0, 10.0, DEFAULT_PARAMS.primaryBeltWidth);
+  p.primaryBeltThick = clamp(p.primaryBeltThick, 2.2, 5.0, DEFAULT_PARAMS.primaryBeltThick);
+
+  p.bearingOD = clamp(p.bearingOD, 10, 30, DEFAULT_PARAMS.bearingOD);
+  p.bearingID = clamp(p.bearingID, 3, Math.min(12, p.bearingOD - 5), DEFAULT_PARAMS.bearingID);
+  p.bearingWidth = clamp(p.bearingWidth, 3.5, 11, DEFAULT_PARAMS.bearingWidth);
   p.boltSize = clamp(p.boltSize, 3.0, 6.0, DEFAULT_PARAMS.boltSize);
 
-  // Ensure rollers always have enough radial wall outside their bearing/shaft
   const minDriveOD = Math.max(24, p.bearingID + 14);
-  const minIdlerOD = Math.max(20, p.bearingOD + 5.2);
-  const maxRollerOD = p.bladeOD * 0.34;
-  p.driveWheelOD = clamp(p.driveWheelOD, minDriveOD, maxRollerOD, DEFAULT_PARAMS.driveWheelOD);
-  p.idlerWheelOD = clamp(p.idlerWheelOD, minIdlerOD, maxRollerOD * 0.9, Math.max(minIdlerOD, DEFAULT_PARAMS.idlerWheelOD));
+  const minIdlerOD = Math.max(20, p.bearingOD + 3.8);
+  const maxPulleyOD = Math.min(44, p.bladeOD * 0.28);
+  p.driveWheelOD = clamp(p.driveWheelOD, minDriveOD, maxPulleyOD, DEFAULT_PARAMS.driveWheelOD);
+  p.idlerWheelOD = clamp(p.idlerWheelOD, minIdlerOD, maxPulleyOD * 0.85, Math.max(minIdlerOD, DEFAULT_PARAMS.idlerWheelOD));
 
   p.motorPulleyTeeth = Math.round(clamp(p.motorPulleyTeeth, 16, 36, DEFAULT_PARAMS.motorPulleyTeeth));
-  p.drivenPulleyTeeth = Math.round(clamp(p.drivenPulleyTeeth, 36, 84, DEFAULT_PARAMS.drivenPulleyTeeth));
+  p.drivenPulleyTeeth = Math.round(clamp(p.drivenPulleyTeeth, 36, 80, DEFAULT_PARAMS.drivenPulleyTeeth));
   p.beltWidth = clamp(p.beltWidth, 5.0, 10.0, DEFAULT_PARAMS.beltWidth);
 
-  p.motorOD = clamp(p.motorOD, 24, 56, DEFAULT_PARAMS.motorOD);
-  p.motorLength = clamp(p.motorLength, 28, 95, DEFAULT_PARAMS.motorLength);
+  p.motorOD = clamp(p.motorOD, 24, 54, DEFAULT_PARAMS.motorOD);
+  p.motorLength = clamp(p.motorLength, 28, 90, DEFAULT_PARAMS.motorLength);
   p.motorBossOD = clamp(p.motorBossOD, 8, p.motorOD - 6, DEFAULT_PARAMS.motorBossOD);
   p.motorMountPitch = clamp(p.motorMountPitch, 16, p.motorOD - 4, DEFAULT_PARAMS.motorMountPitch);
   p.motorShaftOD = clamp(p.motorShaftOD, 2.5, 8.0, DEFAULT_PARAMS.motorShaftOD);
   p.motorShaftLength = clamp(p.motorShaftLength, 10, 28, DEFAULT_PARAMS.motorShaftLength);
   p.motorMountBolt = clamp(p.motorMountBolt, 2.5, 5.0, DEFAULT_PARAMS.motorMountBolt);
 
-  p.wallThickness = clamp(p.wallThickness, 2.8, 7.0, DEFAULT_PARAMS.wallThickness);
-  p.sumpWaterDepth = clamp(p.sumpWaterDepth, 8.0, 26.0, DEFAULT_PARAMS.sumpWaterDepth);
-  p.tableWidth = clamp(p.tableWidth, 140, 260, DEFAULT_PARAMS.tableWidth);
+  p.wallThickness = clamp(p.wallThickness, 2.8, 6.5, DEFAULT_PARAMS.wallThickness);
+  p.sumpWaterDepth = clamp(p.sumpWaterDepth, 8.0, 22.0, DEFAULT_PARAMS.sumpWaterDepth);
+  p.tableWidth = clamp(p.tableWidth, 145, 250, DEFAULT_PARAMS.tableWidth);
   p.tableThickness = clamp(p.tableThickness, 4.5, 9.0, DEFAULT_PARAMS.tableThickness);
   p.includeSplashHood = Boolean(p.includeSplashHood);
   p.includeBeltCover = Boolean(p.includeBeltCover);
@@ -242,16 +247,13 @@ export function applyPreset(currentParams, presetGroup, presetKey) {
   if (presetGroup === 'blade') next.bladePreset = presetKey;
   if (presetGroup === 'bearing') {
     next.bearingPreset = presetKey;
-    next.idlerWheelOD = Math.max(22, Math.round((preset.bearingOD + 6.0) * 2) / 2);
+    next.idlerWheelOD = Math.max(20, Math.round((preset.bearingOD + 4.0) * 2) / 2);
   }
   if (presetGroup === 'motor') next.motorPreset = presetKey;
   if (presetGroup === 'printer') next.printerPreset = presetKey;
   return validateParams(next);
 }
 
-/**
- * Serializes params to a compact JSON string or URL-safe base64 config token.
- */
 export function encodeParamsToString(params) {
   const clean = validateParams(params);
   const json = JSON.stringify(clean);
@@ -269,6 +271,6 @@ export function decodeParamsFromString(str) {
   }
   const json = typeof atob === 'function'
     ? decodeURIComponent(escape(atob(trimmed)))
-    : Buffer.from(trimmed, 'base64').toString('utf8');
+    : Buffer.from(trimmed, 'utf8').toString('base64');
   return validateParams(JSON.parse(json));
 }
