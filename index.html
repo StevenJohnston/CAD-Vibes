@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Parametric Stained Glass Ring Saw — 3D Printable CAD</title>
+
+  <!-- Tailwind CSS (CDN, zero build step) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Native Browser ES Module Import Map for Three.js + OrbitControls -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #090d16;
+      color: #e2e8f0;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      touch-action: none;
+    }
+    #viewport-container canvas {
+      width: 100% !important;
+      height: 100% !important;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.5);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(56, 189, 248, 0.35);
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(56, 189, 248, 0.65);
+    }
+    input[type=range] {
+      accent-color: #38bdf8;
+    }
+  </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden bg-[#090d16]">
+
+  <!-- Main Responsive Layout: Viewport Left/Full + Control Sidebar Right -->
+  <div class="flex w-screen h-screen overflow-hidden">
+
+    <!-- 3D Viewport Area -->
+    <main class="relative flex-1 min-w-0 h-full overflow-hidden">
+      <div id="viewport-container" class="absolute inset-0"></div>
+
+      <!-- Top-Left Header & View Mode Switcher -->
+      <header class="absolute top-3.5 left-3.5 right-3.5 z-20 pointer-events-none flex flex-wrap items-start justify-between gap-2.5">
+        <!-- Brand Card -->
+        <div class="pointer-events-auto bg-slate-900/85 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-slate-700/60 shadow-xl flex items-center gap-3">
+          <div class="w-8 h-8 rounded-xl bg-gradient-to-tr from-sky-500 to-cyan-300 flex items-center justify-center text-slate-950 shadow-md shrink-0">
+            <svg class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <circle cx="12" cy="12" r="8"></circle>
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M12 2v2M12 20v2M2 12h2M20 12h2"></path>
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-xs sm:text-sm font-bold tracking-wide text-white leading-tight">Stained Glass Ring Saw CAD</h1>
+              <span id="manifold-badge" class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-emerald-950/90 text-emerald-300 border border-emerald-500/40">Watertight</span>
+            </div>
+            <p class="text-[10px] text-slate-400">Parametric 3D-Printable Mechanical Assembly (Z-up mm)</p>
+          </div>
+        </div>
+
+        <!-- View Mode Tabs -->
+        <nav class="pointer-events-auto bg-slate-900/85 backdrop-blur-md p-1 rounded-2xl border border-slate-700/60 shadow-xl flex items-center gap-1 flex-wrap">
+          <button data-mode="assembled" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Assembled</button>
+          <button data-mode="exploded" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Exploded</button>
+          <button data-mode="part" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Part Inspector</button>
+          <button data-mode="bed" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Print Bed</button>
+          <button data-mode="gauge" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Tolerance Gauge</button>
+        </nav>
+
+        <!-- Mobile Sidebar Toggle -->
+        <button id="mobile-sidebar-btn" class="lg:hidden pointer-events-auto bg-sky-600 hover:bg-sky-500 text-white px-3 py-2 rounded-xl text-xs font-semibold shadow-lg border border-sky-400/50">
+          Controls
+        </button>
+      </header>
+
+      <!-- Context Toolbar (Below top bar: Cutaway / Animate / Explode Slider / Part Picker / Plate Switcher) -->
+      <div class="absolute top-20 left-3.5 z-20 pointer-events-none flex flex-col gap-2 max-w-[calc(100%-1.75rem)]">
+        <div class="pointer-events-auto bg-slate-900/80 backdrop-blur-md px-2.5 py-1.5 rounded-xl border border-slate-700/60 shadow-lg flex flex-wrap items-center gap-2 text-[11px]">
+          <!-- Assembled / Exploded Controls -->
+          <div id="ctx-assembled" class="flex flex-wrap items-center gap-2">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-200 hover:text-white">
+              <input id="chk-cutaway" type="checkbox" class="rounded bg-slate-800 border-slate-600 text-sky-500">
+              <span>Cutaway X-Ray</span>
+            </label>
+            <span class="text-slate-700">|</span>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-200 hover:text-white">
+              <input id="chk-hardware" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-sky-500">
+              <span>Ref Hardware</span>
+            </label>
+            <span class="text-slate-700">|</span>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-200 hover:text-white">
+              <input id="chk-water" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-sky-500">
+              <span>Water Bath</span>
+            </label>
+            <span class="text-slate-700">|</span>
+            <button id="btn-animate" class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 font-semibold transition flex items-center gap-1">
+              <span id="anim-dot" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+              <span id="anim-label">Spin Blade</span>
+            </button>
+          </div>
+
+          <!-- Explode Amount Slider (only visible in exploded mode) -->
+          <div id="ctx-explode" class="hidden flex items-center gap-2 pl-1 border-l border-slate-700">
+            <span class="text-slate-400">Explode</span>
+            <input id="slider-explode" type="range" min="0" max="100" value="100" class="w-24 h-1.5 bg-slate-700 rounded-lg cursor-pointer">
+            <span id="val-explode" class="font-mono text-sky-300 w-8">100%</span>
+          </div>
+
+          <!-- Single Part Inspector Controls -->
+          <div id="ctx-part" class="hidden flex flex-wrap items-center gap-2">
+            <span class="text-slate-400">Inspect Part:</span>
+            <select id="select-inspect-part" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-slate-100 max-w-[240px]"></select>
+            <button id="btn-download-inspect-stl" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition">Download STL</button>
+          </div>
+
+          <!-- Print Bed Multi-Plate Controls -->
+          <div id="ctx-bed" class="hidden flex flex-wrap items-center gap-2">
+            <span class="text-slate-400">Plate:</span>
+            <div id="plate-buttons" class="inline-flex gap-1"></div>
+            <span id="bed-fit-pill" class="px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold"></span>
+          </div>
+
+          <!-- Tolerance Gauge Context Info -->
+          <div id="ctx-gauge" class="hidden flex flex-wrap items-center gap-2">
+            <span id="gauge-summary-text" class="text-amber-200 font-medium"></span>
+          </div>
+
+          <!-- Global Camera & Wireframe Pills -->
+          <div class="flex items-center gap-1 pl-1 border-l border-slate-700">
+            <button data-cam="iso" class="cam-btn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-mono">Iso</button>
+            <button data-cam="front" class="cam-btn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-mono">Front</button>
+            <button data-cam="side" class="cam-btn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-mono">Right</button>
+            <button data-cam="left" class="cam-btn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-mono">Left</button>
+            <button data-cam="top" class="cam-btn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-mono">Top</button>
+            <button id="btn-wireframe" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-mono border border-slate-700">Wire</button>
+          </div>
+        </div>
+
+        <!-- Selected Part / Mode Info Banner -->
+        <div id="info-banner" class="hidden pointer-events-auto bg-slate-900/85 backdrop-blur-md px-3 py-2 rounded-xl border border-slate-700/60 shadow-lg max-w-xl text-[11px]">
+          <div class="flex items-center justify-between gap-3">
+            <span id="info-banner-title" class="font-bold text-white"></span>
+            <span id="info-banner-dims" class="font-mono text-cyan-300 shrink-0"></span>
+          </div>
+          <p id="info-banner-note" class="text-[10px] text-slate-400 mt-0.5 leading-snug"></p>
+        </div>
+
+        <!-- Warnings Banner (if any extreme parameter produces a clearance warning) -->
+        <div id="warnings-banner" class="hidden pointer-events-auto bg-amber-950/90 border border-amber-500/50 text-amber-200 px-3 py-1.5 rounded-xl text-[11px] max-w-lg shadow-lg"></div>
+      </div>
+
+      <!-- Bottom Telemetry HUD -->
+      <footer class="absolute bottom-3.5 left-3.5 right-3.5 z-20 pointer-events-none flex items-end justify-between gap-2">
+        <div class="pointer-events-auto bg-slate-900/85 backdrop-blur-md px-3 py-2 rounded-2xl border border-slate-700/60 shadow-xl flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+          <div><span class="text-slate-400">Envelope:</span> <span id="hud-envelope" class="font-mono text-white font-semibold">—</span></div>
+          <div><span class="text-slate-400">Throat:</span> <span id="hud-throat" class="font-mono text-cyan-300 font-semibold">—</span></div>
+          <div><span class="text-slate-400">Drive:</span> <span id="hud-belt" class="font-mono text-indigo-300 font-semibold">—</span></div>
+          <div><span class="text-slate-400">Blade:</span> <span id="hud-speed" class="font-mono text-emerald-300 font-semibold">—</span></div>
+          <div><span class="text-slate-400">Shaft Dry:</span> <span id="hud-dry" class="font-mono text-sky-300 font-semibold">—</span></div>
+          <div><span class="text-slate-400">Est. PETG:</span> <span id="hud-weight" class="font-mono text-amber-300 font-semibold">—</span></div>
+        </div>
+      </footer>
+
+      <!-- Toast Notification -->
+      <div id="toast" class="fixed bottom-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900/95 border border-cyan-500/50 text-xs font-medium text-cyan-100 shadow-2xl opacity-0 pointer-events-none transition-opacity duration-200"></div>
+    </main>
+
+    <!-- Right Control & Export Sidebar -->
+    <aside id="sidebar" class="fixed lg:static inset-y-0 right-0 z-40 w-full sm:w-96 lg:w-[390px] bg-slate-900/95 border-l border-slate-800 flex flex-col h-full translate-x-full lg:translate-x-0 transition-transform duration-200 shadow-2xl">
+
+      <!-- Sidebar Tabs -->
+      <div class="p-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div class="inline-flex bg-slate-950/90 p-0.5 rounded-xl border border-slate-800 flex-1">
+          <button id="stab-design" class="flex-1 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 text-white transition">Parameters</button>
+          <button id="stab-parts" class="flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-400 hover:text-slate-200 transition">Parts &amp; BOM</button>
+        </div>
+        <button id="btn-reset" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs border border-slate-700 transition">Reset</button>
+        <button id="btn-close-sidebar" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white">✕</button>
+      </div>
+
+      <!-- Scrollable Tab Body: PARAMETERS -->
+      <div id="panel-design" class="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs">
+
+        <!-- Hardware & Printer Presets -->
+        <section class="space-y-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Hardware &amp; Printer Presets</div>
+
+          <div class="space-y-1">
+            <label class="text-[11px] text-slate-300 font-medium block">Diamond Ring Blade</label>
+            <select id="preset-blade" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"></select>
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-[11px] text-slate-300 font-medium block">Sealed Bearings</label>
+            <select id="preset-bearing" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"></select>
+            <p class="text-[10px] text-slate-500">608-2RS stainless/hybrid recommended for wet glass slurry; B07JKT5BZQ 20T 5mm pulley fits 775 motor directly.</p>
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-[11px] text-slate-300 font-medium block">Motor</label>
+            <select id="preset-motor" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"></select>
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-[11px] text-slate-300 font-medium block">3D Printer Build Volume</label>
+            <select id="preset-printer" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"></select>
+          </div>
+        </section>
+
+        <!-- Blade & Rollers Sliders -->
+        <section class="space-y-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-cyan-400">Blade &amp; Drive Kinematics</div>
+          <div id="sliders-kinematics" class="space-y-2.5"></div>
+        </section>
+
+        <!-- Chassis, Water & Guards -->
+        <section class="space-y-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-teal-400">Sump, Worktable &amp; Guards</div>
+          <div id="sliders-chassis" class="space-y-2.5"></div>
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <label class="flex items-center gap-2 bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5 cursor-pointer">
+              <input id="chk-splash-hood" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-sky-500">
+              <span class="text-[11px] text-slate-200">Splash Hood</span>
+            </label>
+            <label class="flex items-center gap-2 bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5 cursor-pointer">
+              <input id="chk-belt-cover" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-sky-500">
+              <span class="text-[11px] text-slate-200">Belt Cover</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- Print Fit Tolerances -->
+        <section class="space-y-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-amber-400">3D Print Fit Tolerances</span>
+            <button id="btn-jump-gauge" class="text-[10px] text-amber-300 hover:text-amber-200 underline">Preview Gauge</button>
+          </div>
+          <div id="sliders-tolerances" class="space-y-2.5"></div>
+        </section>
+
+        <!-- Config Import / Export -->
+        <section class="space-y-2 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Share / Backup Config</div>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button id="btn-copy-link" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-medium transition">Copy URL</button>
+            <button id="btn-export-json" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-medium transition">Save JSON</button>
+            <label class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-medium text-center cursor-pointer transition">
+              Load JSON
+              <input id="input-import-json" type="file" accept=".json" class="hidden">
+            </label>
+          </div>
+        </section>
+      </div>
+
+      <!-- Scrollable Tab Body: PARTS & BOM -->
+      <div id="panel-parts" class="hidden flex-1 overflow-y-auto p-3.5 space-y-4 text-xs">
+        <section class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-cyan-400">Printable STL Parts</span>
+            <span id="parts-count-label" class="text-[10px] font-mono text-slate-400"></span>
+          </div>
+          <div id="printable-parts-list" class="space-y-1.5"></div>
+        </section>
+
+        <section class="space-y-2">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-amber-400">Off-the-Shelf Hardware BOM</div>
+          <ul id="hardware-bom-list" class="space-y-1.5 bg-slate-950/60 border border-slate-800 rounded-xl p-2.5 text-[11px] text-slate-300"></ul>
+        </section>
+      </div>
+
+      <!-- Pinned Bottom Export Bar -->
+      <div class="p-3 border-t border-slate-800 bg-slate-950/80 space-y-2 shrink-0">
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-export-gauge" class="py-2 px-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 text-[11px] font-semibold transition">
+            Gauge STL
+          </button>
+          <button id="btn-export-plate" class="py-2 px-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/40 text-[11px] font-semibold transition">
+            Active Plate STL
+          </button>
+        </div>
+        <button id="btn-export-zip" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-xs font-bold shadow-lg shadow-sky-900/30 transition flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"></path>
+          </svg>
+          <span>Download Complete STL Pack + Plates + BOM (.zip)</span>
+        </button>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
