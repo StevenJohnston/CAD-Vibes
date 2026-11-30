@@ -16,7 +16,8 @@ import {
   addTorus,
   addGroovedPulley,
   addToothedPulley,
-  addRevolveProfile
+  addRevolveProfile,
+  addStackedZLayers
 } from '../../cad/primitives.js';
 import { createPart } from '../../cad/part-contract.js';
 
@@ -75,20 +76,29 @@ export function buildBladeAndRollers(params, kin) {
   }
 
   // =========================================================================
-  // 2. NON-PRINTED REFERENCE: Primary C-Loop Grooved Drive Belt (X = 0)
-  //    Starts just under worktable (P1) -> bottom of ring (P2) -> around back (P3 -> P_drive)
-  //    -> over top arch (P5) -> down into curved front splash guard (P6) -> outer return loop!
+  // 2. NON-PRINTED REFERENCE: Primary C-Loop U-Grooved Drive Belt (X = 0)
+  //    Starts beneath under-table pinch bridge (P1) -> bottom sump (P2) -> rear (P3 -> P_drive)
+  //    -> over top arch (P5) -> curved front splash guard (P6) -> outer return loop!
+  //    Built as a true 3-layer U-grooved profile cradling the diamond ring blade OD!
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
-    const outer = ensureCCW2D(cleanPoly2D(kin.primaryBelt.outerLoop, 1e-3));
+    const outerGrooved = ensureCCW2D(cleanPoly2D(kin.primaryBelt.outerGroovedLoop, 1e-3));
+    const outerFlat = ensureCCW2D(cleanPoly2D(kin.primaryBelt.outerLoop, 1e-3));
     const inner = ensureCCW2D(cleanPoly2D(kin.primaryBelt.innerLoop, 1e-3));
-    mb.addExtrudedPolygonWithHoles(outer, [inner], 0, kin.primaryBeltW);
+    const grooveW = Math.min(kin.primaryBeltW - 2.2, kin.bladeThickness + 0.35);
+    const cheekW = Math.max(1.0, (kin.primaryBeltW - grooveW) * 0.5);
+
+    addStackedZLayers(mb, [
+      { zLow: 0, zHigh: cheekW, outer: outerGrooved, holes: [inner] },
+      { zLow: cheekW, zHigh: kin.primaryBeltW - cheekW, outer: outerFlat, holes: [inner] },
+      { zLow: kin.primaryBeltW - cheekW, zHigh: kin.primaryBeltW, outer: outerGrooved, holes: [inner] }
+    ]);
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
       id: 'ref_primary_c_belt',
-      name: `Primary C-Loop Ring Drive Belt (~${Math.round(kin.primaryBelt.perimeterMm)} mm, ${kin.primaryBelt.wrapDeg.toFixed(0)}° wrap)`,
+      name: `Primary C-Loop U-Grooved Drive Belt (~${Math.round(kin.primaryBelt.perimeterMm)} mm, ${kin.primaryBelt.wrapDeg.toFixed(0)}° wrap)`,
       category: 'hardware',
       filename: 'ref_primary_c_belt.stl',
       mesh: mb,
@@ -285,7 +295,7 @@ export function buildBladeAndRollers(params, kin) {
     const spacerLen = Math.max(3.0, kin.spineInnerX - hubEndX - 0.2);
     const mb = new ManifoldMeshBuilder();
     const innerR = kin.shaftClearanceR;
-    const outerR = Math.min(params.bearingID * 0.5 + 3.0, params.bearingOD * 0.5 - 2.0);
+    const outerR = Math.max(innerR + 1.35, Math.min(params.bearingID * 0.5 + 3.0, params.bearingOD * 0.5 - 1.2));
     addTube(mb, 0, 0, 0, spacerLen, outerR, innerR, 36, 0.35, 0.2);
     mb.ensureOutwardWinding();
     mb.shiftToBedOrigin(true);
@@ -316,7 +326,7 @@ export function buildBladeAndRollers(params, kin) {
     const startX = kin.beltPulleyWidth * 0.5;
     const spacerLen = Math.max(3.5, kin.spineInnerX - startX - 0.2);
     const innerR = kin.shaftClearanceR;
-    const outerR = Math.min(params.bearingID * 0.5 + 3.0, params.bearingOD * 0.5 - 2.0);
+    const outerR = Math.max(innerR + 1.35, Math.min(params.bearingID * 0.5 + 3.0, params.bearingOD * 0.5 - 1.2));
 
     idlerStations.forEach(({ st, exp }, idx) => {
       const mb = new ManifoldMeshBuilder();

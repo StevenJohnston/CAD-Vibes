@@ -21,6 +21,7 @@ import { buildHousingBase } from './parts/housing-base.js';
 import { buildMotorMount } from './parts/motor-mount.js';
 import { buildThroatArm } from './parts/throat-arm.js';
 import { buildBladeAndRollers } from './parts/blade-and-rollers.js';
+import { buildBladeGuides } from './parts/blade-guides.js';
 import { buildToleranceGauge } from './parts/tolerance-gauge.js';
 import { validateAssemblyManifold, getPrintableParts } from '../cad/part-contract.js';
 import { packMultiBedLayout } from '../cad/bed-packer.js';
@@ -62,7 +63,7 @@ function cwSweep(aStart, aEnd) {
  * Generates exact closed C-shaped Primary Drive Belt 2D inner & outer contours (in Y-Z blade plane)
  * plus exact total belt pitch-line perimeter in mm.
  */
-function solvePrimaryCBeltLoop(pulleys, bladeR, bladeCenterZ, beltThick) {
+function solvePrimaryCBeltLoop(pulleys, bladeR, bladeCenterZ, beltThick, grooveLipDepth = 0.65) {
   // pulleys ordered CCW along the inner blade wrap: [P1, P2, P3, P_drive, P5, P6]
   const n = pulleys.length;
   const rBladeOut = bladeR;
@@ -82,14 +83,15 @@ function solvePrimaryCBeltLoop(pulleys, bladeR, bladeCenterZ, beltThick) {
     segNormals[k] = outerTangentNormal(pulleys[k], pulleys[k - 1]);
   }
 
-  const buildFace = (isOuter) => {
+  const buildFace = (isOuter, lipExtra = 0) => {
     const pts = [];
-    const rOffset = isOuter ? beltThick : 0;
+    const rOffset = isOuter ? (beltThick + lipExtra) : 0;
 
     // 1. Inner C-arc hugging the diamond ring blade CCW from P1.theta -> P6.theta
     //    Notice: on the blade-contact side, the belt's OUTER (grooved) face touches `bladeR`,
+    //    its raised left/right groove cheeks reach `bladeR - lipExtra`,
     //    while its INNER (toothed/pulley) face sits at `bladeR + beltThick`!
-    const rArc = isOuter ? rBladeOut : rBeltIn;
+    const rArc = isOuter ? (rBladeOut - lipExtra) : rBeltIn;
     const thetaStart = pulleys[0].theta;
     const thetaEnd = pulleys[n - 1].theta;
     const arcSteps = 72;
@@ -126,14 +128,10 @@ function solvePrimaryCBeltLoop(pulleys, bladeR, bladeCenterZ, beltThick) {
     return pts;
   };
 
-  // Note topology of the two concentric loops:
-  // `outerLoop` (blade-side face + outer pulley wrap) is the OUTER boundary of the C-ring belt strip,
-  // while `innerLoop` (pulley-side face) is the INNER hole of the C-ring belt strip!
-  // Let's verify: around P6..P1, `isOuter=true` sits at `r + beltThick` (strictly OUTSIDE `r`),
-  // AND along the blade arc, `isOuter=true` sits at `bladeR` (strictly CLOSER to blade center than `bladeR + beltThick`, i.e., ALSO outside the C-ring's interior cavity!!).
-  // So `outerFace` strictly encloses `innerFace` EVERYWHERE along the entire closed C-loop!!
-  const outerLoop = buildFace(true);
-  const innerLoop = buildFace(false);
+  // Topology: outerGroovedLoop strictly encloses outerLoop, which strictly encloses innerLoop everywhere!
+  const outerGroovedLoop = buildFace(true, grooveLipDepth);
+  const outerLoop = buildFace(true, 0);
+  const innerLoop = buildFace(false, 0);
 
   // Compute exact pitch-line belt perimeter (midline of belt thickness)
   const midLoop = [];
@@ -151,8 +149,10 @@ function solvePrimaryCBeltLoop(pulleys, bladeR, bladeCenterZ, beltThick) {
   }
 
   return {
+    outerGroovedLoop,
     outerLoop,
     innerLoop,
+    grooveLipDepth,
     perimeterMm,
     wrapDeg: ((pulleys[n - 1].theta - pulleys[0].theta) * 180) / Math.PI
   };
@@ -173,14 +173,16 @@ export function computeSawKinematics(rawParams) {
 
   const primaryBeltW = p.primaryBeltWidth;
   const primaryBeltT = p.primaryBeltThick;
+  const beltGrooveLipDepth = Math.min(0.65, bladeRadialHeight * 0.34);
   const rBeltIn = bladeR + primaryBeltT; // Pulley pitch tangent radius from blade center
 
   // Pulley radii (all centered on X = 0 blade plane!)
+  // Flanges match full primaryBeltT so the belt is 100% laterally captured without touching the blade!
   const driveBeltPulleyR = p.driveWheelOD * 0.5;
-  const driveBeltFlangeR = driveBeltPulleyR + 2.6;
+  const driveBeltFlangeR = driveBeltPulleyR + primaryBeltT;
   const idlerBeltPulleyR = p.idlerWheelOD * 0.5;
-  const idlerBeltFlangeR = idlerBeltPulleyR + 2.4;
-  const beltPulleyWidth = Math.max(primaryBeltW + 3.8, p.bearingWidth + 3.4);
+  const idlerBeltFlangeR = idlerBeltPulleyR + primaryBeltT;
+  const beltPulleyWidth = Math.max(primaryBeltW + 4.2, p.bearingWidth + 3.4);
 
   const rOrbitIdler = rBeltIn + idlerBeltPulleyR;
   const rOrbitDrive = rBeltIn + driveBeltPulleyR;
@@ -188,7 +190,7 @@ export function computeSawKinematics(rawParams) {
   // 2. Vertical datum: guarantee bottom outer belt return clears sump floor by >= 6 mm!
   const baseFloorZ = 5.0;
   const bottomBeltClearance = 6.0;
-  const bladeCenterZ = baseFloorZ + bottomBeltClearance + (rOrbitIdler + idlerBeltPulleyR + primaryBeltT);
+  const bladeCenterZ = baseFloorZ + bottomBeltClearance + (rOrbitIdler + idlerBeltPulleyR + primaryBeltT + beltGrooveLipDepth);
   const bladeBottomZ = bladeCenterZ - bladeR;
   const bladeTopZ = bladeCenterZ + bladeR;
 
@@ -203,11 +205,36 @@ export function computeSawKinematics(rawParams) {
   const frontCutY = -cutDy;
   const rearCutY = cutDy;
 
+  // 3b. Lateral Blade-Centering Hardware Specs (4x 624-2RS Pinch Bearings + 3x V624ZZ V-Groove Guides)
+  const pinchBearingOD = 13.0;
+  const pinchBearingR = pinchBearingOD * 0.5; // 6.5 mm
+  const pinchBearingID = 4.0;
+  const pinchBearingW = 5.0;
+  const pinchAxisX = bladeThickness * 0.5 + p.bladeGuideClearance + pinchBearingR;
+  const m4HoleR = 2.0 + p.boltClearance;
+  const m4HexAF = 7.0 + 0.35;
+
+  // Under-table fixed pinch-bearing bridge (straddles blade +/-X right underneath worktable!)
+  const pinchLowZ = tableBottomZ - 8.2;
+  const pinchLowBottomZ = pinchLowZ - 7.3;
+  const dzLow = pinchLowZ - bladeCenterZ;
+  const yBladeOuterAtTable = -Math.sqrt(Math.max(1, bladeR * bladeR - (tableBottomZ - bladeCenterZ) ** 2));
+  const yBladeLowOuter = -Math.sqrt(Math.max(1, bladeR * bladeR - dzLow * dzLow));
+  const yBladeLowInner = -Math.sqrt(Math.max(1, bladeInnerR * bladeInnerR - dzLow * dzLow));
+  const yPinchLowBlade = 0.5 * (yBladeLowOuter + yBladeLowInner);
+  const pinchStandoffY = 1.4;
+  const pinchLowBridgeBackY = Math.min(yBladeOuterAtTable - 1.8, yPinchLowBlade - pinchBearingW * 0.5 - pinchStandoffY);
+  const pinchLowBridgeThickY = 8.4;
+  const pinchLowBridgeFrontY = pinchLowBridgeBackY - pinchLowBridgeThickY;
+  const pinchLowBearingCenterY = pinchLowBridgeBackY + pinchStandoffY + pinchBearingW * 0.5;
+  const pinchLowSaddleDepth = 4.5;
+  const pinchLowSaddleZ = tableBottomZ - pinchLowSaddleDepth;
+
   // 4. Six C-Belt Loop Pulleys ordered CCW around blade center (all on X = 0 plane!):
-  //    P1: Lower-Front Entry Idler — sits right underneath the front worktable where ring enters table!
-  const maxP1Z = tableBottomZ - idlerBeltFlangeR - 4.0;
-  const sinP1 = Math.max(-0.62, Math.min(-0.34, (maxP1Z - bladeCenterZ) / rOrbitIdler));
-  const thetaP1 = -Math.PI - Math.asin(sinP1); // ~ -156 deg (Q3, just under table!)
+  //    P1: Lower-Front Entry Idler — lowered cleanly beneath Under-Table Pinch-Bearing Bridge!
+  const maxP1Z = pinchLowBottomZ - idlerBeltFlangeR - 3.2;
+  const sinP1 = Math.max(-0.68, Math.min(-0.38, (maxP1Z - bladeCenterZ) / rOrbitIdler));
+  const thetaP1 = -Math.PI - Math.asin(sinP1); // ~ -148 deg (clears under-table pinch bridge!)
 
   const thetaP2 = (-96 * Math.PI) / 180;  // Bottom sump guide idler
   const thetaP3 = (-38 * Math.PI) / 180;  // Lower-rear belt guide
@@ -235,7 +262,98 @@ export function computeSawKinematics(rawParams) {
   const p6 = makePulleyStation('belt_idler_p6', 'Splash-Guard Return Belt Idler (P6)', thetaP6, rOrbitIdler, idlerBeltPulleyR, idlerBeltFlangeR, 'idler');
 
   const beltPulleys = [p1, p2, p3, pDrive, p5, p6];
-  const primaryBelt = solvePrimaryCBeltLoop(beltPulleys, bladeR, bladeCenterZ, primaryBeltT);
+  const primaryBelt = solvePrimaryCBeltLoop(beltPulleys, bladeR, bladeCenterZ, primaryBeltT, beltGrooveLipDepth);
+
+  // 4b. Three Inner-Rim 3D-Printed Plastic V-Groove Guide Rollers over standard 624ZZ (4x13x5 mm) bearings!
+  //     Act as low-wear non-contact / light-contact guard rails (~0.35 mm nominal radial gap, adjustable via ±2 mm slots)
+  //     so the blade floats freely during normal cutting yet cannot fall out of line under lateral/pull forces!
+  const vGuideBearingOD = 13.0; // Standard 624ZZ (4 x 13 x 5 mm) from builder's bearing kit!
+  const vGuideBearingID = 4.0;
+  const vGuideBearingW = 5.0;
+  const vGuideBearingPocketR = vGuideBearingOD * 0.5 + p.bearingFitClearance;
+  const vGuideWidth = 8.0; // Houses 5 mm 624ZZ + 2.8 mm retaining lip + 5 mm flared V/U guard groove!
+  const vGuideBore = vGuideBearingID;
+  const vGuideRootR = vGuideBearingOD * 0.5 + 2.0; // 8.5 mm (solid 1.9 mm PETG/TPU shell wall over 624ZZ!)
+  const vGuideRadialGap = p.vGuideRadialGap;       // 0.35 mm default guard-rail standoff from bladeInnerR
+  const vGuideRimOverlap = Math.min(1.15, Math.max(0.55, bladeRadialHeight - beltGrooveLipDepth - 0.25));
+  const vGuideGrooveDepth = vGuideRadialGap + vGuideRimOverlap;
+  const vGuideOutR = vGuideRootR + vGuideGrooveDepth; // ~9.95 mm (Ø19.9 mm compact plastic V-tire!)
+  const vGuideOD = vGuideOutR * 2;
+  const vGuideContactR = vGuideRootR + vGuideRadialGap; // Distance from roller center to bladeInnerR
+  const vOrbitR = bladeInnerR - vGuideContactR;
+
+  const makeVGuideStation = (id, name, thetaDeg) => {
+    const theta = (thetaDeg * Math.PI) / 180;
+    const ux = Math.cos(theta);
+    const uz = Math.sin(theta);
+    return {
+      id,
+      name,
+      theta,
+      rOrbit: vOrbitR,
+      rOut: vGuideOutR,
+      rRoot: vGuideRootR,
+      rContact: vGuideContactR,
+      width: vGuideWidth,
+      ux,
+      uz,
+      y: ux * vOrbitR,
+      z: bladeCenterZ + uz * vOrbitR
+    };
+  };
+
+  const g1 = makeVGuideStation('vguide_g1', 'Lower Sump Plastic V-Guide Roller (G1, 624ZZ)', -118);
+  const g2 = makeVGuideStation('vguide_g2', 'Rear Spine Plastic V-Guide Roller (G2, 624ZZ)', 30);
+  const g3 = makeVGuideStation('vguide_g3', 'Upper Arch Plastic V-Guide Roller (G3, 624ZZ)', 106);
+  const vGuideStations = [g1, g2, g3];
+
+  // 4c. Height-Adjustable Upper Blade Stabilizer Foot (2x 624ZZ pinch bearings right above glass!)
+  const p6BottomClearZ = p6.z - p6.rFlange - primaryBeltT - 2.5;
+  const stabMinZ = tableTopZ + 8.0;
+  const stabMaxZ = Math.max(tableTopZ + 14.0, Math.min(tableTopZ + 32.0, p6BottomClearZ - pinchBearingR - 3.5));
+  const stabNomZ = Math.min(stabMaxZ, tableTopZ + 16.0);
+  const stabZ = Math.max(stabMinZ, Math.min(stabMaxZ, tableTopZ + p.stabilizerHeightMm));
+  const stabBackY = -bladeR - 1.6;
+  const stabThickY = 8.4;
+  const stabFrontY = stabBackY - stabThickY;
+  const stabBearingCenterY = stabBackY + pinchStandoffY + pinchBearingW * 0.5;
+  const stabSlotY = stabFrontY - 5.5;
+  const stabSlotZMin = p6.z - 10.0;
+  const stabSlotZMax = p6.z + 18.0;
+  const stabClampZ = Math.max(stabSlotZMin + 2.0, Math.min(stabSlotZMax - 2.0, p6.z + (stabZ - stabNomZ)));
+
+  const pinchLow = {
+    z: pinchLowZ,
+    bottomZ: pinchLowBottomZ,
+    yBlade: yPinchLowBlade,
+    xLeft: -pinchAxisX,
+    xRight: pinchAxisX,
+    bridgeFrontY: pinchLowBridgeFrontY,
+    bridgeBackY: pinchLowBridgeBackY,
+    bridgeThickY: pinchLowBridgeThickY,
+    standoffY: pinchStandoffY,
+    bearingCenterY: pinchLowBearingCenterY,
+    saddleDepth: pinchLowSaddleDepth,
+    saddleZ: pinchLowSaddleZ
+  };
+
+  const pinchHigh = {
+    z: stabZ,
+    minZ: stabMinZ,
+    maxZ: stabMaxZ,
+    nomZ: stabNomZ,
+    xLeft: -pinchAxisX,
+    xRight: pinchAxisX,
+    frontY: stabFrontY,
+    backY: stabBackY,
+    thickY: stabThickY,
+    standoffY: pinchStandoffY,
+    bearingCenterY: stabBearingCenterY,
+    slotY: stabSlotY,
+    slotZMin: stabSlotZMin,
+    slotZMax: stabSlotZMax,
+    clampZ: stabClampZ
+  };
 
   // 5. Fastener & bearing fit radii
   const bearingPocketR = p.bearingOD * 0.5 + p.bearingFitClearance;
@@ -246,7 +364,7 @@ export function computeSawKinematics(rawParams) {
   const boltHexAF = (hexMap[Math.round(p.boltSize)] || 7.0) + 0.35;
 
   // 6. Unified C-Frame Drive Spine & Motor Bulkhead X-coordinates
-  //    All 6 belt pulleys are cantilevered from this ONE precision flat-printed spine at X = +12..+28 mm!
+  //    All 6 belt pulleys + 3 inner V-guides mount from this ONE precision flat-printed spine!
   const spineInnerX = Math.max(12.0, beltPulleyWidth * 0.5 + 6.5);
   const spineThick = Math.max(18.0, p.bearingWidth * 2 + 4.0); // 18 mm -> houses dual 608-2RS for P_drive!
   const spineOuterX = spineInnerX + spineThick;                 // +30 mm
@@ -291,7 +409,10 @@ export function computeSawKinematics(rawParams) {
   const sumpLeftOuterX = Math.min(sumpInnerMinX - wallT, motorMountFaceX - p.motorLength - 6.0);
   const sumpRightOuterX = sumpInnerMaxX + wallT; // +37.5 mm
 
-  const sumpInnerMinY = Math.floor(p1.y - idlerBeltPulleyR - primaryBeltT - 6.5);
+  const sumpInnerMinY = Math.floor(Math.min(
+    p1.y - idlerBeltPulleyR - primaryBeltT - 6.5,
+    pinchLowBridgeFrontY - 7.5
+  ));
   const sumpOuterMinY = sumpInnerMinY - wallT;
 
   // Rear inner wet sump wall clears the climbing outer belt between P3 and P_drive at Z = tableBottomZ!
@@ -302,12 +423,22 @@ export function computeSawKinematics(rawParams) {
 
   const rearChassisOuterY = Math.ceil(motorY + p.motorOD * 0.5 + 22.0);
 
-  // 9. Worktable Envelope (sits strictly in front of the rear spine & above P1!)
+  // 9. Worktable Envelope & Zero-Clearance Throat Insert Pocket
   const tableHalfW = Math.max(p.tableWidth * 0.5, Math.abs(sumpLeftOuterX) + 32.0, sumpRightOuterX + 32.0);
   const tableMinY = sumpOuterMinY - 12.0;
   // Rear edge of worktable stops cleanly in front of the rear ring blade & belt spine!
   const tableMaxY = Math.floor(rearCutY - 6.5);
   const tableSlotHalfW = bladeThickness * 0.5 + 2.8;
+
+  const throatInsert = {
+    yMin: Math.max(tableMinY + 12.0, frontCutY - 11.5),
+    yMax: frontCutY + 14.0,
+    innerHW: Math.max(tableSlotHalfW + 2.8, 6.5),
+    outerHW: Math.max(tableSlotHalfW + 2.8, 6.5) + 3.0,
+    brimPadY: 3.0,
+    stepZ: tableThickness * 0.5,
+    kerfHW: bladeThickness * 0.5 + 0.45
+  };
 
   // 10. C-Frame Spine Upper Arch & Bolt Anchors on Dry Rear Deck (Z = tableBottomZ)
   const cframeTopZ = Math.ceil(p5.z + idlerBeltPulleyR + primaryBeltT + 18.0);
@@ -346,10 +477,13 @@ export function computeSawKinematics(rawParams) {
   const usableThroatHeightMm = Math.max(0, (p6.z - p6.rFlange - primaryBeltT) - tableTopZ);
   const usableThroatDepthMm = Math.max(0, rearCutY - frontCutY - 6.0); // FULL open ring interior!
   const motorAboveWaterMm = motorZ - waterLevelZ;
+  const unsupportedBladeSpanMm = p.includeUpperStabilizer
+    ? Math.max(0, (pinchHigh.z - pinchBearingR) - (pinchLow.z + pinchBearingR))
+    : Math.max(0, (p6.z - p6.rFlange) - (pinchLow.z + pinchBearingR));
 
   const warnings = [];
-  if (p1.z + p1.rFlange > tableBottomZ - 1.5) {
-    warnings.push('Lower-front belt idler (P1) is very close to worktable underside.');
+  if (p1.z + p1.rFlange > pinchLowBottomZ - 1.2) {
+    warnings.push('Lower-front belt idler (P1) is very close to the under-table pinch bridge.');
   }
   if (usableThroatHeightMm < 28) {
     warnings.push(`Usable cutting height above table is ${usableThroatHeightMm.toFixed(0)} mm; larger blade or smaller idlers increase clearance.`);
@@ -360,13 +494,18 @@ export function computeSawKinematics(rawParams) {
 
   return {
     bladeR, bladeRadialHeight, bladeThickness, bladeInnerR, bladePitchR,
-    primaryBeltW, primaryBeltT, rBeltIn,
+    primaryBeltW, primaryBeltT, beltGrooveLipDepth, rBeltIn,
     driveBeltPulleyR, driveBeltFlangeR, idlerBeltPulleyR, idlerBeltFlangeR, beltPulleyWidth,
     rOrbitIdler, rOrbitDrive,
     baseFloorZ, bladeCenterZ, bladeBottomZ, bladeTopZ, waterLevelZ,
     tableThickness, tableTopZ, tableBottomZ, tableHalfW, tableMinY, tableMaxY, tableSlotHalfW,
     frontCutY, rearCutY,
     p1, p2, p3, pDrive, p5, p6, beltPulleys, primaryBelt,
+    pinchBearingOD, pinchBearingR, pinchBearingID, pinchBearingW, pinchAxisX, m4HoleR, m4HexAF,
+    pinchLow, pinchHigh, throatInsert,
+    vGuideBearingOD, vGuideBearingID, vGuideBearingW, vGuideBearingPocketR, vGuideRadialGap,
+    vGuideOD, vGuideOutR, vGuideWidth, vGuideBore, vGuideGrooveDepth, vGuideRootR, vGuideContactR, vOrbitR,
+    g1, g2, g3, vGuideStations,
     spineInnerX, spineThick, spineOuterX, motorMountFaceX,
     motorPulleyPitchR, drivenPulleyPitchR, drivenPulleyFlangeR, gearRatio,
     beltPlaneX, beltCoverOuterX, motorBeltLengthMm, motorBeltCenterDist, motorY, motorZ,
@@ -383,6 +522,7 @@ export function computeSawKinematics(rawParams) {
       usableThroatHeightMm,
       usableThroatDepthMm,
       motorAboveWaterMm,
+      unsupportedBladeSpanMm,
       primaryBeltLengthMm: primaryBelt.perimeterMm,
       primaryBeltWrapDeg: primaryBelt.wrapDeg,
       overallWidthMm: Math.max(tableHalfW * 2, beltCoverOuterX - sumpLeftOuterX),
@@ -425,6 +565,9 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
   const printable = getPrintableParts(parts);
   const shaftLenMm = Math.round(kin.beltPlaneX + params.beltWidth * 0.5 + 8.5 + kin.beltPulleyWidth * 0.5 + 2.0);
   const idlerBoltLenMm = Math.round(kin.spineOuterX + kin.beltPulleyWidth * 0.5 + 6.0);
+  const vGuideBoltLenMm = Math.round(kin.spineOuterX + kin.vGuideWidth * 0.5 + 3.0);
+  const pinchQty = params.includeUpperStabilizer ? 4 : 2;
+  const total624Qty = pinchQty + 3;
   const m = kin.metrics;
 
   const hardwareBom = [
@@ -434,10 +577,14 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     { qty: 1, item: `12V–24V DC PWM Speed Controller & Power Supply (5A–10A)` },
     { qty: 1, item: `GT2 ${params.motorPulleyTeeth}T Aluminum Motor Pulley (Ø${params.motorShaftOD} mm bore, ${params.beltWidth} mm belt — B07JKT5BZQ compatible)` },
     { qty: 1, item: `GT2-${kin.motorBeltLengthMm}mm Closed-Loop Secondary Timing Belt (${params.beltWidth} mm wide, motor -> P_drive)` },
-    { qty: 7, item: `${params.bearingName} Sealed Stainless/Hybrid Bearings (2× in high-and-dry P_drive housing + 5× in belt idlers P1, P2, P3, P5, P6)` },
+    { qty: 7, item: `${params.bearingName} Bearings (2× in high-and-dry P_drive housing + 5× in belt idlers P1, P2, P3, P5, P6)` },
+    { qty: total624Qty, item: `624ZZ Bearings (4 × 13 × 5 mm, On-Hand Kit — ${pinchQty}× front pinch guides + 3× inside 3D-printed plastic V-groove inner guard rollers G1–G3; zero V624ZZ needed!)` },
     { qty: 1, item: `Ø${params.bearingID} × ${shaftLenMm} mm Stainless Steel Main Drive Shaft (high & dry at rear)` },
     { qty: 5, item: `M${params.bearingID} × ${idlerBoltLenMm} mm Stainless Hex Bolts + Nyloc Nuts + Washers (Idlers P1, P2, P3, P5, P6)` },
+    { qty: 3, item: `M4 × ${vGuideBoltLenMm} mm Stainless Socket Head Bolts + Washers + Nyloc Nuts (3× Printed Plastic V-Guide Rollers G1–G3)` },
+    { qty: pinchQty, item: `M4 × 20 mm Stainless Hex Bolts + M4 Nyloc Nuts (624ZZ Pinch-Bearing Axles)` },
     { qty: 1, item: `M5 × 35 mm Hex Bolt + M5 Nut (Top C-Belt Tensioner Leadscrew at P5)` },
+    ...(params.includeUpperStabilizer ? [{ qty: 1, item: `M4 × 35 mm Hex Bolt + M4 Washer + M4 Nut (Adjustable Upper Stabilizer Clamp Thumbscrew)` }] : []),
     { qty: 2, item: `M${params.motorMountBolt} × 10 mm Socket Head Cap Screws (775 Motor Bulkhead Mount)` },
     { qty: 10, item: `M${params.boltSize} × 16–25 mm Stainless Bolts + M${params.boltSize} Nuts (C-Frame Deck Mount, Motor Cradle, Splash Guard, Belt Cover)` },
     { qty: 1, item: `10 × 1.5 mm O-Ring (for Sump Drain Plug if printed in PETG instead of TPU)` }
@@ -453,6 +600,7 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     'MACHINE SUMMARY:',
     `  Overall Envelope:         ${m.overallWidthMm.toFixed(0)} × ${m.overallDepthMm.toFixed(0)} × ${m.overallHeightMm.toFixed(0)} mm (W × D × H)`,
     `  Diamond Ring Blade:       Ø${params.bladeOD.toFixed(1)} × ${params.bladeThickness.toFixed(1)} mm (100% open interior — rides on C-drive belt!)`,
+    `  Lateral Blade Centering:  4-Layer Lock — ${pinchQty}× 624ZZ pinch bearings (${m.unsupportedBladeSpanMm.toFixed(0)} mm free span) + 3× printed plastic V-groove tires over 624ZZ (${params.vGuideRadialGap.toFixed(2)} mm guard gap) + zero-clearance insert`,
     `  Primary C-Drive Belt:     ~${Math.round(m.primaryBeltLengthMm)} mm loop wrapping ${m.primaryBeltWrapDeg.toFixed(0)} deg of ring blade (under table -> sump -> rear -> front splash guard)`,
     `  Secondary Motor GT2:      ${params.motorPulleyTeeth}T -> ${params.drivenPulleyTeeth}T (${kin.gearRatio.toFixed(2)}:1), GT2-${kin.motorBeltLengthMm}mm belt (C = ${kin.motorBeltCenterDist.toFixed(1)} mm)`,
     `  Motor Dry Elevation:      +${m.motorAboveWaterMm.toFixed(1)} mm ABOVE water level (zero wet-wall shaft penetrations!)`,
@@ -465,7 +613,7 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     `  Watertight Mesh Check:    ${validation.allWatertight ? 'ALL PARTS 100% WATERTIGHT MANIFOLD' : 'WARNING: CHECK MANIFOLD'} (${validation.totalTriangles.toLocaleString()} tris, ~${estFilamentGrams} g PETG est.)`,
     '',
     'RECOMMENDED PRINT SETTINGS (PETG / ASA):',
-    '  * Layer Height:           0.20 mm (0.16 mm for pulleys & tensioner block)',
+    '  * Layer Height:           0.20 mm (0.16 mm for pulleys, plastic V-tires & tensioner block)',
     '  * Wall Loops:             4–5 perimeters (5 perimeters + 5 bottom layers for seamless Water Sump!)',
     '  * Infill:                 30–40% Gyroid for C-frame stiffness',
     '  * Supports:               NONE — every STL is pre-oriented flat on Z=0!',
@@ -480,13 +628,15 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     ...hardwareBom.map(h => `  - [${h.qty}x] ${h.item}`),
     '',
     'ASSEMBLY SEQUENCE:',
-    '  1. Press 2× sealed bearings into the upper-rear P_drive housing of 03_cframe_drive_spine.stl, and 1× bearing into each of the 5 belt idler pulleys (09a..09e).',
+    '  1. Press 2× bearings into the upper-rear P_drive housing of 03_cframe_drive_spine.stl, 1× bearing into each of the 5 belt idler pulleys (09a..09e), and 1× 624ZZ bearing into each of the 3 printed plastic V-groove inner rollers (17a..17c).',
     '  2. Mount the 775 DC motor + 20T aluminum GT2 pulley onto the high-and-dry rear flange of 03_cframe_drive_spine.stl using the M4 tensioning slots.',
-    '  3. Install the 8 mm drive shaft through the dual bearings, mounting 07_primary_belt_drive_pulley.stl (and spacer) on the blade side (X=0) and 08_driven_gt2_pulley.stl on the dry right side, then tension the GT2 secondary belt.',
-    '  4. Install the 5 belt idler pulleys (P1 lower-front, P2 bottom sump, P3 lower-rear, P5 upper tensioner in 04_upper_tensioner_block.stl, and P6 inside upper-front horn) using M8 bolts & spacers from the +X side.',
+    '  3. Install the main drive shaft through the dual bearings, mounting 07_primary_belt_drive_pulley.stl (and spacer) on the blade side (X=0) and 08_driven_gt2_pulley.stl on the dry right side, then tension the GT2 secondary belt.',
+    '  4. Install the 5 belt idler pulleys (P1..P3, P5 in 04_upper_tensioner_block.stl, P6) with spacers, PLUS the 3× printed plastic V-groove inner guide rollers (17a..17c with 624ZZ bearings & spacers 18a..18c) loosely in their radial M4 slots at G1, G2, G3.',
     '  5. Drop the lower jaw of 03_cframe_drive_spine.stl cleanly down into 01_water_sump_base.stl (zero holes in the water basin!) and bolt the spine foot & 11_motor_rear_cradle.stl onto the dry rear deck.',
-    '  6. Slip the primary C-drive belt over pulleys P1->P2->P3->P_drive->P5->P6 from the open left (-X) side, nest the diamond ring blade into the belt groove along the ~290 deg inner arc, and tighten 05_tensioner_knob.stl on top of the arch.',
-    '  7. Attach 06_front_splash_guard.stl (shrouding P6 and the upper front blade exit) and 12_upper_belt_cover.stl, slide 02_removable_worktable.stl rearward onto the sump rails, insert 13_sump_drain_plug.stl, fill with water, and test at low RPM!',
+    '  6. Slip the primary C-drive belt over P1->P2->P3->P_drive->P5->P6 from the open left (-X) side, nest the diamond ring blade into the belt groove, tension 05_tensioner_knob.stl, then slide all 3× plastic V-groove rollers radially outward leaving a ~0.35 mm guard-rail gap off the blade inner rim (blade floats freely during normal cutting, caught cleanly if deflected!) and tighten their M4 bolts.',
+    '  7. Mount 2× 624ZZ pinch bearings onto 14_under_table_pinch_bridge.stl, drop the bridge flush into the sump top-rim saddle notches, and slide the right slotted bearing to ~0.1 mm clearance from the blade face before tightening.',
+    '  8. Attach 06_front_splash_guard.stl, 12_upper_belt_cover.stl, and the adjustable upper stabilizer (15a_upper_stabilizer_clamp.stl + 15b_upper_stabilizer_foot.stl with 2× 624ZZ pinch bearings + 15c_stabilizer_lock_knob.stl).',
+    '  9. Snap 16_worktable_throat_insert.stl up into the underside pocket of 02_removable_worktable.stl, slide the worktable onto the sump rails, insert 13_sump_drain_plug.stl, fill with water, spin by hand to verify smooth zero-drag tracking, and test at low RPM!',
     ''
   ];
 
@@ -509,7 +659,8 @@ export function buildRingSawAssembly(rawParams = {}) {
     ...buildHousingBase(params, kin),
     ...buildThroatArm(params, kin),
     ...buildMotorMount(params, kin),
-    ...buildBladeAndRollers(params, kin)
+    ...buildBladeAndRollers(params, kin),
+    ...buildBladeGuides(params, kin)
   ];
 
   const gauge = buildToleranceGauge(params);

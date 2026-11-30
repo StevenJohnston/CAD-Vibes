@@ -28,11 +28,46 @@ export const BLADE_PRESETS = {
 
 export const BEARING_PRESETS = {
   '608-2RS': {
-    label: '608-2RS (8 × 22 × 7 mm) — Recommended',
+    label: '608-2RS (8 × 22 × 7 mm) — Standard',
     bearingName: '608-2RS',
     bearingOD: 22.0,
     bearingID: 8.0,
     bearingWidth: 7.0
+  },
+  '627ZZ': {
+    label: '627ZZ (7 × 22 × 7 mm) — On-Hand Kit',
+    bearingName: '627ZZ',
+    bearingOD: 22.0,
+    bearingID: 7.0,
+    bearingWidth: 7.0
+  },
+  '685ZZ': {
+    label: '685ZZ (5 × 11 × 5 mm, M5) — On-Hand Kit',
+    bearingName: '685ZZ',
+    bearingOD: 11.0,
+    bearingID: 5.0,
+    bearingWidth: 5.0
+  },
+  '624ZZ': {
+    label: '624ZZ (4 × 13 × 5 mm, M4) — On-Hand Kit',
+    bearingName: '624ZZ',
+    bearingOD: 13.0,
+    bearingID: 4.0,
+    bearingWidth: 5.0
+  },
+  '687ZZ': {
+    label: '687ZZ (7 × 14 × 5 mm) — On-Hand Kit',
+    bearingName: '687ZZ',
+    bearingOD: 14.0,
+    bearingID: 7.0,
+    bearingWidth: 5.0
+  },
+  '623ZZ': {
+    label: '623ZZ (3 × 10 × 4 mm, M3) — On-Hand Kit',
+    bearingName: '623ZZ',
+    bearingOD: 10.0,
+    bearingID: 3.0,
+    bearingWidth: 4.0
   },
   '625-2RS': {
     label: '625-2RS (5 × 16 × 5 mm) — Compact',
@@ -166,6 +201,12 @@ export const DEFAULT_PARAMS = {
   tableThickness: 6.0,
   includeSplashHood: true,
   includeBeltCover: true,
+  includeUpperStabilizer: true,
+
+  // Lateral Blade-Centering & Stabilization (4x 624ZZ Pinch Bearings + 3x Plastic V-Groove Tires over 624ZZ)
+  stabilizerHeightMm: 16.0,   // Height of adjustable upper pinch stabilizer above worktable surface
+  bladeGuideClearance: 0.10,  // Per-side lateral pinch bearing clearance from diamond blade face (mm)
+  vGuideRadialGap: 0.35,      // Nominal radial standoff clearance of plastic V-groove inner rollers (mm; guard-rail mode!)
 
   // 3D Printer Tolerances & Build Volume (Bambu Lab H2S default)
   bearingFitClearance: 0.12,  // Per-side radial clearance for bearing seats (+0.24 mm diameter)
@@ -221,6 +262,10 @@ export function validateParams(raw = {}) {
   p.tableThickness = clamp(p.tableThickness, 4.5, 9.0, DEFAULT_PARAMS.tableThickness);
   p.includeSplashHood = Boolean(p.includeSplashHood);
   p.includeBeltCover = Boolean(p.includeBeltCover);
+  p.includeUpperStabilizer = Boolean(p.includeUpperStabilizer);
+  p.stabilizerHeightMm = clamp(p.stabilizerHeightMm, 8.0, 32.0, DEFAULT_PARAMS.stabilizerHeightMm);
+  p.bladeGuideClearance = clamp(p.bladeGuideClearance, 0.04, 0.30, DEFAULT_PARAMS.bladeGuideClearance);
+  p.vGuideRadialGap = clamp(p.vGuideRadialGap, 0.0, 1.0, DEFAULT_PARAMS.vGuideRadialGap);
 
   p.bearingFitClearance = clamp(p.bearingFitClearance, 0.02, 0.35, DEFAULT_PARAMS.bearingFitClearance);
   p.boltClearance = clamp(p.boltClearance, 0.05, 0.45, DEFAULT_PARAMS.boltClearance);

@@ -108,6 +108,7 @@ const els = {
   slidersTolerances: document.getElementById('sliders-tolerances'),
   chkSplashHood: document.getElementById('chk-splash-hood'),
   chkBeltCover: document.getElementById('chk-belt-cover'),
+  chkUpperStabilizer: document.getElementById('chk-upper-stabilizer'),
   btnJumpGauge: document.getElementById('btn-jump-gauge'),
 
   btnCopyLink: document.getElementById('btn-copy-link'),
@@ -159,12 +160,15 @@ const SLIDER_GROUPS = {
     { key: 'tableWidth', label: 'Worktable Width', min: 150, max: 240, step: 2, unit: 'mm', decimals: 0 },
     { key: 'sumpWaterDepth', label: 'Blade Water Immersion', min: 8, max: 22, step: 1, unit: 'mm', decimals: 0 },
     { key: 'wallThickness', label: 'Sump Wall Thickness', min: 3.2, max: 6.0, step: 0.2, unit: 'mm', decimals: 1 },
-    { key: 'tableThickness', label: 'Worktable Deck Thickness', min: 4.5, max: 8.5, step: 0.5, unit: 'mm', decimals: 1 }
+    { key: 'tableThickness', label: 'Worktable Deck Thickness', min: 4.5, max: 8.5, step: 0.5, unit: 'mm', decimals: 1 },
+    { key: 'stabilizerHeightMm', label: 'Upper Stabilizer Height', min: 8, max: 30, step: 1, unit: 'mm', decimals: 0 }
   ],
   tolerances: [
     { key: 'bearingFitClearance', label: 'Bearing Press-Fit (+radial)', min: 0.04, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
     { key: 'boltClearance', label: 'Bolt Clearance (+radial)', min: 0.10, max: 0.35, step: 0.02, unit: 'mm', decimals: 2 },
-    { key: 'slidingClearance', label: 'Sliding Fit Clearance', min: 0.15, max: 0.45, step: 0.05, unit: 'mm', decimals: 2 }
+    { key: 'slidingClearance', label: 'Sliding Fit Clearance', min: 0.15, max: 0.45, step: 0.05, unit: 'mm', decimals: 2 },
+    { key: 'bladeGuideClearance', label: 'Pinch Guide Clearance (/side)', min: 0.04, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
+    { key: 'vGuideRadialGap', label: 'Plastic V-Guide Guard Gap', min: 0.00, max: 0.80, step: 0.05, unit: 'mm', decimals: 2 }
   ]
 };
 
@@ -222,6 +226,7 @@ function syncControlsFromParams() {
   els.presetPrinter.value = stateParams.printerPreset;
   els.chkSplashHood.checked = stateParams.includeSplashHood;
   els.chkBeltCover.checked = stateParams.includeBeltCover;
+  els.chkUpperStabilizer.checked = stateParams.includeUpperStabilizer;
 
   sliderInputMap.forEach(({ input, valEl, spec }, key) => {
     const v = stateParams[key];
@@ -279,7 +284,7 @@ function updateHudAndBadges() {
   const m = kin.metrics;
 
   els.hudEnvelope.textContent = `${m.overallWidthMm.toFixed(0)}×${m.overallDepthMm.toFixed(0)}×${m.overallHeightMm.toFixed(0)} mm`;
-  els.hudThroat.textContent = `${m.usableThroatDepthMm.toFixed(0)} × ${m.usableThroatHeightMm.toFixed(0)} mm`;
+  els.hudThroat.textContent = `${m.usableThroatDepthMm.toFixed(0)} × ${m.usableThroatHeightMm.toFixed(0)} mm (free span ${m.unsupportedBladeSpanMm.toFixed(0)} mm)`;
   els.hudBelt.textContent = `C-Belt ~${Math.round(m.primaryBeltLengthMm)}mm (${m.primaryBeltWrapDeg.toFixed(0)}°) • GT2-${kin.motorBeltLengthMm}mm`;
   els.hudSpeed.textContent = `~${Math.round(m.bladeRpm)} RPM (${m.bladeSurfaceMps.toFixed(1)} m/s)`;
   els.hudDry.textContent = `+${m.motorAboveWaterMm.toFixed(0)} mm`;
@@ -519,6 +524,10 @@ els.chkSplashHood.addEventListener('change', () => {
 });
 els.chkBeltCover.addEventListener('change', () => {
   stateParams = validateParams({ ...stateParams, includeBeltCover: els.chkBeltCover.checked });
+  rebuildAssembly(false);
+});
+els.chkUpperStabilizer.addEventListener('change', () => {
+  stateParams = validateParams({ ...stateParams, includeUpperStabilizer: els.chkUpperStabilizer.checked });
   rebuildAssembly(false);
 });
 
