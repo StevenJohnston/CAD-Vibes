@@ -91,9 +91,11 @@ export function buildThroatArm(params, kin) {
     const ySpineRearUpper = Math.min(gt.y - 15.5, pDrv.y + 22.0);
     const p5CrownHalfW = tensSlotW * 0.5 + 15.0;
     const yCrownRight = Math.min(ySpineRearUpper - 6.0, pt.y + p5CrownHalfW);
-    const yCrownLeft = Math.max(p6.y + 32.0, pt.y - p5CrownHalfW);
+    const yCrownLeft = Math.max(kin.splashGuardBolts[1].y + 10.0, pt.y - p5CrownHalfW);
     const zArchRearShoulder = Math.min(zTop - 16.0, Math.max(zMotorTop + 26.0, p5Base.z + 18.0));
-    const zP6Crown = Math.min(zTop - 10.0, Math.max(zP6Top + 6.0, kin.splashGuardBolts[1].z + 11.0));
+    const zP6Crown = Math.min(zTop - 2.0, Math.max(zP6Top + 6.0, kin.splashGuardBolts[1].z + 11.0));
+    const ySplashFrontTop = Math.max(yP6Front + 12.0, kin.splashGuardBolts[0].y - 5.0);
+    const zSplashFrontTop = Math.min(zP6Crown - 3.0, Math.max(zP6Top + 2.0, kin.splashGuardBolts[0].z + 10.5));
 
     // Clean inner-mouth corner near P3/P_drive so the spine stays beefy behind the worktable
     const yInnerSpine = Math.max(yMouthRear, p3.y - rBossIdler);
@@ -176,9 +178,10 @@ export function buildThroatArm(params, kin) {
       }
 
       pts.push(
-        // Upper arch sweeping forward from P5 crown to splash-guard & upper-stabilizer horn around P6!
+        // Upper arch sweeping forward from P5 crown over the relocated splash-guard mount to the P6 horn!
         { x: yCrownLeft, y: zTop },
-        { x: p6.y + 24.0, y: zP6Crown },
+        { x: kin.splashGuardBolts[1].y + 2.0, y: zP6Crown },
+        { x: ySplashFrontTop, y: zSplashFrontTop },
         { x: yP6Front + 8.0, y: zP6Top },
         { x: yP6Front, y: zP6Top - 8.0 },
         { x: yP6Front, y: zP6Bot + 4.0 },
@@ -284,7 +287,7 @@ export function buildThroatArm(params, kin) {
 
     // 2. Four fixed belt idler axle bores + outer hex bolt-head recesses (P1, P2, P3, P6)
     const fixedIdlers = [p1, p2, p3, p6];
-    const idlerHexAF = params.bearingID >= 7.5 ? 13.4 : (params.bearingID >= 6.5 ? 11.5 : (params.bearingID >= 5.5 ? 10.4 : 8.4));
+    const idlerHexAF = kin.idlerHexAF;
     const idlerBores = fixedIdlers.map(s => makeCircle2D(s.y, s.z, kin.shaftClearanceR, 28));
     const idlerHexes = fixedIdlers.map(s => makeHex2D(s.y, s.z, idlerHexAF));
 
@@ -307,9 +310,13 @@ export function buildThroatArm(params, kin) {
       )
     );
 
-    // 2c. Vertical M4 through-slot + outer 8.0 mm anti-rotation guide channel for Adjustable Upper Stabilizer
+    // 2c. Vertical M4 through-slot + outer 8.0 mm anti-rotation guide channel (+X)
+    //     + inner flush anti-rotation M4 hex-nut channel (-X, w = 0..wCore0, zero visor interference!)
     const stabBoltSlot = params.includeUpperStabilizer
       ? makeSlot2D(ph.slotY, ph.slotZMin, ph.slotY, ph.slotZMax, kin.m4HoleR * 2, 8)
+      : null;
+    const stabNutTrack = params.includeUpperStabilizer
+      ? makeSlot2D(ph.slotY, ph.slotZMin - 2.0, ph.slotY, ph.slotZMax + 2.0, kin.m4HexAF, 10)
       : null;
     const stabGuideTrack = params.includeUpperStabilizer
       ? makeSlot2D(ph.slotY, ph.slotZMin - 4.0, ph.slotY, ph.slotZMax + 4.0, 8.0, 10)
@@ -348,8 +355,9 @@ export function buildThroatArm(params, kin) {
       8
     );
 
-    // 4. Splash guard & belt cover M4 mounting holes
+    // 4. Splash guard (with outer +X captive hex-nut pockets at wCore1 for short M4×20 bolts!) & belt cover M4 holes
     const guardHoles = kin.splashGuardBolts.map(b => makeCircle2D(b.y, b.z, kin.boltHoleR, 22));
+    const guardHexes = kin.splashGuardBolts.map(b => makeHex2D(b.y, b.z, kin.boltHexAF));
     const coverHoles = kin.beltCoverBolts.map(b => makeCircle2D(b.y, b.z, kin.boltHoleR, 22));
 
     // Assemble watertight 5-layer Z_print stack (w = 0 is inner wet-facing side X=spineInnerX, w = thick is outer flat bed face X=spineOuterX):
@@ -358,15 +366,15 @@ export function buildThroatArm(params, kin) {
 
     const mb = new ManifoldMeshBuilder();
 
-    const commonThrough = [...guardHoles, ...coverHoles];
+    const innerGuideHolesL0 = [...vGuideBores, ...(stabNutTrack ? [stabNutTrack] : [])];
     const innerGuideHoles = [...vGuideBores, ...(stabBoltSlot ? [stabBoltSlot] : [])];
     const outerGuideHoles = [...vGuideRecesses, ...(stabGuideTrack ? [stabGuideTrack] : [])];
 
-    const h0 = [driveBearingHole, ...idlerBores, ...innerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...commonThrough];
-    const h1 = [driveBearingHole, ...idlerBores, ...innerGuideHoles, motorBodyRecess, ...commonThrough]; // both tensioner slots & nut pocket merged into spineMidPoly!
-    const h2 = [driveCenterBore, ...idlerBores, ...innerGuideHoles, motorBodyRecess, ...commonThrough];
-    const h3 = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, ...commonThrough];
-    const h4 = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, pilotSlot, motorSlotTop, motorSlotBot, tensSlotRect, gt2SlotRect, ...commonThrough];
+    const h0 = [driveBearingHole, ...idlerBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...guardHoles, ...coverHoles];
+    const h1 = [driveBearingHole, ...idlerBores, ...innerGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles]; // both tensioner slots & nut pocket merged into spineMidPoly!
+    const h2 = [driveCenterBore, ...idlerBores, ...innerGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles];
+    const h3 = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, ...guardHexes, ...coverHoles];
+    const h4 = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, pilotSlot, motorSlotTop, motorSlotBot, tensSlotRect, gt2SlotRect, ...guardHexes, ...coverHoles];
 
     // Bottom cap at w = 0
     mb.addTriangulatedZ(spineOuterPoly, h0, 0, false);
@@ -375,10 +383,13 @@ export function buildThroatArm(params, kin) {
     mb.addWallLoop(spineOuterPoly, 0, wCore0, false);
     h0.forEach(h => mb.addWallLoop(h, 0, wCore0, true));
 
-    // Transition at wCore0: Both M5 leadscrew channels open (upward-facing strips in +w)
+    // Transition at wCore0: Both M5 leadscrew channels open (+w) & inner stabilizer M4 nut track steps to through-slot (-w)
     mb.addTriangulatedZ(leadChannelRect, [], wCore0, true);
     mb.addTriangulatedZ(gt2LeadUpperRect, [], wCore0, true);
     mb.addTriangulatedZ(gt2LeadLowerRect, [], wCore0, true);
+    if (stabNutTrack && stabBoltSlot) {
+      mb.addTriangulatedZ(stabNutTrack, [stabBoltSlot], wCore0, false);
+    }
 
     // Layer 1 [wCore0 .. bPocketD]
     mb.addWallLoop(spineMidPoly, wCore0, bPocketD, false);
@@ -394,13 +405,16 @@ export function buildThroatArm(params, kin) {
     // Transition at wCore1:
     //   - Primary & GT2 M5 leadscrew channels + GT2 captive M5 nut pocket close (downward-facing in -w)
     //   - drive center bore widens back to dry-side bearing pocket (upward-facing ring in +w)
-    //   - idler bores widen to outer hex recesses, V-guide slots widen to washer recesses,
-    //     and stabilizer M4 slot widens to 8.0 mm anti-rotation guide channel (all upward-facing in +w!)
+    //   - idler bores widen to outer hex recesses, splash guard holes widen to captive hex-nut pockets,
+    //     V-guide slots widen to washer recesses, and stabilizer M4 slot widens to 8.0 mm guide channel (all +w!)
     mb.addTriangulatedZ(leadChannelRect, [], wCore1, false);
     mb.addTriangulatedZ(gt2NutAndLeadPoly, [], wCore1, false);
     mb.addTriangulatedZ(driveBearingHole, [driveCenterBore], wCore1, true);
     idlerHexes.forEach((hex, i) => {
       mb.addTriangulatedZ(hex, [idlerBores[i]], wCore1, true);
+    });
+    guardHexes.forEach((hex, i) => {
+      mb.addTriangulatedZ(hex, [guardHoles[i]], wCore1, true);
     });
     vGuideRecesses.forEach((rec, i) => {
       mb.addTriangulatedZ(rec, [vGuideBores[i]], wCore1, true);
@@ -471,7 +485,10 @@ export function buildThroatArm(params, kin) {
     const blockThick = kin.spineThick + 0.35; // 0.35 mm proud on -X side so P5 bolt clamps spacer without pinching spine!
     const totalW = flangeT + blockThick;
     const wLeadCenter = (kin.spineOuterX + flangeT) - kin.leadCenterX;
-    const wPocketFloor = Math.max(flangeT + 2.5, Math.min(totalW - 6.0, wLeadCenter - 4.4));
+    // Recessed outer hex bolt-head floor aligned with the spine's fixed-idler hex seat (spineInnerX + wCore1)
+    // so P5 uses the EXACT same short axle bolt length as P1, P2, P3, and P6!
+    const wHexFloor = (kin.spineOuterX + flangeT) - (kin.spineInnerX + kin.wCore1);
+    const wPocketFloor = Math.max(flangeT + 2.0, Math.min(wHexFloor - 0.4, totalW - 6.0, wLeadCenter - 4.4));
 
     const fhw = hw + 3.2;
     const fvBot = vBot - 2.2;
@@ -526,25 +543,33 @@ export function buildThroatArm(params, kin) {
     ]);
 
     const axleBore = makeCircle2D(0, 0, kin.shaftClearanceR, 32);
+    const axleHex = makeHex2D(0, 0, kin.idlerHexAF);
 
-    // Layer 0 [0 .. flangeT]: Outer +X retaining flange
-    mb.addTriangulatedZ(flangePoly, [axleBore], 0, false);
+    // Layer 0 [0 .. flangeT]: Outer +X retaining flange with recessed hex bolt-head socket
+    mb.addTriangulatedZ(flangePoly, [axleHex], 0, false);
     mb.addWallLoop(flangePoly, 0, flangeT, false);
-    mb.addWallLoop(axleBore, 0, flangeT, true);
+    mb.addWallLoop(axleHex, 0, flangeT, true);
 
     // Step at flangeT: Flange steps inward to rectangular sliding body
     mb.addTriangulatedZ(flangePoly, [bodySolid], flangeT, true);
 
     // Layer 1 [flangeT .. wPocketFloor]: Solid lower sliding body below captive M5 hex-head pocket
     mb.addWallLoop(bodySolid, flangeT, wPocketFloor, false);
-    mb.addWallLoop(axleBore, flangeT, wPocketFloor, true);
+    mb.addWallLoop(axleHex, flangeT, wPocketFloor, true);
 
     // Step at wPocketFloor: Captive M5 hex-head T-pocket opens UP (+w — zero overhangs!)
     mb.addTriangulatedZ(headTNotch, [], wPocketFloor, true);
 
-    // Layer 2 [wPocketFloor .. totalW]: Sliding body with open M5 hex-head T-pocket + top cap
-    mb.addWallLoop(bodyNotched, wPocketFloor, totalW, false);
-    mb.addWallLoop(axleBore, wPocketFloor, totalW, true);
+    // Layer 2 [wPocketFloor .. wHexFloor]: Open M5 T-pocket + recessed axle hex pocket
+    mb.addWallLoop(bodyNotched, wPocketFloor, wHexFloor, false);
+    mb.addWallLoop(axleHex, wPocketFloor, wHexFloor, true);
+
+    // Step at wHexFloor: Hex bolt-head recess steps inward to axleBore (faces -w into hex socket!)
+    mb.addTriangulatedZ(axleHex, [axleBore], wHexFloor, false);
+
+    // Layer 3 [wHexFloor .. totalW]: Sliding body with axle bore + top cap
+    mb.addWallLoop(bodyNotched, wHexFloor, totalW, false);
+    mb.addWallLoop(axleBore, wHexFloor, totalW, true);
     mb.addTriangulatedZ(bodyNotched, [axleBore], totalW, true);
 
     mb.ensureOutwardWinding();
@@ -633,19 +658,29 @@ export function buildThroatArm(params, kin) {
     const pArcIn0 = { x: Math.cos(aStart) * rVisorInner, y: kin.bladeCenterZ + Math.sin(aStart) * rVisorInner };
     const pArcOut0 = { x: Math.cos(aStart) * rVisorOuter, y: kin.bladeCenterZ + Math.sin(aStart) * rVisorOuter };
 
-    // Mounting ear strictly enclosing both splashGuardBolts (b0, b1) to the right (+Y) of pArcIn0!
+    // Sleek angled mounting ear sweeping UP from (pArcIn0, pArcOut0) around both relocated splashGuardBolts (b0, b1)
+    // strictly ABOVE the max-tension P6->P5 primary C-belt path so zero splash-guard hardware intrudes into pulley space!
     const b0 = kin.splashGuardBolts[0];
     const b1 = kin.splashGuardBolts[1];
-    const earRightX = Math.max(b0.y, b1.y) + 8.5;
-    const earTopY = Math.max(b0.z + 7.5, b1.z + 7.5, pArcOut0.y);
-    const earBotY = Math.min(b0.z - 7.5, b1.z - 7.5, pArcIn0.y - 2.0);
-    const earLeftBot = { x: Math.min(b0.y - 7.5, pArcIn0.x + 6.0), y: earBotY };
-    const earLeftTop = { x: Math.min(b0.y - 7.5, pArcOut0.x + 6.0), y: earTopY };
+    const bdx = b1.y - b0.y;
+    const bdz = b1.z - b0.z;
+    const bLen = Math.hypot(bdx, bdz) || 1;
+    const bux = bdx / bLen;
+    const buz = bdz / bLen;
+    const bnx = -buz; // Upward-left unit normal perpendicular to b0->b1
+    const bnz = bux;
+    const padEnd = 7.2;
+    const padSide = 6.8;
+
+    const earTopRight = { x: b1.y + bux * padEnd + bnx * padSide, y: b1.z + buz * padEnd + bnz * padSide };
+    const earBotRight = { x: b1.y + bux * padEnd - bnx * padSide, y: b1.z + buz * padEnd - bnz * padSide };
+    const earBotMid   = { x: b0.y - bux * 4.5    - bnx * padSide, y: b0.z - buz * 4.5    - bnz * padSide };
+    const earTopMid   = { x: b0.y - bux * 4.5    + bnx * padSide, y: b0.z - buz * 4.5    + bnz * padSide };
 
     const hoodSidePoly = [
-      { x: earRightX, y: earTopY },
-      { x: earRightX, y: earBotY },
-      earLeftBot
+      earTopRight,
+      earBotRight,
+      earBotMid
     ];
     for (let i = 0; i <= segs; i++) {
       const a = aStart + (i / segs) * (aEnd - aStart);
@@ -661,7 +696,7 @@ export function buildThroatArm(params, kin) {
         y: kin.bladeCenterZ + Math.sin(a) * rVisorOuter
       });
     }
-    hoodSidePoly.push(earLeftTop);
+    hoodSidePoly.push(earTopMid);
     const hoodPolyCCW = ensureCCW2D(hoodSidePoly);
 
     const visorArcOnly = [];
@@ -682,12 +717,12 @@ export function buildThroatArm(params, kin) {
     const visorArcCCW = ensureCCW2D(visorArcOnly);
 
     const earOnlyPoly = ensureCCW2D([
-      { x: earRightX, y: earTopY },
-      { x: earRightX, y: earBotY },
-      earLeftBot,
+      earTopRight,
+      earBotRight,
+      earBotMid,
       pArcIn0,
       pArcOut0,
-      earLeftTop
+      earTopMid
     ]);
 
     const h1 = makeCircle2D(b0.y, b0.z, kin.boltHoleR, 22);

@@ -117,19 +117,24 @@ export function buildBladeAndRollers(params, kin) {
 
   // =========================================================================
   // 3. PRINTABLE: Rear High-and-Dry Primary Belt Drive Pulley (P_drive at X = 0)
-  //    Keyed to 8 mm drive shaft, drives the inner toothed/ribbed face of the C-belt!
+  //    Keyed to drive shaft, drives the inner toothed/ribbed face of the C-belt!
+  //    Integrated inner-race standoff hub reaches straight to the inner drive bearing at spineInnerX,
+  //    eliminating any separate drive-pulley spacer sleeve!
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
     const w = kin.beltPulleyWidth;
-    const hubExtend = 4.0;
+    const hubExtend = Math.max(1.8, (kin.spineInnerX + 0.15) - w * 0.5);
     const totalW = w + hubExtend;
     const fl = 2.0;
     const ch = 0.5;
     const rFlange = kin.driveBeltFlangeR;
     const rPitch = kin.driveBeltPulleyR;
-    const hubR = Math.min(rPitch - 1.5, Math.max(kin.shaftSnugR + 5.5, 10.5));
     const boreR = kin.shaftSnugR;
+    const hubR = Math.max(
+      boreR + 1.35,
+      Math.min(params.bearingID * 0.5 + 2.0, params.bearingOD * 0.5 - 1.8, rPitch - 1.5)
+    );
 
     addRevolveProfile(mb, [
       { r: boreR, z: 0 },
@@ -142,8 +147,8 @@ export function buildBladeAndRollers(params, kin) {
       { r: rFlange, z: w - ch },
       { r: rFlange - ch, z: w },
       { r: hubR, z: w },
-      { r: hubR, z: totalW - 0.5 },
-      { r: hubR - 0.5, z: totalW },
+      { r: hubR, z: totalW - 0.35 },
+      { r: hubR - 0.35, z: totalW },
       { r: boreR, z: totalW }
     ], { segments: 64, closedLoop: true });
     mb.ensureOutwardWinding();
@@ -170,7 +175,7 @@ export function buildBladeAndRollers(params, kin) {
         pivot: [0, 0, w * 0.5],
         speedMultiplier: -1.0
       },
-      printOrientationNote: 'Print flat on Z=0 (PETG/ASA, 5 walls, 40% infill). Mounted high and dry at the back (+78 mm above water line) on the 8 mm drive shaft.'
+      printOrientationNote: 'Print flat on Z=0 (PETG/ASA, 5 walls, 40% infill). Integral +X inner-race boss centers P_drive on X=0 directly against the inner drive bearing — no separate drive spacer needed.'
     }));
   }
 
@@ -287,59 +292,31 @@ export function buildBladeAndRollers(params, kin) {
   });
 
   // =========================================================================
-  // 6. PRINTABLE: Standoff Spacers (center all 6 belt pulleys on X = 0 from spineInnerX)
+  // 6. PRINTABLE: Compact Bearing Inner-Race Standoff Washers (center the 5 belt idlers on X = 0)
+  //    P_drive integrates its inner-race standoff boss directly into 07_primary_belt_drive_pulley.stl.
+  //    Notice P5 (idx === 3) sits on 04_upper_tensioner_block whose -X face extends 0.35 mm proud of spineInnerX
+  //    so tightening P5's axle bolt clamps the bearing inner race without binding the sliding block against the spine!
   // =========================================================================
-  {
-    // Drive shaft spacer (between P_drive hub and inner C-frame bearing at spineInnerX)
-    const hubEndX = kin.beltPulleyWidth * 0.5 + 4.0;
-    const spacerLen = Math.max(3.0, kin.spineInnerX - hubEndX - 0.2);
-    const mb = new ManifoldMeshBuilder();
-    const innerR = kin.shaftClearanceR;
-    const outerR = Math.max(innerR + 1.35, Math.min(params.bearingID * 0.5 + 3.0, params.bearingOD * 0.5 - 1.2));
-    addTube(mb, 0, 0, 0, spacerLen, outerR, innerR, 36, 0.35, 0.2);
-    mb.ensureOutwardWinding();
-    mb.shiftToBedOrigin(true);
-
-    parts.push(createPart({
-      id: 'drive_pulley_spacer',
-      name: 'Primary Drive Pulley Standoff Sleeve',
-      category: 'drive',
-      filename: '10a_drive_pulley_spacer.stl',
-      mesh: mb,
-      printable: true,
-      qty: 1,
-      color: 0x38bdf8,
-      roughness: 0.4,
-      metalness: 0.12,
-      assemblyTransform: {
-        position: [hubEndX + 0.1, kin.pDrive.y, kin.pDrive.z],
-        rotation: [0, Math.PI * 0.5, 0]
-      },
-      explodedOffset: [16, 0, 0],
-      printOrientationNote: 'Print flat on Z=0. Centers P_drive accurately on the X=0 blade plane.'
-    }));
-  }
-
-  // Idler standoff sleeve (qty: 5 — one behind each belt idler P1, P2, P3, P5, P6!)
-  // Notice P5 (idx === 3) sits on 04_upper_tensioner_block whose -X face extends 0.35 mm proud of spineInnerX
-  // so tightening P5's axle bolt clamps the bearing inner race without binding the sliding block against the spine!
   {
     const startX = kin.beltPulleyWidth * 0.5;
     const innerR = kin.shaftClearanceR;
-    const outerR = Math.max(innerR + 1.35, Math.min(params.bearingID * 0.5 + 3.0, params.bearingOD * 0.5 - 1.2));
+    const outerR = Math.max(
+      innerR + 1.25,
+      Math.min(params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.5)
+    );
 
     idlerStations.forEach(({ st, exp }, idx) => {
       const targetWallX = st.role === 'tensioner' ? (kin.spineInnerX - 0.35) : kin.spineInnerX;
-      const spacerLen = Math.max(3.2, targetWallX - startX - 0.2);
+      const spacerLen = Math.max(1.4, targetWallX - startX - 0.15);
       const mb = new ManifoldMeshBuilder();
-      addTube(mb, 0, 0, 0, spacerLen, outerR, innerR, 32, 0.35, 0.2);
+      addTube(mb, 0, 0, 0, spacerLen, outerR, innerR, 32, 0.25, 0.15);
       mb.ensureOutwardWinding();
       mb.shiftToBedOrigin(true);
       parts.push(createPart({
         id: `idler_spacer_${idx + 1}`,
-        name: `Belt Idler Standoff Sleeve (P${idx < 3 ? idx + 1 : idx + 2})`,
+        name: `Belt Idler Inner-Race Standoff (P${idx < 3 ? idx + 1 : idx + 2}, ${spacerLen.toFixed(1)} mm)`,
         category: 'drive',
-        filename: `10b_idler_spacer_p${idx < 3 ? idx + 1 : idx + 2}.stl`,
+        filename: `10_idler_spacer_p${idx < 3 ? idx + 1 : idx + 2}.stl`,
         mesh: mb,
         printable: true,
         qty: 1,
@@ -347,13 +324,13 @@ export function buildBladeAndRollers(params, kin) {
         roughness: 0.4,
         metalness: 0.12,
         assemblyTransform: {
-          position: [startX + 0.1, st.y, st.z],
+          position: [startX + 0.08, st.y, st.z],
           rotation: [0, Math.PI * 0.5, 0]
         },
         explodedOffset: [exp[0] * 0.5, exp[1], exp[2]],
         printOrientationNote: st.role === 'tensioner'
-          ? 'Print flat on Z=0. Presses strictly against P5 bearing inner race & 04_upper_tensioner_block (-0.35 mm relief keeps the tensioner free-sliding).'
-          : 'Print flat on Z=0. Presses strictly against the bearing inner race to space the belt pulley at X=0.'
+          ? 'Print flat on Z=0. Compact inner-race standoff against 04_upper_tensioner_block (-0.35 mm relief keeps the tensioner free-sliding).'
+          : 'Print flat on Z=0. Compact inner-race standoff keeping the spinning pulley flange clear of the C-frame spine.'
       }));
     });
   }

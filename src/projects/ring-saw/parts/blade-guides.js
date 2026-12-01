@@ -388,7 +388,7 @@ export function buildBladeGuides(params, kin) {
           rotation: [0, -Math.PI * 0.5, 0]
         },
         explodedOffset: [86, -22, 22],
-        printOrientationNote: 'Print flat on Z=0. Press an M4×35 hex bolt head into the hexagonal socket for tool-free stabilizer height adjustment.'
+        printOrientationNote: 'Print flat on Z=0. Press an M4×40 hex bolt head into the hexagonal socket for tool-free stabilizer height adjustment (M4 hex nut sits flush inside the spine slot).'
       }));
     }
   }
@@ -551,18 +551,18 @@ export function buildBladeGuides(params, kin) {
 
       // 4b. Printable Standoff Sleeve spacing the 8 mm plastic roller dead-center on X = 0
       const startX = st.width * 0.5;
-      const spacerLen = Math.max(3.5, kin.spineInnerX - startX - 0.15);
+      const spacerLen = Math.max(1.8, kin.spineInnerX - startX - 0.15);
       const innerR = kin.m4HoleR;
       const outerR = 3.5; // Presses strictly against 624ZZ inner race (Ø4 ID, ~Ø6.8 inner-race OD)
 
       const smb = new ManifoldMeshBuilder();
-      addTube(smb, 0, 0, 0, spacerLen, outerR, innerR, 28, 0.3, 0.2);
+      addTube(smb, 0, 0, 0, spacerLen, outerR, innerR, 28, 0.25, 0.15);
       smb.ensureOutwardWinding();
       smb.shiftToBedOrigin(true);
 
       parts.push(createPart({
         id: `vguide_spacer_${idx + 1}`,
-        name: `Plastic V-Guide Standoff Sleeve (G${idx + 1})`,
+        name: `Plastic V-Guide Standoff Sleeve (G${idx + 1}, ${spacerLen.toFixed(1)} mm)`,
         category: 'guides',
         filename: `18${letter}_vguide_spacer_g${idx + 1}.stl`,
         mesh: smb,

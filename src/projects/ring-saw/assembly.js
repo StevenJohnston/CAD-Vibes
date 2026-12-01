@@ -387,15 +387,22 @@ export function computeSawKinematics(rawParams) {
   const boltHoleR = p.boltSize * 0.5 + p.boltClearance;
   const hexMap = { 3: 5.5, 4: 7.0, 5: 8.0, 6: 10.0 };
   const boltHexAF = (hexMap[Math.round(p.boltSize)] || 7.0) + 0.35;
+  const idlerHexAF = p.bearingID >= 7.5 ? 13.4 : (p.bearingID >= 6.5 ? 11.5 : (p.bearingID >= 5.5 ? 10.4 : 8.4));
+  const idlerHexCircumR = idlerHexAF / Math.sqrt(3);
 
   // 4a-ii. Primary C-Belt Long-Travel Pull-Type Leadscrew Tensioner (at P5)
   //        Moves P5 vertically UPWARD from blade-kissing minimum (0 mm) to +36 mm outward
   //        using a captive M5×65 hex-head stud inside the sliding block + top knurled M5 nut-knob!
+  //        Block also houses a recessed outer hex pocket matching wCore1 so ALL 5 idler bolts share one short length!
   const primaryTensStroke = 36.0;
   const primaryTensPos = Math.max(0.0, Math.min(primaryTensStroke, p.primaryTensionerPosMm));
-  const primaryTensSlotW = Math.max(18.0, Math.ceil((shaftClearanceR + 4.5) * 2));
-  const primaryBlockBotH = Math.max(8.5, shaftClearanceR + 4.0);
-  const primaryHeadPocketBot = shaftClearanceR + 3.3;
+  const primaryTensSlotW = Math.max(
+    18.0,
+    Math.ceil((shaftClearanceR + 4.5) * 2),
+    Math.ceil((idlerHexCircumR + 2.5 + p.slidingClearance) * 2)
+  );
+  const primaryBlockBotH = Math.max(8.5, shaftClearanceR + 4.0, idlerHexAF * 0.5 + 2.4);
+  const primaryHeadPocketBot = Math.max(shaftClearanceR + 3.3, idlerHexAF * 0.5 + 2.5);
   const primaryHeadPocketTop = primaryHeadPocketBot + 4.0; // Captures standard M5 hex bolt head (3.5 mm tall, 8.0 mm AF)
   const primaryBlockTopH = primaryHeadPocketTop + 4.0;     // 4.0 mm solid top roof above M5 hex head!
   const primarySlotZMin = p5Base.z - primaryBlockBotH - 0.5;
@@ -522,9 +529,13 @@ export function computeSawKinematics(rawParams) {
 
   // 5. Unified C-Frame Drive Spine & Motor Bulkhead X-coordinates (single source of truth for leadscrew planes!)
   //    All 6 belt pulleys + 3 inner V-guides + both M5 tensioners mount from this ONE precision flat-printed spine!
-  const spineInnerX = Math.max(12.0, beltPulleyWidth * 0.5 + 6.5);
+  //    Because the front splash shield now mounts cleanly ABOVE the primary C-belt path, spineInnerX sits right
+  //    beside the pulleys with a compact ~2.15 mm inner-race standoff (keeping flanges clear + 0.35 mm P5 slide relief!)
+  //    instead of a wide 6.5+ mm gap — shortening all pulley axle bolts, V-guide bolts, and the main drive shaft!
+  const pulleySpineClearance = 2.15;
+  const spineInnerX = Math.max(6.8, beltPulleyWidth * 0.5 + pulleySpineClearance);
   const spineThick = Math.max(18.0, p.bearingWidth * 2 + 4.0); // 18 mm -> houses dual 608-2RS for P_drive!
-  const spineOuterX = spineInnerX + spineThick;                 // +30 mm
+  const spineOuterX = spineInnerX + spineThick;                 // ~25.5 mm (was 30 mm)
   const motorFlangeT = 4.5;
   const motorMountFaceX = spineOuterX - motorFlangeT;           // 4.5 mm solid motor mounting flange
   const zFlangeStart = spineThick - motorFlangeT;
@@ -718,10 +729,21 @@ export function computeSawKinematics(rawParams) {
     { x: spineInnerX + spineThick * 0.5, y: rearDeckBoltRearY }
   ];
 
-  // Splash guard mounting bolts on upper-front C-frame horn (near P6)
+  // Splash guard mounting bolts on upper-front C-frame arch — placed STRICTLY ABOVE the P6->P5 max-tension
+  // primary C-belt span (even at full 36 mm tensioner lift!) so the splash guard never enters the belt/pulley plane!
+  const alphaP6P5Max = outerTangentNormal(p6, p5Max);
+  const rBeltOuterMax = idlerBeltPulleyR + primaryBeltT + beltGrooveLipDepth;
+  const zBeltTopMaxAtY = (y) =>
+    p6.z + (rBeltOuterMax - (y - p6.y) * Math.cos(alphaP6P5Max)) / Math.max(0.25, Math.sin(alphaP6P5Max));
+  const rVisorInner = rOrbitIdler + idlerBeltFlangeR + primaryBeltT + 3.5;
+  const visorStartZ = bladeCenterZ + Math.sin((128 * Math.PI) / 180) * rVisorInner;
+  const sgY0 = p6.y + 8.0;
+  const sgY1 = p6.y + 24.0;
+  const sgZ0 = Math.max(zBeltTopMaxAtY(sgY0) + 12.5, visorStartZ + 8.5);
+  const sgZ1 = Math.max(zBeltTopMaxAtY(sgY1) + 12.5, sgZ0 + 8.5);
   const splashGuardBolts = [
-    { y: p6.y + 18.0, z: p6.z + 19.0 },
-    { y: p6.y + 32.0, z: p6.z + 26.5 }
+    { y: sgY0, z: sgZ0 },
+    { y: sgY1, z: sgZ1 }
   ];
 
   // Belt cover mounting bolts on dry upper-rear right face (strictly clear of motor recess & outer edge!)
@@ -776,7 +798,7 @@ export function computeSawKinematics(rawParams) {
     wallT, sumpInnerMinX, sumpInnerMaxX, sumpLeftOuterX, sumpRightOuterX,
     sumpInnerMinY, sumpOuterMinY, sumpInnerMaxY, sumpRearWallOuterY, rearChassisOuterY,
     cframeTopZ, zMotorTop, cframeRearY, rearDeckMinY,
-    bearingPocketR, shaftClearanceR, shaftSnugR, boltHoleR, boltHexAF,
+    bearingPocketR, shaftClearanceR, shaftSnugR, boltHoleR, boltHexAF, idlerHexAF,
     cframeMountBolts, splashGuardBolts, beltCoverBolts,
     metrics: {
       motorLoadRpm,
@@ -836,8 +858,15 @@ export function createWaterOverlay(kin) {
 export function buildSawBomAndReadme(params, kin, parts, packedPlates, validation) {
   const printable = getPrintableParts(parts);
   const shaftLenMm = Math.round(kin.beltPlaneX + params.beltWidth * 0.5 + 8.5 + kin.beltPulleyWidth * 0.5 + 2.0);
-  const idlerBoltLenMm = Math.round(kin.spineOuterX + kin.beltPulleyWidth * 0.5 + 6.0);
-  const vGuideBoltLenMm = Math.round(kin.spineOuterX + kin.vGuideWidth * 0.5 + 3.0);
+  const idlerNylocH = params.bearingID >= 7.5 ? 8.0 : (params.bearingID >= 6.5 ? 7.0 : (params.bearingID >= 5.5 ? 6.0 : 5.0));
+  const idlerBoltExactMm = (kin.spineInnerX + kin.wCore1) - (-kin.beltPulleyWidth * 0.5 - idlerNylocH - 1.2);
+  const idlerBoltLenMm = Math.ceil(idlerBoltExactMm / 5) * 5;
+  const vGuideBoltExactMm = (kin.spineInnerX + kin.wCore1 + 5.0 + 1.2) - (kin.vGuideWidth * 0.5 - kin.vGuideBearingW - 0.1);
+  const vGuideBoltLenMm = Math.ceil(vGuideBoltExactMm / 5) * 5;
+  const splashBoltExactMm = (kin.spineInnerX + kin.wCore1 + 3.2 + 1.2) - (kin.spineInnerX - 3.2);
+  const splashBoltLenMm = Math.ceil(splashBoltExactMm / 5) * 5;
+  const stabLockBoltExactMm = (kin.spineOuterX + 14.5 + 11.5 - 3.6) - (kin.spineInnerX + kin.wCore0 - 3.2 - 0.8);
+  const stabLockBoltLenMm = Math.ceil(stabLockBoltExactMm / 5) * 5;
   const gt2TensAxleLenMm = Math.round((kin.beltPlaneX + kin.gt2Tensioner.idlerW * 0.5 + 5.0) - (kin.spineInnerX - 3.0));
   const gt2LeadBoltLenMm = Math.max(40, Math.ceil((kin.zMotorTop - (kin.gt2Tensioner.zMin + kin.gt2Tensioner.blockTopH) + 9.0) / 5) * 5);
   const pinchQty = params.includeUpperStabilizer ? 4 : 2;
@@ -854,15 +883,15 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     { qty: 7, item: `${params.bearingName} Bearings (2× in high-and-dry P_drive housing + 5× in belt idlers P1, P2, P3, P5, P6)` },
     { qty: total624Qty, item: `624ZZ Bearings (4 × 13 × 5 mm, On-Hand Kit — ${pinchQty}× front pinch guides + 3× inside printed plastic V-guides G1–G3 + 1× inside Secondary GT2 Tensioner Idler)` },
     { qty: 1, item: `Ø${params.bearingID} × ${shaftLenMm} mm Stainless Steel Main Drive Shaft (high & dry at rear)` },
-    { qty: 5, item: `M${params.bearingID} × ${idlerBoltLenMm} mm Stainless Hex Bolts + Nyloc Nuts + Washers (Idlers P1, P2, P3, P5, P6)` },
+    { qty: 5, item: `M${params.bearingID} × ${idlerBoltLenMm} mm Stainless Hex Bolts + Nyloc Nuts + Washers (All 5× Belt Idlers P1, P2, P3, P5, P6 — unified compact length!)` },
     { qty: 3, item: `M4 × ${vGuideBoltLenMm} mm Stainless Socket Head Bolts + Washers + Nyloc Nuts (3× Printed Plastic V-Guide Rollers G1–G3)` },
-    { qty: pinchQty, item: `M4 × 20 mm Stainless Hex Bolts + M4 Nyloc Nuts (624ZZ Pinch-Bearing Axles)` },
+    { qty: pinchQty + (params.includeSplashHood ? 2 : 0), item: `M4 × ${splashBoltLenMm} mm Stainless Hex Bolts + ${pinchQty}× M4 Nyloc Nuts${params.includeSplashHood ? ' + 2× M4 Hex Nuts' : ''} (${pinchQty}× Pinch-Bearing Axles${params.includeSplashHood ? ' + 2× Front Splash Guard Captive-Nut Mounts' : ''})` },
     { qty: 1, item: `M4 × ${Math.max(35, Math.ceil(gt2TensAxleLenMm / 5) * 5)} mm Stainless Hex Bolt + M4 Nyloc Nut (Secondary GT2 Tensioner Idler 624ZZ Axle)` },
     { qty: 1, item: `M5 × 65 mm Hex Bolt + M5 Hex Nut + M5 Washer (Primary C-Belt Long-Travel Pull Tensioner at P5 — head trapped in 04_upper_tensioner_block, nut pressed into 05_tensioner_knob)` },
     { qty: 1, item: `M5 × ${gt2LeadBoltLenMm} mm Hex Bolt + M5 Hex Nut (Secondary GT2 Belt Push-Down Tensioner — bolt head in 12b_gt2_tensioner_knob, captive nut in rear spine top bridge)` },
-    ...(params.includeUpperStabilizer ? [{ qty: 1, item: `M4 × 35 mm Hex Bolt + M4 Washer + M4 Nut (Adjustable Upper Stabilizer Clamp Thumbscrew)` }] : []),
+    ...(params.includeUpperStabilizer ? [{ qty: 1, item: `M4 × ${stabLockBoltLenMm} mm Hex Bolt + M4 Washer + M4 Hex Nut (Adjustable Upper Stabilizer Clamp Thumbscrew — nut sits flush in spine slot)` }] : []),
     { qty: 2, item: `M${params.motorMountBolt} × 10 mm Socket Head Cap Screws (775 Motor Bulkhead Mount)` },
-    { qty: 10, item: `M${params.boltSize} × 16–25 mm Stainless Bolts + M${params.boltSize} Nuts (C-Frame Deck Mount, Motor Cradle, Splash Guard, Belt Cover)` },
+    { qty: 6, item: `M${params.boltSize} × 16–25 mm Stainless Bolts + M${params.boltSize} Nuts (4× C-Frame Rear Deck Mount M${params.boltSize}×16 + 2× Rear Belt Cover M${params.boltSize}×25)` },
     { qty: 1, item: `10 × 1.5 mm O-Ring (for Sump Drain Plug if printed in PETG instead of TPU)` }
   ];
 
@@ -909,12 +938,12 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     '       a) Primary C-Belt Tensioner (P5): Drop an M5×65 hex bolt head into the side T-pocket of 04_upper_tensioner_block.stl (stud pointing UP), slide the block into the upper arch slot from the +X side guiding the stud through the top bridge, add an M5 washer, press an M5 hex nut into 05_tensioner_knob.stl, and spin the knob onto the stud (turn CW to pull P5 UP and tighten!).',
     `       b) Secondary GT2 Belt Tensioner: Drop an M5 hex nut into the nut pocket above the rear GT2 slot from the -X side, press an M5×${gt2LeadBoltLenMm} hex bolt head into 12b_gt2_tensioner_knob.stl and thread it down from the top, slide 12a_gt2_tensioner_block.stl in from the -X side, and mount 12d_gt2_idler_spacer.stl + 12c_gt2_tensioner_idler.stl (with 624ZZ) on the +X belt side with an M4 hex bolt + Nyloc nut (turn top knob CW to press idler DOWN into the GT2 belt!).`,
     '  3. Mount the 775 DC motor + 20T aluminum GT2 pulley onto the high-and-dry rear flange of 03_cframe_drive_spine.stl using the ±6 mm M4 coarse adjustment slots.',
-    '  4. Install the main drive shaft through the dual bearings, mounting 07_primary_belt_drive_pulley.stl (and spacer) on the blade side (X=0) and 08_driven_gt2_pulley.stl on the dry right side. Slip the GT2 secondary belt over 20T -> 60T -> under 12c idler, slide the motor coarsely if needed, then turn 12b_gt2_tensioner_knob.stl clockwise until the GT2 belt is crisp and taut.',
-    '  5. Install the 5 belt idler pulleys (P1..P3, P5 on 04_upper_tensioner_block.stl, P6) with spacers, PLUS the 3× printed plastic V-groove inner guide rollers (17a..17c with 624ZZ bearings & spacers 18a..18c) loosely in their radial M4 slots at G1, G2, G3.',
+    '  4. Install the main drive shaft through the dual bearings, mounting 07_primary_belt_drive_pulley.stl (its integral inner-race boss centers it on X=0 directly against the inner bearing!) on the blade side and 08_driven_gt2_pulley.stl on the dry right side. Slip the GT2 secondary belt over 20T -> 60T -> under 12c idler, slide the motor coarsely if needed, then turn 12b_gt2_tensioner_knob.stl clockwise until the GT2 belt is crisp and taut.',
+    '  5. Install the 5 belt idler pulleys (P1..P3, P5 on 04_upper_tensioner_block.stl, P6) with their compact inner-race standoffs (10_idler_spacer_p*), PLUS the 3× printed plastic V-groove inner guide rollers (17a..17c with 624ZZ bearings & spacers 18a..18c) loosely in their radial M4 slots at G1, G2, G3.',
     '  6. Drop the lower jaw of 03_cframe_drive_spine.stl cleanly down into 01_water_sump_base.stl (zero holes in the water basin!) and bolt the spine foot & 11_motor_rear_cradle.stl onto the dry rear deck.',
     '  7. Back off 05_tensioner_knob.stl so P5 drops down, slip the primary C-drive belt over P1->P2->P3->P_drive->P5->P6 from the open left (-X) side, nest the diamond ring blade into the belt groove, turn 05_tensioner_knob.stl clockwise until the belt is snug and tracked, then slide all 3× plastic V-groove rollers radially outward leaving a ~0.35 mm guard-rail gap off the blade inner rim and tighten their M4 bolts.',
     '  8. Mount 2× 624ZZ pinch bearings onto 14_under_table_pinch_bridge.stl, drop the bridge flush into the sump top-rim saddle notches, and slide the right slotted bearing to ~0.1 mm clearance from the blade face before tightening.',
-    '  9. Attach 06_front_splash_guard.stl, 12_upper_belt_cover.stl (both amber tensioner knobs remain 100% accessible from outside!), and the adjustable upper stabilizer (15a_upper_stabilizer_clamp.stl + 15b_upper_stabilizer_foot.stl with 2× 624ZZ pinch bearings + 15c_stabilizer_lock_knob.stl).',
+    '  9. Attach 06_front_splash_guard.stl above the belt path using two M4×20 bolts into the spine\'s captive +X hex-nut pockets, attach 12_upper_belt_cover.stl (both amber tensioner knobs remain 100% accessible from outside!), and install the adjustable upper stabilizer (15a_upper_stabilizer_clamp.stl + 15b_upper_stabilizer_foot.stl with 2× 624ZZ pinch bearings + 15c_stabilizer_lock_knob.stl with flush captive M4 nut in the spine\'s -X slot).',
     ' 10. Snap 16_worktable_throat_insert.stl up into the underside pocket of 02_removable_worktable.stl, slide the worktable onto the sump rails, insert 13_sump_drain_plug.stl, fill with water, spin by hand to verify smooth zero-drag tracking, and test at low RPM!',
     ''
   ];

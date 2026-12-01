@@ -252,13 +252,14 @@ export function buildFasteners(params, kin) {
 
     const nutMesh = buildNutMesh(idlerDia, { nyloc: true, hexRot: Math.PI / 6 });
     const xNutSeat = -kin.beltPulleyWidth * 0.5;
+    // ALL 5 belt idlers (fixed P1,P2,P3,P6 AND P5 tensioner block!) seat inside matching hex recesses
+    // at spineInnerX + wCore1 so all 5 use ONE unified short bolt length!
+    const xHeadSeat = kin.spineInnerX + kin.wCore1;
+    const shankLen = xHeadSeat - (xNutSeat - spec.nylocH - 1.2);
+    const boltMesh = buildHexBoltMesh(idlerDia, shankLen, { hexRot: Math.PI / 6 });
 
     idlerStations.forEach(({ st, exp }, idx) => {
       const isTens = st.role === 'tensioner';
-      // Fixed idlers seat inside spine's outer hex recess (wCore1..spineThick); P5 seats on 04_upper_tensioner_block flange (+3.0 mm)
-      const xHeadSeat = isTens ? (kin.spineOuterX + 3.0) : (kin.spineInnerX + kin.wCore1);
-      const shankLen = xHeadSeat - (xNutSeat - spec.nylocH - 1.8);
-      const boltMesh = buildHexBoltMesh(idlerDia, shankLen, { hexRot: Math.PI / 6 });
 
       parts.push(makeBoltPart(
         `ref_idler_bolt_${idx + 1}`,
@@ -382,17 +383,18 @@ export function buildFasteners(params, kin) {
         [-42, -74, 24]
       );
 
-      // M4×35 Clamp Lock Hex Bolt (head pressed into 15c_stabilizer_lock_knob) + M4 Hex Nut on -X spine face
+      // M4×40 Clamp Lock Hex Bolt (head pressed into 15c_stabilizer_lock_knob)
+      // + Captive M4 Hex Nut recessed flush inside the spine's -X anti-rotation nut channel (w = 0..wCore0)
       const clampOuterX = kin.spineOuterX + 14.5;
       const xHeadSeat = clampOuterX + 11.5 - 3.6; // Seated on knob's hex pocket floor
-      const xNutSeat = kin.spineInnerX;
-      const lockShankLen = xHeadSeat - (xNutSeat - spec.nutH - 1.5);
+      const xNutSeat = kin.spineInnerX + kin.wCore0;
+      const lockShankLen = xHeadSeat - (xNutSeat - spec.nutH - 0.8);
       const lockBoltMesh = buildHexBoltMesh(4.0, lockShankLen, { hexRot: 0 });
       const lockNutMesh = buildNutMesh(4.0, { nyloc: false, hexRot: 0 });
 
       parts.push(makeBoltPart(
         'ref_stabilizer_lock_bolt',
-        'Upper Stabilizer Lock Hex Bolt (M4×35)',
+        'Upper Stabilizer Lock Hex Bolt (M4×40)',
         lockBoltMesh,
         [xHeadSeat, ph.slotY, ph.clampZ],
         ROT_NEG_X,
@@ -401,7 +403,7 @@ export function buildFasteners(params, kin) {
 
       parts.push(makeNutPart(
         'ref_stabilizer_lock_nut',
-        'Upper Stabilizer Lock Hex Nut (M4)',
+        'Upper Stabilizer Flush Captive Hex Nut (M4)',
         lockNutMesh,
         [xNutSeat, ph.slotY, ph.clampZ],
         ROT_NEG_X,
@@ -561,21 +563,22 @@ export function buildFasteners(params, kin) {
   }
 
   // =========================================================================
-  // 8. 2x Front Splash Guard Mounting Hex Bolts + 2x Nyloc Nuts (Optional)
+  // 8. 2x Front Splash Guard Mounting Hex Bolts + 2x Captive Hex Nuts (Optional)
+  //    Seated in spine's outer +X captive hex pockets at wCore1 so short M4×20 bolts fit cleanly!
   // =========================================================================
   if (params.includeSplashHood) {
     const bDia = params.boltSize;
     const spec = getMetricSpec(bDia);
     const xHeadSeat = kin.spineInnerX - 3.2; // Outer -X face of splash guard mounting ear (wallT = 3.2 mm)
-    const xNutSeat = kin.spineOuterX;
-    const shankLen = (xNutSeat + spec.nylocH + 1.5) - xHeadSeat;
+    const xNutSeat = kin.spineInnerX + kin.wCore1;
+    const shankLen = (xNutSeat + spec.nutH + 1.2) - xHeadSeat;
     const boltMesh = buildHexBoltMesh(bDia, shankLen, { hexRot: Math.PI / 6 });
-    const nutMesh = buildNutMesh(bDia, { nyloc: true, hexRot: Math.PI / 6 });
+    const nutMesh = buildNutMesh(bDia, { nyloc: false, hexRot: Math.PI / 6 });
 
     kin.splashGuardBolts.forEach((b, idx) => {
       parts.push(makeBoltPart(
         `ref_splash_guard_bolt_${idx + 1}`,
-        `Splash Guard Mount Hex Bolt #${idx + 1} (M${Math.round(bDia)})`,
+        `Splash Guard Mount Hex Bolt #${idx + 1} (M${Math.round(bDia)}×20)`,
         boltMesh,
         [xHeadSeat, b.y, b.z],
         ROT_POS_X,
@@ -584,7 +587,7 @@ export function buildFasteners(params, kin) {
 
       parts.push(makeNutPart(
         `ref_splash_guard_nut_${idx + 1}`,
-        `Splash Guard Mount Nyloc Nut #${idx + 1} (M${Math.round(bDia)})`,
+        `Splash Guard Captive Hex Nut #${idx + 1} (M${Math.round(bDia)})`,
         nutMesh,
         [xNutSeat, b.y, b.z],
         ROT_POS_X,
