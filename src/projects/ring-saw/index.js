@@ -1,0 +1,171 @@
+/**
+ * Project Definition: Parametric Stained Glass Ring Saw.
+ * Marked `defaultHidden: true` so it remains hidden in the studio sidebar until revealed.
+ */
+
+import {
+  DEFAULT_PARAMS,
+  BLADE_PRESETS,
+  BEARING_PRESETS,
+  MOTOR_PRESETS,
+  PRINTER_PRESETS,
+  validateParams,
+  applyPreset,
+  encodeParamsToString,
+  decodeParamsFromString
+} from './params.js';
+import { buildRingSawAssembly } from './assembly.js';
+
+export const ringSawProject = {
+  id: 'ring-saw',
+  name: 'Stained Glass Ring Saw',
+  shortName: 'Ring Saw',
+  subtitle: 'Parametric 3D-Printable Mechanical Assembly (Z-up mm)',
+  category: 'Stained Glass',
+  tagline: 'Belt-driven diamond ring saw, water sump & guides',
+  accent: 'sky',
+  defaultHidden: true,
+  iconSvg: `
+    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+      <circle cx="12" cy="12" r="8"></circle>
+      <circle cx="12" cy="12" r="3"></circle>
+      <path d="M12 2v2M12 20v2M2 12h2M20 12h2"></path>
+    </svg>
+  `,
+
+  defaultParams: DEFAULT_PARAMS,
+  validateParams,
+  applyPreset,
+  encodeParamsToString,
+  decodeParamsFromString,
+  resetMessage: 'Reset to Taurus 3 + 608-2RS + 775 DC + Bambu H2S defaults',
+
+  features: {
+    hasAnimation: true,
+    animateLabel: 'Spin Blade',
+    hasExtraOverlay: true,
+    extraOverlayLabel: 'Water Bath',
+    hasGauge: true,
+    defaultInspectPartId: 'housing_sump_base'
+  },
+
+  controls: [
+    {
+      title: 'Hardware & Printer Presets',
+      titleColor: 'text-sky-400',
+      presets: [
+        { key: 'blade', paramKey: 'bladePreset', label: 'Diamond Ring Blade', options: BLADE_PRESETS, refitOnChange: true },
+        {
+          key: 'bearing',
+          paramKey: 'bearingPreset',
+          label: 'Sealed Bearings',
+          options: BEARING_PRESETS,
+          hint: '608-2RS stainless/hybrid recommended for wet glass slurry; B07JKT5BZQ 20T 5mm pulley fits 775 motor directly.'
+        },
+        { key: 'motor', paramKey: 'motorPreset', label: 'Motor', options: MOTOR_PRESETS },
+        { key: 'printer', paramKey: 'printerPreset', label: '3D Printer Build Volume', options: PRINTER_PRESETS, refitOnBedMode: true }
+      ]
+    },
+    {
+      title: 'Blade & Drive Kinematics',
+      titleColor: 'text-cyan-400',
+      sliders: [
+        { key: 'bladeOD', label: 'Diamond Blade OD', min: 115, max: 190, step: 1, unit: 'mm', decimals: 0 },
+        { key: 'bladeThickness', label: 'Blade Thickness', min: 1.2, max: 3.0, step: 0.1, unit: 'mm', decimals: 1 },
+        { key: 'primaryBeltThick', label: 'Primary C-Belt Thickness', min: 2.2, max: 4.8, step: 0.2, unit: 'mm', decimals: 1 },
+        { key: 'driveWheelOD', label: 'Rear Belt Drive Pulley Ø', min: 26, max: 42, step: 1, unit: 'mm', decimals: 0 },
+        { key: 'idlerWheelOD', label: 'Belt Return Idlers Ø (5×)', min: 20, max: 32, step: 0.5, unit: 'mm', decimals: 1 },
+        { key: 'drivenPulleyTeeth', label: 'Motor GT2 Driven Teeth', min: 40, max: 76, step: 2, unit: 'T', decimals: 0 },
+        { key: 'motorPulleyTeeth', label: 'Motor GT2 Pinion Teeth', min: 16, max: 30, step: 2, unit: 'T', decimals: 0 },
+        { key: 'primaryTensionerPosMm', label: 'Primary C-Belt Tensioner (P5)', min: 0, max: 36, step: 1, unit: 'mm', decimals: 0 },
+        { key: 'gt2TensionerPosMm', label: 'Secondary GT2 Belt Tensioner', min: 0, max: 22, step: 1, unit: 'mm', decimals: 0 }
+      ]
+    },
+    {
+      title: 'Sump, Worktable & Guards',
+      titleColor: 'text-teal-400',
+      sliders: [
+        { key: 'tableWidth', label: 'Worktable Width', min: 150, max: 240, step: 2, unit: 'mm', decimals: 0 },
+        { key: 'sumpWaterDepth', label: 'Blade Water Immersion', min: 8, max: 22, step: 1, unit: 'mm', decimals: 0 },
+        { key: 'wallThickness', label: 'Sump Wall Thickness', min: 3.2, max: 6.0, step: 0.2, unit: 'mm', decimals: 1 },
+        { key: 'tableThickness', label: 'Worktable Deck Thickness', min: 4.5, max: 8.5, step: 0.5, unit: 'mm', decimals: 1 },
+        { key: 'stabilizerHeightMm', label: 'Upper Stabilizer Height', min: 8, max: 30, step: 1, unit: 'mm', decimals: 0 }
+      ],
+      toggles: [
+        { key: 'includeSplashHood', label: 'Splash Hood' },
+        { key: 'includeBeltCover', label: 'Belt Cover' },
+        { key: 'includeUpperStabilizer', label: 'Adjustable Upper Blade Stabilizer (2× 624ZZ)', spanFull: true, highlight: 'emerald' }
+      ]
+    },
+    {
+      title: '3D Print Fit Tolerances',
+      titleColor: 'text-amber-400',
+      showGaugeJump: true,
+      sliders: [
+        { key: 'bearingFitClearance', label: 'Bearing Press-Fit (+radial)', min: 0.04, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
+        { key: 'boltClearance', label: 'Bolt Clearance (+radial)', min: 0.10, max: 0.35, step: 0.02, unit: 'mm', decimals: 2 },
+        { key: 'slidingClearance', label: 'Sliding Fit Clearance', min: 0.15, max: 0.45, step: 0.05, unit: 'mm', decimals: 2 },
+        { key: 'bladeGuideClearance', label: 'Pinch Guide Clearance (/side)', min: 0.04, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
+        { key: 'vGuideRadialGap', label: 'Plastic V-Guide Guard Gap', min: 0.00, max: 0.80, step: 0.05, unit: 'mm', decimals: 2 }
+      ]
+    }
+  ],
+
+  buildAssembly(rawParams) {
+    const asm = buildRingSawAssembly(rawParams);
+    return {
+      ...asm,
+      warnings: asm.kin.warnings || [],
+      createExtraOverlays: () => [asm.createWaterOverlay()]
+    };
+  },
+
+  getHudMetrics(assembly) {
+    const m = assembly.kin.metrics;
+    return [
+      {
+        label: 'Envelope:',
+        value: `${m.overallWidthMm.toFixed(0)}×${m.overallDepthMm.toFixed(0)}×${m.overallHeightMm.toFixed(0)} mm`,
+        colorClass: 'text-white'
+      },
+      {
+        label: 'Open Ring Throat:',
+        value: `${m.usableThroatDepthMm.toFixed(0)} × ${m.usableThroatHeightMm.toFixed(0)} mm (free span ${m.unsupportedBladeSpanMm.toFixed(0)} mm)`,
+        colorClass: 'text-cyan-300'
+      },
+      {
+        label: 'Belts:',
+        value: `C-Belt ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)}mm (now ${Math.round(m.primaryBeltLengthMm)}) • GT2 ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)}mm (now ${Math.round(m.gt2BeltActiveMm)}, ${m.gt2MotorWrapDeg.toFixed(0)}° wrap)`,
+        colorClass: 'text-amber-300'
+      },
+      {
+        label: 'Blade:',
+        value: `~${Math.round(m.bladeRpm)} RPM (${m.bladeSurfaceMps.toFixed(1)} m/s)`,
+        colorClass: 'text-emerald-300'
+      },
+      {
+        label: 'Motor Above Water:',
+        value: `+${m.motorAboveWaterMm.toFixed(0)} mm`,
+        colorClass: 'text-sky-300'
+      },
+      {
+        label: 'Est. PETG:',
+        value: `~${assembly.estFilamentGrams} g`,
+        colorClass: 'text-indigo-300'
+      }
+    ];
+  },
+
+  exportConfig: {
+    stlHeaderPrefix: 'RingSaw',
+    plateStlHeader: (idx, total) => `Stained Glass Ring Saw Plate ${idx + 1}/${total} (mm)`,
+    plateFilename: (idx, total, bb) =>
+      `ring_saw_plate_${idx + 1}of${total}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`,
+    gaugeHeaderPrefix: 'RingSaw Calibration',
+    zipFilename: (params) =>
+      `stained_glass_ring_saw_${Math.round(params.bladeOD)}mm_${params.bearingName}.zip`,
+    bedStlHeader: 'Stained Glass Ring Saw Print Plate',
+    jsonFilename: (params) => `ring_saw_config_${Math.round(params.bladeOD)}mm.json`,
+    packGap: 5.5
+  }
+};

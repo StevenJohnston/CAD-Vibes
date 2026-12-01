@@ -6,16 +6,16 @@
  * All parts print flat on Z=0 with ZERO supports and laser-round XY bearing & axle holes!
  */
 
-import { ManifoldMeshBuilder } from '../../cad/mesh-builder.js';
+import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
 import {
   ensureCCW2D,
   makeCircle2D,
   makeRoundedRect2D,
   makeHex2D,
   makeSlot2D
-} from '../../cad/geom2d.js';
-import { addStackedZLayers, addKnurledKnob } from '../../cad/primitives.js';
-import { createPart } from '../../cad/part-contract.js';
+} from '../../../cad/geom2d.js';
+import { addStackedZLayers, addKnurledKnob, addCylinder } from '../../../cad/primitives.js';
+import { createPart } from '../../../cad/part-contract.js';
 
 // Proper Three.js Euler XYZ (Rx * Ry * Rz) rotation mapping flipped flat-print side profiles:
 //   SIDE_PROFILE_NEG = [PI/2, -PI/2, 0]: (u, v, w) -> (-w, -u, +v)
@@ -37,32 +37,43 @@ export function buildThroatArm(params, kin) {
     const p2 = kin.p2;
     const p3 = kin.p3;
     const pDrv = kin.pDrive;
-    const p5 = kin.p5;
+    const p5Base = kin.p5Base;
     const p6 = kin.p6;
     const g1 = kin.g1;
     const g2 = kin.g2;
     const g3 = kin.g3;
     const ph = kin.pinchHigh;
+    const pt = kin.primaryTensioner;
+    const gt = kin.gt2Tensioner;
 
     const rBossIdler = Math.max(15.5, kin.idlerBeltPulleyR + 2.5);
-    const rVBoss = 11.2;                               // Generous wall around V624ZZ radial slots!
+    const rVBoss = 11.2;                               // Generous wall around 624ZZ V-guide radial slots!
     const zMouthBot = kin.tableBottomZ - 3.0;          // Strictly below worktable underside!
     const yMouthRear = kin.tableMaxY + 4.0;            // Strictly behind worktable rear edge!
     const zMouthTop = p6.z - rBossIdler;               // High above worktable cutting space!
     const zTop = kin.cframeTopZ;
     const yRear = kin.cframeRearY;
     const zMotorDeck = kin.tableBottomZ;               // Seated on dry rear chassis pedestal!
-    const zMotorTop = Math.min(zTop - 10.0, kin.motorZ + params.motorOD * 0.5 + 14.0);
+    const zMotorTop = kin.zMotorTop;                   // Clears GT2 tensioner nut bridge & belt cover!
 
-    // Tensioner guideway centered on P5 (vertical/near-radial travel along Z_saw!)
-    const tensSlotW = 16.0;
-    const tensSlotZMin = p5.z - 8.5;
-    const tensSlotZMax = p5.z + 11.5;
+    // Primary C-Belt tensioner guideway (P5, 36 mm long-travel vertical pull-screw slot!)
+    const tensSlotW = pt.slotW;
+    const tensSlotZMin = pt.slotZMin;
+    const tensSlotZMax = pt.slotZMax;
+
+    // Secondary GT2 belt tensioner guideway (P_gt2, top push-down backside idler + captive M5 nut bridge!)
+    const gt2SlotW = gt.slotW;
+    const gt2SlotZMin = gt.slotZMin;
+    const gt2SlotZMax = gt.slotZMax;
+    const gt2NutZBot = gt.nutZBot;
+    const gt2NutZTop = gt.nutZTop;
+
     const leadHW = 2.85; // Clears M5 leadscrew cleanly inside middle sandwich core!
+    const nutHW = 4.25;  // Traps standard M5 hex nut (8.0 mm AF + 0.5 mm clearance) anti-rotation!
 
     // Outer C-Frame Spine silhouette in (u = Y_saw, v = Z_saw) — single clean CCW polygon!
-    // Includes inner-rim bosses for 3x V624ZZ V-groove guides (G1, G2, G3) AND extended front P6 horn
-    // for the adjustable upper stabilizer vertical track!
+    // Includes inner-rim bosses for 3x plastic V-groove guides (G1, G2, G3), extended front P6 horn
+    // for the adjustable upper stabilizer vertical track, raised P5 tensioner crown, and rear GT2 tensioner pod!
     const zP2Bot = Math.max(kin.baseFloorZ + 3.5, p2.z - rBossIdler);
     const yP1Front = p1.y - rBossIdler;
     const zP1Top = Math.min(kin.pinchLow.bottomZ - 2.0, p1.z + rBossIdler);
@@ -76,14 +87,22 @@ export function buildThroatArm(params, kin) {
       ? Math.min(zMouthTop, ph.slotZMin - 12.5)
       : (p6.z - 10.0);
 
+    // Sleek raised crown plateau around P5 tensioner + clean rear step clearing the GT2 amber knob!
+    const ySpineRearUpper = Math.min(gt.y - 15.5, pDrv.y + 22.0);
+    const p5CrownHalfW = tensSlotW * 0.5 + 15.0;
+    const yCrownRight = Math.min(ySpineRearUpper - 6.0, pt.y + p5CrownHalfW);
+    const yCrownLeft = Math.max(p6.y + 32.0, pt.y - p5CrownHalfW);
+    const zArchRearShoulder = Math.min(zTop - 16.0, Math.max(zMotorTop + 26.0, p5Base.z + 18.0));
+    const zP6Crown = Math.min(zTop - 10.0, Math.max(zP6Top + 6.0, kin.splashGuardBolts[1].z + 11.0));
+
     // Clean inner-mouth corner near P3/P_drive so the spine stays beefy behind the worktable
     const yInnerSpine = Math.max(yMouthRear, p3.y - rBossIdler);
     const yG2Front = Math.min(yInnerSpine - 1.5, g2.y - rVBoss);
     const zG2Bot = Math.max(kin.tableTopZ + 6.0, g2.z - rVBoss);
     const zG2Top = g2.z + rVBoss;
-    const zArchCeil = Math.min(p5.z - 17.0, zTop - 44.0);
+    const zArchCeil = Math.min(tensSlotZMin - 10.0, p5Base.z - 19.0);
     const zG3Ceil = Math.min(zArchCeil, g3.z - rVBoss);
-    const yArchRearCorner = Math.min(p5.y + 18.0, yG2Front - 2.0);
+    const yArchRearCorner = Math.min(pt.y + 18.0, yG2Front - 2.0);
 
     const makeSpinePoly = (includeLeadChannel) => {
       const pts = [
@@ -99,51 +118,82 @@ export function buildThroatArm(params, kin) {
         { x: yRear, y: zMotorDeck },
         // Rear vertical edge of high-and-dry motor pod
         { x: yRear, y: zMotorTop - 10.0 },
-        { x: yRear - 10.0, y: zMotorTop },
-        // Step back to upper rear spine rising over P_drive to top arch
-        { x: pDrv.y + 30.0, y: zMotorTop },
-        { x: pDrv.y + 24.0, y: zTop - 14.0 },
-        { x: pDrv.y + 10.0, y: zTop }
+        { x: yRear - 10.0, y: zMotorTop }
       ];
 
+      // Secondary GT2 tensioner top entry along zMotorTop at gt.y!
       if (includeLeadChannel) {
-        // Middle core opens a clean vertical M5 leadscrew passage from zTop down into P5's tensioner slot!
         pts.push(
-          { x: p5.y + leadHW, y: zTop },
-          { x: p5.y + leadHW, y: tensSlotZMax },
-          { x: p5.y + tensSlotW * 0.5, y: tensSlotZMax },
-          { x: p5.y + tensSlotW * 0.5, y: tensSlotZMin },
-          { x: p5.y - tensSlotW * 0.5, y: tensSlotZMin },
-          { x: p5.y - tensSlotW * 0.5, y: tensSlotZMax },
-          { x: p5.y - leadHW, y: tensSlotZMax },
-          { x: p5.y - leadHW, y: zTop }
+          { x: gt.y + leadHW, y: zMotorTop },
+          { x: gt.y + leadHW, y: gt2NutZTop },
+          { x: gt.y + nutHW,  y: gt2NutZTop },
+          { x: gt.y + nutHW,  y: gt2NutZBot },
+          { x: gt.y + leadHW, y: gt2NutZBot },
+          { x: gt.y + leadHW, y: gt2SlotZMax },
+          { x: gt.y + gt2SlotW * 0.5, y: gt2SlotZMax },
+          { x: gt.y + gt2SlotW * 0.5, y: gt2SlotZMin },
+          { x: gt.y - gt2SlotW * 0.5, y: gt2SlotZMin },
+          { x: gt.y - gt2SlotW * 0.5, y: gt2SlotZMax },
+          { x: gt.y - leadHW, y: gt2SlotZMax },
+          { x: gt.y - leadHW, y: gt2NutZBot },
+          { x: gt.y - nutHW,  y: gt2NutZBot },
+          { x: gt.y - nutHW,  y: gt2NutZTop },
+          { x: gt.y - leadHW, y: gt2NutZTop },
+          { x: gt.y - leadHW, y: zMotorTop }
         );
       } else {
-        // Outer walls keep unbroken solid top boom with matching collinear vertices at (p5.y ± leadHW, zTop)!
         pts.push(
-          { x: p5.y + leadHW, y: zTop },
-          { x: p5.y - leadHW, y: zTop }
+          { x: gt.y + leadHW, y: zMotorTop },
+          { x: gt.y - leadHW, y: zMotorTop }
+        );
+      }
+
+      // Step up from dry rear motor pod (clearing GT2 knob!) to raised upper P5 tensioner crown
+      pts.push(
+        { x: ySpineRearUpper, y: zMotorTop },
+        { x: ySpineRearUpper - 4.0, y: zArchRearShoulder },
+        { x: yCrownRight, y: zTop }
+      );
+
+      if (includeLeadChannel) {
+        // Middle core opens a clean vertical M5 stud passage from zTop down into P5's long-travel tensioner slot!
+        pts.push(
+          { x: pt.y + leadHW, y: zTop },
+          { x: pt.y + leadHW, y: tensSlotZMax },
+          { x: pt.y + tensSlotW * 0.5, y: tensSlotZMax },
+          { x: pt.y + tensSlotW * 0.5, y: tensSlotZMin },
+          { x: pt.y - tensSlotW * 0.5, y: tensSlotZMin },
+          { x: pt.y - tensSlotW * 0.5, y: tensSlotZMax },
+          { x: pt.y - leadHW, y: tensSlotZMax },
+          { x: pt.y - leadHW, y: zTop }
+        );
+      } else {
+        // Outer walls keep unbroken solid top boom with matching collinear vertices at (pt.y ± leadHW, zTop)!
+        pts.push(
+          { x: pt.y + leadHW, y: zTop },
+          { x: pt.y - leadHW, y: zTop }
         );
       }
 
       pts.push(
-        // Upper arch sweeping forward to splash-guard & upper-stabilizer horn around P6!
-        { x: p6.y + 22.0, y: zTop },
+        // Upper arch sweeping forward from P5 crown to splash-guard & upper-stabilizer horn around P6!
+        { x: yCrownLeft, y: zTop },
+        { x: p6.y + 24.0, y: zP6Crown },
         { x: yP6Front + 8.0, y: zP6Top },
         { x: yP6Front, y: zP6Top - 8.0 },
         { x: yP6Front, y: zP6Bot + 4.0 },
         { x: yP6Front + 4.0, y: zP6Bot },
         { x: p6.y + 10.0, y: zMouthTop },
-        // Inner upper arch ceiling wrapping G3 (+106 deg V624ZZ boss) while clearing full throat height!
+        // Inner upper arch ceiling wrapping G3 (+106 deg 624ZZ V-guide boss) while clearing full throat height!
         { x: g3.y - rVBoss, y: zG3Ceil },
         { x: g3.y + rVBoss, y: zG3Ceil },
         { x: yArchRearCorner, y: zArchCeil },
-        // Inner rear spine face wrapping G2 (+30 deg V624ZZ boss above worktable, clear of belt cover!)
+        // Inner rear spine face wrapping G2 (+30 deg 624ZZ V-guide boss above worktable, clear of belt cover!)
         { x: yG2Front, y: zG2Top },
         { x: yG2Front, y: zG2Bot },
         { x: yInnerSpine, y: zG2Bot - 4.0 },
         { x: yInnerSpine, y: zMouthBot - 14.0 },
-        // Inner lower jaw sweeping forward underneath worktable past G1 (-118 deg V624ZZ boss) to P1!
+        // Inner lower jaw sweeping forward underneath worktable past G1 (-118 deg 624ZZ boss) to P1!
         { x: p2.y + 18.0, y: p2.z + 18.0 },
         { x: g1.y + rVBoss, y: g1.z + rVBoss },
         { x: g1.y - rVBoss, y: g1.z + rVBoss },
@@ -158,25 +208,77 @@ export function buildThroatArm(params, kin) {
     const spineOuterPoly = makeSpinePoly(false);
     const spineMidPoly = makeSpinePoly(true);
 
-    // Tensioner rectangular guide slot (matching leadscrew collinear points at top edge!)
+    // Primary C-Belt tensioner rectangular guide slot (matching leadscrew collinear points at top edge!)
     const tensSlotRect = ensureCCW2D([
-      { x: p5.y - tensSlotW * 0.5, y: tensSlotZMin },
-      { x: p5.y + tensSlotW * 0.5, y: tensSlotZMin },
-      { x: p5.y + tensSlotW * 0.5, y: tensSlotZMax },
-      { x: p5.y + leadHW, y: tensSlotZMax },
-      { x: p5.y - leadHW, y: tensSlotZMax },
-      { x: p5.y - tensSlotW * 0.5, y: tensSlotZMax }
+      { x: pt.y - tensSlotW * 0.5, y: tensSlotZMin },
+      { x: pt.y + tensSlotW * 0.5, y: tensSlotZMin },
+      { x: pt.y + tensSlotW * 0.5, y: tensSlotZMax },
+      { x: pt.y + leadHW, y: tensSlotZMax },
+      { x: pt.y - leadHW, y: tensSlotZMax },
+      { x: pt.y - tensSlotW * 0.5, y: tensSlotZMax }
     ]);
 
     const leadChannelRect = ensureCCW2D([
-      { x: p5.y - leadHW, y: tensSlotZMax },
-      { x: p5.y + leadHW, y: tensSlotZMax },
-      { x: p5.y + leadHW, y: zTop },
-      { x: p5.y - leadHW, y: zTop }
+      { x: pt.y - leadHW, y: tensSlotZMax },
+      { x: pt.y + leadHW, y: tensSlotZMax },
+      { x: pt.y + leadHW, y: zTop },
+      { x: pt.y - leadHW, y: zTop }
     ]);
 
-    // 1. Dual 608-2RS bearing pockets at high-and-dry P_drive (pDrv.y, pDrv.z)
-    const bPocketD = Math.min(params.bearingWidth + 0.3, thick * 0.40);
+    // Secondary GT2 tensioner vertical guide slot + open-top (-X) captive M5 nut insertion window!
+    const gt2SlotRect = ensureCCW2D([
+      { x: gt.y - gt2SlotW * 0.5, y: gt2SlotZMin },
+      { x: gt.y + gt2SlotW * 0.5, y: gt2SlotZMin },
+      { x: gt.y + gt2SlotW * 0.5, y: gt2SlotZMax },
+      { x: gt.y + leadHW, y: gt2SlotZMax },
+      { x: gt.y - leadHW, y: gt2SlotZMax },
+      { x: gt.y - gt2SlotW * 0.5, y: gt2SlotZMax }
+    ]);
+
+    // Captive M5 hex-nut insertion window on Layer 0 (w = 0..wCore0, faces UP when flat-printed — zero overhangs!)
+    const gt2NutWindow = ensureCCW2D([
+      { x: gt.y - nutHW,  y: gt2NutZBot },
+      { x: gt.y - leadHW, y: gt2NutZBot },
+      { x: gt.y + leadHW, y: gt2NutZBot },
+      { x: gt.y + nutHW,  y: gt2NutZBot },
+      { x: gt.y + nutHW,  y: gt2NutZTop },
+      { x: gt.y + leadHW, y: gt2NutZTop },
+      { x: gt.y - leadHW, y: gt2NutZTop },
+      { x: gt.y - nutHW,  y: gt2NutZTop }
+    ]);
+
+    // Exact transition strips at wCore0 (joining gt2SlotRect + gt2NutWindow + zMotorTop into spineMidPoly!)
+    const gt2LeadUpperRect = ensureCCW2D([
+      { x: gt.y - leadHW, y: gt2NutZTop },
+      { x: gt.y + leadHW, y: gt2NutZTop },
+      { x: gt.y + leadHW, y: zMotorTop },
+      { x: gt.y - leadHW, y: zMotorTop }
+    ]);
+    const gt2LeadLowerRect = ensureCCW2D([
+      { x: gt.y - leadHW, y: gt2SlotZMax },
+      { x: gt.y + leadHW, y: gt2SlotZMax },
+      { x: gt.y + leadHW, y: gt2NutZBot },
+      { x: gt.y - leadHW, y: gt2NutZBot }
+    ]);
+
+    // Exact full '+' closing polygon at wCore1 (closes both leadscrew channel AND nut pocket behind the +X belt face!)
+    const gt2NutAndLeadPoly = ensureCCW2D([
+      { x: gt.y - leadHW, y: gt2SlotZMax },
+      { x: gt.y + leadHW, y: gt2SlotZMax },
+      { x: gt.y + leadHW, y: gt2NutZBot },
+      { x: gt.y + nutHW,  y: gt2NutZBot },
+      { x: gt.y + nutHW,  y: gt2NutZTop },
+      { x: gt.y + leadHW, y: gt2NutZTop },
+      { x: gt.y + leadHW, y: zMotorTop },
+      { x: gt.y - leadHW, y: zMotorTop },
+      { x: gt.y - leadHW, y: gt2NutZTop },
+      { x: gt.y - nutHW,  y: gt2NutZTop },
+      { x: gt.y - nutHW,  y: gt2NutZBot },
+      { x: gt.y - leadHW, y: gt2NutZBot }
+    ]);
+
+    // 1. Dual bearing pockets at high-and-dry P_drive (pDrv.y, pDrv.z)
+    const bPocketD = kin.bPocketD;
     const driveBearingHole = makeCircle2D(pDrv.y, pDrv.z, kin.bearingPocketR, 48);
     const driveCenterBore = makeCircle2D(pDrv.y, pDrv.z, Math.max(kin.shaftClearanceR + 1.4, params.bearingOD * 0.5 - 2.8), 36);
 
@@ -215,10 +317,9 @@ export function buildThroatArm(params, kin) {
 
     // 3. High-and-dry 775 DC Motor Mount (recessed wide body pocket on inner -X side,
     //    leaving a solid 4.5 mm motor flange on the outer +X belt-bay side so the 16 mm
-    //    motor shaft reaches dead-center onto beltPlaneX!)
-    const tensionTravel = 4.5;
-    const motorFlangeT = 4.5;
-    const zFlangeStart = thick - motorFlangeT; // 13.5 mm -> X = +25.5 .. +30.0 mm
+    //    motor shaft reaches dead-center onto beltPlaneX! ±6.0 mm coarse slots + top GT2 idler tensioner!)
+    const tensionTravel = gt.motorSlotTravel;
+    const zFlangeStart = kin.zFlangeStart;
 
     const motorBodyRecess = makeSlot2D(
       kin.motorY - tensionTravel, kin.motorZ,
@@ -252,8 +353,8 @@ export function buildThroatArm(params, kin) {
     const coverHoles = kin.beltCoverBolts.map(b => makeCircle2D(b.y, b.z, kin.boltHoleR, 22));
 
     // Assemble watertight 5-layer Z_print stack (w = 0 is inner wet-facing side X=spineInnerX, w = thick is outer flat bed face X=spineOuterX):
-    const wCore0 = 4.5;
-    const wCore1 = Math.min(zFlangeStart - 1.5, thick - bPocketD); // ~10.7 mm (6.2 mm wide M5 core channel!)
+    const wCore0 = kin.wCore0;
+    const wCore1 = kin.wCore1;
 
     const mb = new ManifoldMeshBuilder();
 
@@ -261,11 +362,11 @@ export function buildThroatArm(params, kin) {
     const innerGuideHoles = [...vGuideBores, ...(stabBoltSlot ? [stabBoltSlot] : [])];
     const outerGuideHoles = [...vGuideRecesses, ...(stabGuideTrack ? [stabGuideTrack] : [])];
 
-    const h0 = [driveBearingHole, ...idlerBores, ...innerGuideHoles, motorBodyRecess, tensSlotRect, ...commonThrough];
-    const h1 = [driveBearingHole, ...idlerBores, ...innerGuideHoles, motorBodyRecess, ...commonThrough]; // tensSlot merged into spineMidPoly!
+    const h0 = [driveBearingHole, ...idlerBores, ...innerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...commonThrough];
+    const h1 = [driveBearingHole, ...idlerBores, ...innerGuideHoles, motorBodyRecess, ...commonThrough]; // both tensioner slots & nut pocket merged into spineMidPoly!
     const h2 = [driveCenterBore, ...idlerBores, ...innerGuideHoles, motorBodyRecess, ...commonThrough];
-    const h3 = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, motorBodyRecess, tensSlotRect, ...commonThrough];
-    const h4 = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, pilotSlot, motorSlotTop, motorSlotBot, tensSlotRect, ...commonThrough];
+    const h3 = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, ...commonThrough];
+    const h4 = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, pilotSlot, motorSlotTop, motorSlotBot, tensSlotRect, gt2SlotRect, ...commonThrough];
 
     // Bottom cap at w = 0
     mb.addTriangulatedZ(spineOuterPoly, h0, 0, false);
@@ -274,8 +375,10 @@ export function buildThroatArm(params, kin) {
     mb.addWallLoop(spineOuterPoly, 0, wCore0, false);
     h0.forEach(h => mb.addWallLoop(h, 0, wCore0, true));
 
-    // Transition at wCore0: M5 leadscrew channel opens (upward-facing strip in +w)
+    // Transition at wCore0: Both M5 leadscrew channels open (upward-facing strips in +w)
     mb.addTriangulatedZ(leadChannelRect, [], wCore0, true);
+    mb.addTriangulatedZ(gt2LeadUpperRect, [], wCore0, true);
+    mb.addTriangulatedZ(gt2LeadLowerRect, [], wCore0, true);
 
     // Layer 1 [wCore0 .. bPocketD]
     mb.addWallLoop(spineMidPoly, wCore0, bPocketD, false);
@@ -289,11 +392,12 @@ export function buildThroatArm(params, kin) {
     h2.forEach(h => mb.addWallLoop(h, bPocketD, wCore1, true));
 
     // Transition at wCore1:
-    //   - M5 leadscrew channel closes (downward-facing strip in -w)
-    //   - drive center bore widens back to dry-side 608 pocket (upward-facing ring in +w)
+    //   - Primary & GT2 M5 leadscrew channels + GT2 captive M5 nut pocket close (downward-facing in -w)
+    //   - drive center bore widens back to dry-side bearing pocket (upward-facing ring in +w)
     //   - idler bores widen to outer hex recesses, V-guide slots widen to washer recesses,
     //     and stabilizer M4 slot widens to 8.0 mm anti-rotation guide channel (all upward-facing in +w!)
     mb.addTriangulatedZ(leadChannelRect, [], wCore1, false);
+    mb.addTriangulatedZ(gt2NutAndLeadPoly, [], wCore1, false);
     mb.addTriangulatedZ(driveBearingHole, [driveCenterBore], wCore1, true);
     idlerHexes.forEach((hex, i) => {
       mb.addTriangulatedZ(hex, [idlerBores[i]], wCore1, true);
@@ -322,13 +426,13 @@ export function buildThroatArm(params, kin) {
     mb.ensureOutwardWinding();
 
     // Flip so the flat outer belt-side flange (w = thick) rests flat on Z_print = 0,
-    // and the wide Ø44.4 mm motor pocket opens straight UP — ZERO supports!
+    // and the wide motor pocket + GT2 M5 nut pocket open straight UP — ZERO supports!
     mb.rotateY(Math.PI);
     mb.translate(0, 0, thick);
 
     parts.push(createPart({
       id: 'cframe_drive_spine',
-      name: `Unified C-Frame Belt-Drive Spine & Motor Bulkhead (${params.bearingName})`,
+      name: `Unified C-Frame Belt-Drive Spine & Dual Tensioner Bulkhead (${params.bearingName})`,
       category: 'throat',
       filename: '03_cframe_drive_spine.stl',
       mesh: mb,
@@ -342,35 +446,112 @@ export function buildThroatArm(params, kin) {
         rotation: SIDE_PROFILE_NEG
       },
       explodedOffset: [32, 0, 22],
-      printOrientationNote: 'Pre-oriented FLAT on its outer right flange (Z=0) — ZERO supports! Prints all 6 belt pulley axles, 3× V624ZZ radial V-guide slots, upper stabilizer vertical track, dual drive bearing seats, and 775 motor slots in ONE laser-accurate XY plane.'
+      printOrientationNote: 'Pre-oriented FLAT on its outer right flange (Z=0) — ZERO supports! Prints all 6 belt pulley axles, 36 mm P5 C-belt tensioner tower, rear GT2 belt tensioner slot + captive M5 nut window, ±6 mm motor slots, 3× 624ZZ V-guide slots, and upper stabilizer track in ONE laser-accurate XY plane.'
     }));
   }
 
   // =========================================================================
-  // 2. PRINTABLE: Sliding Upper Belt-Tensioner Carriage (holds P5 inside top arch)
+  // 2. PRINTABLE: Long-Travel Primary C-Belt Tensioner Sliding Block (holds P5 + captive M5×65 stud head!)
+  //    Prints flat on Z=0 (outer +X retaining flange down, captive M5 hex-head T-pocket facing UP — ZERO supports!).
+  //    Block thickness = spineThick + 0.35 mm so tightening P5's axle bolt NEVER binds against the spine!
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
     const tol = params.slidingClearance;
-    const blockW = 16.0 - 2 * tol;
-    const blockH = 14.0;
-    const blockThick = kin.spineThick; // Matches spineThick (18 mm)
-    const flangeW = blockW + 6.0;
-    const flangeT = 3.0;
+    const pt = kin.primaryTensioner;
+    const hw = (pt.slotW - 2 * tol) * 0.5;
+    const vBot = -pt.blockBotH;
+    const vTop = +pt.blockTopH;
+    const vHeadBot = pt.headPocketBot;
+    const vHeadTop = pt.headPocketTop;
+    const neckHW = 2.85;
+    const headHW = 4.25;
 
-    const bodyRect = makeRoundedRect2D(0, 0, blockW, blockH, 2.0, 4);
-    const flangeRect = makeRoundedRect2D(0, 0, flangeW, blockH + 4.0, 2.5, 4);
+    const flangeT = 3.0;
+    const blockThick = kin.spineThick + 0.35; // 0.35 mm proud on -X side so P5 bolt clamps spacer without pinching spine!
+    const totalW = flangeT + blockThick;
+    const wLeadCenter = (kin.spineOuterX + flangeT) - kin.leadCenterX;
+    const wPocketFloor = Math.max(flangeT + 2.5, Math.min(totalW - 6.0, wLeadCenter - 4.4));
+
+    const fhw = hw + 3.2;
+    const fvBot = vBot - 2.2;
+    const fvTop = vTop + 2.2;
+    const ch = 1.6;
+
+    const flangePoly = ensureCCW2D([
+      { x: -fhw + ch, y: fvBot },
+      { x:  fhw - ch, y: fvBot },
+      { x:  fhw,      y: fvBot + ch },
+      { x:  fhw,      y: fvTop - ch },
+      { x:  fhw - ch, y: fvTop },
+      { x: -fhw + ch, y: fvTop },
+      { x: -fhw,      y: fvTop - ch },
+      { x: -fhw,      y: fvBot + ch }
+    ]);
+
+    // Sliding body with exact collinear split vertices at (±neckHW, vTop) matching headTNotch & bodyNotched!
+    const bodySolid = ensureCCW2D([
+      { x: -hw,     y: vBot },
+      { x:  hw,     y: vBot },
+      { x:  hw,     y: vTop },
+      { x:  neckHW, y: vTop },
+      { x: -neckHW, y: vTop },
+      { x: -hw,     y: vTop }
+    ]);
+
+    const bodyNotched = ensureCCW2D([
+      { x: -hw,     y: vBot },
+      { x:  hw,     y: vBot },
+      { x:  hw,     y: vTop },
+      { x:  neckHW, y: vTop },
+      { x:  neckHW, y: vHeadTop },
+      { x:  headHW, y: vHeadTop },
+      { x:  headHW, y: vHeadBot },
+      { x: -headHW, y: vHeadBot },
+      { x: -headHW, y: vHeadTop },
+      { x: -neckHW, y: vHeadTop },
+      { x: -neckHW, y: vTop },
+      { x: -hw,     y: vTop }
+    ]);
+
+    const headTNotch = ensureCCW2D([
+      { x: -neckHW, y: vTop },
+      { x:  neckHW, y: vTop },
+      { x:  neckHW, y: vHeadTop },
+      { x:  headHW, y: vHeadTop },
+      { x:  headHW, y: vHeadBot },
+      { x: -headHW, y: vHeadBot },
+      { x: -headHW, y: vHeadTop },
+      { x: -neckHW, y: vHeadTop }
+    ]);
+
     const axleBore = makeCircle2D(0, 0, kin.shaftClearanceR, 32);
 
-    addStackedZLayers(mb, [
-      { zLow: 0, zHigh: flangeT, outer: flangeRect, holes: [axleBore] },
-      { zLow: flangeT, zHigh: flangeT + blockThick, outer: bodyRect, holes: [axleBore] }
-    ]);
+    // Layer 0 [0 .. flangeT]: Outer +X retaining flange
+    mb.addTriangulatedZ(flangePoly, [axleBore], 0, false);
+    mb.addWallLoop(flangePoly, 0, flangeT, false);
+    mb.addWallLoop(axleBore, 0, flangeT, true);
+
+    // Step at flangeT: Flange steps inward to rectangular sliding body
+    mb.addTriangulatedZ(flangePoly, [bodySolid], flangeT, true);
+
+    // Layer 1 [flangeT .. wPocketFloor]: Solid lower sliding body below captive M5 hex-head pocket
+    mb.addWallLoop(bodySolid, flangeT, wPocketFloor, false);
+    mb.addWallLoop(axleBore, flangeT, wPocketFloor, true);
+
+    // Step at wPocketFloor: Captive M5 hex-head T-pocket opens UP (+w — zero overhangs!)
+    mb.addTriangulatedZ(headTNotch, [], wPocketFloor, true);
+
+    // Layer 2 [wPocketFloor .. totalW]: Sliding body with open M5 hex-head T-pocket + top cap
+    mb.addWallLoop(bodyNotched, wPocketFloor, totalW, false);
+    mb.addWallLoop(axleBore, wPocketFloor, totalW, true);
+    mb.addTriangulatedZ(bodyNotched, [axleBore], totalW, true);
+
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
       id: 'upper_tensioner_block',
-      name: 'Upper C-Belt Tensioner Sliding Block (P5)',
+      name: 'Primary C-Belt Tensioner Sliding Block (P5, 36 mm Stroke)',
       category: 'throat',
       filename: '04_upper_tensioner_block.stl',
       mesh: mb,
@@ -380,36 +561,40 @@ export function buildThroatArm(params, kin) {
       roughness: 0.36,
       metalness: 0.14,
       assemblyTransform: {
-        position: [kin.spineOuterX + flangeT, kin.p5.y, kin.p5.z],
+        position: [kin.spineOuterX + flangeT, pt.y, pt.zActive],
         rotation: SIDE_PROFILE_NEG
       },
       explodedOffset: [42, 6, 48],
-      printOrientationNote: 'Print flat on Z=0 (flange down, zero supports). Turning the top knob shifts P5 radially outward to tension the entire C-drive belt loop.'
+      printOrientationNote: 'Print flat on Z=0 (outer flange down, captive M5 hex-head T-pocket UP — ZERO supports!). Drop an M5×65 hex bolt head into the T-pocket (stud UP) before sliding into the spine.'
     }));
   }
 
   // =========================================================================
-  // 3. PRINTABLE: Knurled M5 Top C-Belt Tensioner Thumbscrew Knob
+  // 3. PRINTABLE: Knurled M5 Top Primary C-Belt Tensioner Nut-Knob
+  //    Press an M5 hex nut into the top socket; spins smoothly on top of cframeTopZ,
+  //    pulling the M5×65 stud + P5 carriage UPWARD as you turn clockwise!
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
+    const knobH = 9.5;
+    const stemH = 3.5;
     addKnurledKnob(mb, {
       outerR: 13.5,
       fluteDepth: 1.5,
       flutes: 16,
-      height: 11.0,
+      height: knobH,
       stemR: 6.8,
-      stemHeight: 4.5,
+      stemHeight: stemH,
       boreR: 2.75,
       hexAF: 8.35,
-      hexDepth: 4.5
+      hexDepth: 4.4
     });
     mb.ensureOutwardWinding();
     mb.shiftToBedOrigin(true);
 
     parts.push(createPart({
       id: 'tensioner_knob',
-      name: 'Knurled C-Belt Tensioner Knob (M5)',
+      name: 'Knurled Primary C-Belt Tensioner Nut-Knob (M5)',
       category: 'throat',
       filename: '05_tensioner_knob.stl',
       mesh: mb,
@@ -419,11 +604,42 @@ export function buildThroatArm(params, kin) {
       roughness: 0.38,
       metalness: 0.12,
       assemblyTransform: {
-        position: [kin.spineInnerX + kin.spineThick * 0.5, kin.p5.y, kin.cframeTopZ + 15.5],
+        position: [kin.leadCenterX, kin.primaryTensioner.y, kin.cframeTopZ + knobH + stemH],
         rotation: [Math.PI, 0, 0]
       },
       explodedOffset: [0, 8, 86],
-      printOrientationNote: 'Print flat on Z=0. Press an M5×35 hex bolt head into the top hexagonal socket.'
+      printOrientationNote: 'Print flat on Z=0. Press an M5 hex nut into the top socket; place an M5 washer under the stem on top of the spine and spin onto the M5×65 pull-stud (turn CW to tighten C-belt!).'
+    }));
+  }
+
+  // =========================================================================
+  // 3b. NON-PRINTED REFERENCE: Primary C-Belt M5×65 Pull Stud (rises harmlessly out top of knob!)
+  // =========================================================================
+  {
+    const pt = kin.primaryTensioner;
+    const studLen = 65.0;
+    const zHeadBot = pt.zActive + pt.headPocketBot + 0.2;
+    const mb = new ManifoldMeshBuilder();
+    addCylinder(mb, 0, 0, 0, 3.5, 4.4, 6, 0.2, 0.2);             // M5 hex head trapped inside 04_upper_tensioner_block!
+    addCylinder(mb, 0, 0, 3.5, 3.5 + studLen, 2.5, 18, 0, 0.35); // M5×65 threaded pull stud
+    mb.ensureOutwardWinding();
+
+    parts.push(createPart({
+      id: 'ref_primary_tensioner_bolt',
+      name: 'Primary C-Belt Tensioner Pull Bolt (M5×65 SS)',
+      category: 'hardware',
+      filename: 'ref_primary_tensioner_bolt.stl',
+      mesh: mb,
+      printable: false,
+      qty: 1,
+      color: 0xcbd5e1,
+      roughness: 0.22,
+      metalness: 0.92,
+      assemblyTransform: {
+        position: [kin.leadCenterX, pt.y, zHeadBot],
+        rotation: [0, 0, 0]
+      },
+      explodedOffset: [0, 8, 66]
     }));
   }
 
@@ -441,7 +657,7 @@ export function buildThroatArm(params, kin) {
     // Curved splash visor sweeping cleanly outside P6's outer belt return (`rOrbitIdler + idlerR + beltT + 5 mm`)
     const rVisorInner = kin.rOrbitIdler + kin.idlerBeltFlangeR + kin.primaryBeltT + 3.5;
     const rVisorOuter = rVisorInner + 4.0;
-    const aStart = (124 * Math.PI) / 180; // Starts cleanly to the front (-Y) of the mounting bolts!
+    const aStart = (128 * Math.PI) / 180; // Starts cleanly forward of the raised P6->P5 belt return even at full 36 mm tensioner lift!
     const aEnd = (164 * Math.PI) / 180;   // Curves down ~26 mm above the worktable front cutting zone!
     const segs = 18;
 

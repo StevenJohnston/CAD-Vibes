@@ -8,8 +8,8 @@
  *   - Printable Precision Standoff Spacers + Non-printed Bearings & Stainless Shafts
  */
 
-import { ManifoldMeshBuilder } from '../../cad/mesh-builder.js';
-import { ensureCCW2D, cleanPoly2D } from '../../cad/geom2d.js';
+import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
+import { ensureCCW2D, cleanPoly2D } from '../../../cad/geom2d.js';
 import {
   addCylinder,
   addTube,
@@ -18,8 +18,8 @@ import {
   addToothedPulley,
   addRevolveProfile,
   addStackedZLayers
-} from '../../cad/primitives.js';
-import { createPart } from '../../cad/part-contract.js';
+} from '../../../cad/primitives.js';
+import { createPart } from '../../../cad/part-contract.js';
 
 // Proper Three.js Euler XYZ rotation mapping local (u = Y_saw, v = Z_saw, w = X_saw - xOrigin)
 // directly to machine (X_saw = xOrigin + w, Y_saw = u, Z_saw = v)
@@ -321,14 +321,16 @@ export function buildBladeAndRollers(params, kin) {
   }
 
   // Idler standoff sleeve (qty: 5 — one behind each belt idler P1, P2, P3, P5, P6!)
-  // Represented as 1 printable part with qty=5 for clean bed packing, or individual spacers in assembled view:
+  // Notice P5 (idx === 3) sits on 04_upper_tensioner_block whose -X face extends 0.35 mm proud of spineInnerX
+  // so tightening P5's axle bolt clamps the bearing inner race without binding the sliding block against the spine!
   {
     const startX = kin.beltPulleyWidth * 0.5;
-    const spacerLen = Math.max(3.5, kin.spineInnerX - startX - 0.2);
     const innerR = kin.shaftClearanceR;
     const outerR = Math.max(innerR + 1.35, Math.min(params.bearingID * 0.5 + 3.0, params.bearingOD * 0.5 - 1.2));
 
     idlerStations.forEach(({ st, exp }, idx) => {
+      const targetWallX = st.role === 'tensioner' ? (kin.spineInnerX - 0.35) : kin.spineInnerX;
+      const spacerLen = Math.max(3.2, targetWallX - startX - 0.2);
       const mb = new ManifoldMeshBuilder();
       addTube(mb, 0, 0, 0, spacerLen, outerR, innerR, 32, 0.35, 0.2);
       mb.ensureOutwardWinding();
@@ -349,7 +351,9 @@ export function buildBladeAndRollers(params, kin) {
           rotation: [0, Math.PI * 0.5, 0]
         },
         explodedOffset: [exp[0] * 0.5, exp[1], exp[2]],
-        printOrientationNote: 'Print flat on Z=0. Presses strictly against the bearing inner race to space the belt pulley at X=0.'
+        printOrientationNote: st.role === 'tensioner'
+          ? 'Print flat on Z=0. Presses strictly against P5 bearing inner race & 04_upper_tensioner_block (-0.35 mm relief keeps the tensioner free-sliding).'
+          : 'Print flat on Z=0. Presses strictly against the bearing inner race to space the belt pulley at X=0.'
       }));
     });
   }
@@ -402,7 +406,7 @@ export function buildBladeAndRollers(params, kin) {
     ));
 
     const xStart = -kin.beltPulleyWidth * 0.5 - 2.5;
-    const xEnd = kin.spineOuterX - 1.5;
+    const xEnd = st.role === 'tensioner' ? (kin.spineOuterX + 5.0) : (kin.spineOuterX - 1.5);
     const boltMb = new ManifoldMeshBuilder();
     addCylinder(boltMb, 0, 0, 0, xEnd - xStart, params.bearingID * 0.5, 20, 0.35, 0.35);
     boltMb.ensureOutwardWinding();

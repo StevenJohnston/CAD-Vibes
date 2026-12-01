@@ -1,20 +1,10 @@
 /**
- * Application Controller: Wires Tailwind UI Controls <-> saw/params <-> saw/assembly
- * <-> cad/viewport & cad/export-stl-zip.
+ * Multi-Project Parametric 3D CAD Studio Controller.
+ * Wires the Left Project Sidebar (including hidden/secret project toggling),
+ * Dynamic Project Controls, Shared CADViewport, and STL/ZIP Exporters.
  */
 
-import {
-  DEFAULT_PARAMS,
-  BLADE_PRESETS,
-  BEARING_PRESETS,
-  MOTOR_PRESETS,
-  PRINTER_PRESETS,
-  validateParams,
-  applyPreset,
-  encodeParamsToString,
-  decodeParamsFromString
-} from './saw/params.js';
-import { buildRingSawAssembly } from './saw/assembly.js';
+import { PROJECTS, getProjectById } from './projects/registry.js';
 import { CADViewport } from './cad/viewport.js';
 import {
   exportSinglePartStl,
@@ -24,39 +14,131 @@ import {
 } from './cad/export-stl-zip.js';
 
 // =========================================================================
-// State
+// Accent Styles & Hidden-Project Persistence
 // =========================================================================
-let stateParams = loadInitialParams();
+const ACCENT_STYLES = {
+  amber: {
+    badgeBg: 'from-amber-500 to-orange-300',
+    iconBg: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    activeCard: 'bg-amber-500/10 border-amber-500/50 text-white'
+  },
+  sky: {
+    badgeBg: 'from-sky-500 to-cyan-300',
+    iconBg: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    activeCard: 'bg-sky-500/10 border-sky-500/50 text-white'
+  },
+  emerald: {
+    badgeBg: 'from-emerald-500 to-teal-300',
+    iconBg: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    activeCard: 'bg-emerald-500/10 border-emerald-500/50 text-white'
+  },
+  violet: {
+    badgeBg: 'from-violet-500 to-fuchsia-300',
+    iconBg: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
+    activeCard: 'bg-violet-500/10 border-violet-500/50 text-white'
+  }
+};
+
+const STORAGE_HIDDEN_KEY = 'cadStudio.hiddenProjectOverrides.v1';
+const STORAGE_COLLAPSED_KEY = 'cadStudio.projectsSidebarCollapsed.v1';
+
+function loadHiddenOverrides() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_HIDDEN_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveHiddenOverrides(map) {
+  try {
+    window.localStorage.setItem(STORAGE_HIDDEN_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors in private browsing modes
+  }
+}
+
+// =========================================================================
+// Application State
+// =========================================================================
+const hiddenOverrides = loadHiddenOverrides();
+// Always default to false on page load so hidden projects stay secret until toggled!
+let showHiddenProjects = false;
+
+const projectParamsCache = new Map();
+let activeProject = null;
+let stateParams = null;
 let assembly = null;
 let currentMode = 'assembled';
 let activePlateIndex = 0;
-let inspectPartId = 'housing_sump_base';
-let showWaterOverlay = true;
+let inspectPartId = null;
+let showExtraOverlay = true;
 let rebuildTimer = null;
 
-function loadInitialParams() {
-  try {
-    const hash = window.location.hash || '';
-    const match = hash.match(/cfg=([^&]+)/);
-    if (match && match[1]) {
-      return decodeParamsFromString(decodeURIComponent(match[1]));
-    }
-  } catch (err) {
-    console.warn('Could not parse config from URL hash:', err);
+// Active project dynamic control bindings (cleared & rebuilt on project switch)
+const presetSelectMap = new Map();
+const sliderInputMap = new Map();
+const toggleInputMap = new Map();
+
+function isProjectHidden(project) {
+  if (!project) return false;
+  if (Object.prototype.hasOwnProperty.call(hiddenOverrides, project.id)) {
+    return Boolean(hiddenOverrides[project.id]);
   }
-  return validateParams(DEFAULT_PARAMS);
+  return Boolean(project.defaultHidden);
+}
+
+function setProjectHidden(projectId, hidden) {
+  hiddenOverrides[projectId] = Boolean(hidden);
+  saveHiddenOverrides(hiddenOverrides);
+}
+
+function getVisibleProjects() {
+  if (showHiddenProjects) return PROJECTS.slice();
+  return PROJECTS.filter(p => !isProjectHidden(p));
+}
+
+function parseUrlHash() {
+  const hash = (window.location.hash || '').replace(/^#/, '');
+  const out = { projectId: null, cfg: null };
+  if (!hash) return out;
+  const params = new URLSearchParams(hash);
+  if (params.has('project')) out.projectId = params.get('project');
+  if (params.has('cfg')) out.cfg = params.get('cfg');
+  return out;
 }
 
 // =========================================================================
 // DOM References
 // =========================================================================
 const els = {
+  mobileBackdrop: document.getElementById('mobile-backdrop'),
+  projectSidebar: document.getElementById('project-sidebar'),
+  btnCollapseProjects: document.getElementById('btn-collapse-projects'),
+  collapseChevronIcon: document.getElementById('collapse-chevron-icon'),
+  btnCloseProjects: document.getElementById('btn-close-projects'),
+  mobileProjectsBtn: document.getElementById('mobile-projects-btn'),
+  projectCountLabel: document.getElementById('project-count-label'),
+  projectList: document.getElementById('project-list'),
+  btnToggleHidden: document.getElementById('btn-toggle-hidden'),
+  iconHiddenOff: document.getElementById('icon-hidden-off'),
+  iconHiddenOn: document.getElementById('icon-hidden-on'),
+
   viewportWrap: document.getElementById('viewport-container'),
+  emptyWorkspace: document.getElementById('empty-workspace'),
+  projectIconWrap: document.getElementById('project-icon-wrap'),
+  projectTitle: document.getElementById('project-title'),
+  projectSubtitle: document.getElementById('project-subtitle'),
+  manifoldBadge: document.getElementById('manifold-badge'),
+
   sidebar: document.getElementById('sidebar'),
   mobileSidebarBtn: document.getElementById('mobile-sidebar-btn'),
   closeSidebarBtn: document.getElementById('btn-close-sidebar'),
-  manifoldBadge: document.getElementById('manifold-badge'),
   modeTabs: Array.from(document.querySelectorAll('.mode-tab')),
+  tabModeGauge: document.getElementById('tab-mode-gauge'),
   camBtns: Array.from(document.querySelectorAll('.cam-btn')),
 
   ctxAssembled: document.getElementById('ctx-assembled'),
@@ -64,10 +146,13 @@ const els = {
   ctxPart: document.getElementById('ctx-part'),
   ctxBed: document.getElementById('ctx-bed'),
   ctxGauge: document.getElementById('ctx-gauge'),
+  ctxExtraOverlayWrap: document.getElementById('ctx-extra-overlay-wrap'),
+  chkExtraOverlay: document.getElementById('chk-extra-overlay'),
+  extraOverlayLabel: document.getElementById('extra-overlay-label'),
+  ctxAnimateWrap: document.getElementById('ctx-animate-wrap'),
 
   chkCutaway: document.getElementById('chk-cutaway'),
   chkHardware: document.getElementById('chk-hardware'),
-  chkWater: document.getElementById('chk-water'),
   btnAnimate: document.getElementById('btn-animate'),
   animDot: document.getElementById('anim-dot'),
   animLabel: document.getElementById('anim-label'),
@@ -85,31 +170,14 @@ const els = {
   infoBannerDims: document.getElementById('info-banner-dims'),
   infoBannerNote: document.getElementById('info-banner-note'),
   warningsBanner: document.getElementById('warnings-banner'),
-
-  hudEnvelope: document.getElementById('hud-envelope'),
-  hudThroat: document.getElementById('hud-throat'),
-  hudBelt: document.getElementById('hud-belt'),
-  hudSpeed: document.getElementById('hud-speed'),
-  hudDry: document.getElementById('hud-dry'),
-  hudWeight: document.getElementById('hud-weight'),
+  hudMetricsBar: document.getElementById('hud-metrics-bar'),
 
   stabDesign: document.getElementById('stab-design'),
   stabParts: document.getElementById('stab-parts'),
   panelDesign: document.getElementById('panel-design'),
   panelParts: document.getElementById('panel-parts'),
+  dynamicControlsRoot: document.getElementById('dynamic-controls-root'),
   btnReset: document.getElementById('btn-reset'),
-
-  presetBlade: document.getElementById('preset-blade'),
-  presetBearing: document.getElementById('preset-bearing'),
-  presetMotor: document.getElementById('preset-motor'),
-  presetPrinter: document.getElementById('preset-printer'),
-  slidersKinematics: document.getElementById('sliders-kinematics'),
-  slidersChassis: document.getElementById('sliders-chassis'),
-  slidersTolerances: document.getElementById('sliders-tolerances'),
-  chkSplashHood: document.getElementById('chk-splash-hood'),
-  chkBeltCover: document.getElementById('chk-belt-cover'),
-  chkUpperStabilizer: document.getElementById('chk-upper-stabilizer'),
-  btnJumpGauge: document.getElementById('btn-jump-gauge'),
 
   btnCopyLink: document.getElementById('btn-copy-link'),
   btnExportJson: document.getElementById('btn-export-json'),
@@ -144,98 +212,6 @@ function showToast(msg, isError = false) {
 }
 
 // =========================================================================
-// Slider Metadata & Dynamic Builder
-// =========================================================================
-const SLIDER_GROUPS = {
-  kinematics: [
-    { key: 'bladeOD', label: 'Diamond Blade OD', min: 115, max: 190, step: 1, unit: 'mm', decimals: 0 },
-    { key: 'bladeThickness', label: 'Blade Thickness', min: 1.2, max: 3.0, step: 0.1, unit: 'mm', decimals: 1 },
-    { key: 'primaryBeltThick', label: 'Primary C-Belt Thickness', min: 2.2, max: 4.8, step: 0.2, unit: 'mm', decimals: 1 },
-    { key: 'driveWheelOD', label: 'Rear Belt Drive Pulley Ø', min: 26, max: 42, step: 1, unit: 'mm', decimals: 0 },
-    { key: 'idlerWheelOD', label: 'Belt Return Idlers Ø (5×)', min: 20, max: 32, step: 0.5, unit: 'mm', decimals: 1 },
-    { key: 'drivenPulleyTeeth', label: 'Motor GT2 Driven Teeth', min: 40, max: 76, step: 2, unit: 'T', decimals: 0 },
-    { key: 'motorPulleyTeeth', label: 'Motor GT2 Pinion Teeth', min: 16, max: 30, step: 2, unit: 'T', decimals: 0 }
-  ],
-  chassis: [
-    { key: 'tableWidth', label: 'Worktable Width', min: 150, max: 240, step: 2, unit: 'mm', decimals: 0 },
-    { key: 'sumpWaterDepth', label: 'Blade Water Immersion', min: 8, max: 22, step: 1, unit: 'mm', decimals: 0 },
-    { key: 'wallThickness', label: 'Sump Wall Thickness', min: 3.2, max: 6.0, step: 0.2, unit: 'mm', decimals: 1 },
-    { key: 'tableThickness', label: 'Worktable Deck Thickness', min: 4.5, max: 8.5, step: 0.5, unit: 'mm', decimals: 1 },
-    { key: 'stabilizerHeightMm', label: 'Upper Stabilizer Height', min: 8, max: 30, step: 1, unit: 'mm', decimals: 0 }
-  ],
-  tolerances: [
-    { key: 'bearingFitClearance', label: 'Bearing Press-Fit (+radial)', min: 0.04, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
-    { key: 'boltClearance', label: 'Bolt Clearance (+radial)', min: 0.10, max: 0.35, step: 0.02, unit: 'mm', decimals: 2 },
-    { key: 'slidingClearance', label: 'Sliding Fit Clearance', min: 0.15, max: 0.45, step: 0.05, unit: 'mm', decimals: 2 },
-    { key: 'bladeGuideClearance', label: 'Pinch Guide Clearance (/side)', min: 0.04, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
-    { key: 'vGuideRadialGap', label: 'Plastic V-Guide Guard Gap', min: 0.00, max: 0.80, step: 0.05, unit: 'mm', decimals: 2 }
-  ]
-};
-
-const sliderInputMap = new Map();
-
-function populatePresetSelect(selectEl, presetMap) {
-  selectEl.innerHTML = '';
-  Object.entries(presetMap).forEach(([key, obj]) => {
-    const opt = document.createElement('option');
-    opt.value = key;
-    opt.textContent = obj.label;
-    selectEl.appendChild(opt);
-  });
-}
-
-function mountSliders(container, specs) {
-  container.innerHTML = '';
-  specs.forEach(spec => {
-    const wrap = document.createElement('div');
-    wrap.className = 'space-y-1';
-
-    const row = document.createElement('div');
-    row.className = 'flex justify-between text-[11px]';
-    const lbl = document.createElement('span');
-    lbl.className = 'text-slate-300';
-    lbl.textContent = spec.label;
-    const valEl = document.createElement('span');
-    valEl.className = 'font-mono text-sky-300';
-    row.append(lbl, valEl);
-
-    const input = document.createElement('input');
-    input.type = 'range';
-    input.min = String(spec.min);
-    input.max = String(spec.max);
-    input.step = String(spec.step);
-    input.className = 'w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer';
-
-    input.addEventListener('input', () => {
-      const num = parseFloat(input.value);
-      stateParams = validateParams({ ...stateParams, [spec.key]: num });
-      valEl.textContent = `${stateParams[spec.key].toFixed(spec.decimals)} ${spec.unit}`;
-      scheduleRebuild(false);
-    });
-
-    wrap.append(row, input);
-    container.appendChild(wrap);
-    sliderInputMap.set(spec.key, { input, valEl, spec });
-  });
-}
-
-function syncControlsFromParams() {
-  els.presetBlade.value = stateParams.bladePreset;
-  els.presetBearing.value = stateParams.bearingPreset;
-  els.presetMotor.value = stateParams.motorPreset;
-  els.presetPrinter.value = stateParams.printerPreset;
-  els.chkSplashHood.checked = stateParams.includeSplashHood;
-  els.chkBeltCover.checked = stateParams.includeBeltCover;
-  els.chkUpperStabilizer.checked = stateParams.includeUpperStabilizer;
-
-  sliderInputMap.forEach(({ input, valEl, spec }, key) => {
-    const v = stateParams[key];
-    input.value = String(v);
-    valEl.textContent = `${Number(v).toFixed(spec.decimals)} ${spec.unit}`;
-  });
-}
-
-// =========================================================================
 // Three.js Viewport Instance
 // =========================================================================
 const viewport = new CADViewport(els.viewportWrap, {
@@ -253,6 +229,399 @@ const viewport = new CADViewport(els.viewportWrap, {
 });
 
 // =========================================================================
+// Left Project Sidebar & Hidden-Projects Controls
+// =========================================================================
+function renderProjectSidebar() {
+  const visible = getVisibleProjects();
+  els.projectCountLabel.textContent = String(visible.length);
+  els.projectList.innerHTML = '';
+
+  // Update discreet footer toggle icon state
+  els.btnToggleHidden.setAttribute('aria-pressed', String(showHiddenProjects));
+  els.iconHiddenOff.classList.toggle('hidden', showHiddenProjects);
+  els.iconHiddenOn.classList.toggle('hidden', !showHiddenProjects);
+  els.btnToggleHidden.className = showHiddenProjects
+    ? 'w-7 h-7 flex items-center justify-center rounded-lg text-amber-400 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 transition shrink-0'
+    : 'w-7 h-7 flex items-center justify-center rounded-lg text-slate-600 hover:text-slate-300 hover:bg-slate-800/80 border border-transparent transition shrink-0';
+
+  if (visible.length === 0) {
+    const emptyNote = document.createElement('div');
+    emptyNote.className = 'px-2 py-4 text-center text-[11px] text-slate-500 rail-label';
+    emptyNote.textContent = 'No projects visible.';
+    els.projectList.appendChild(emptyNote);
+    return;
+  }
+
+  visible.forEach(project => {
+    const isActive = activeProject && activeProject.id === project.id;
+    const hidden = isProjectHidden(project);
+    const accent = ACCENT_STYLES[project.accent] || ACCENT_STYLES.sky;
+
+    const card = document.createElement('div');
+    card.role = 'button';
+    card.tabIndex = 0;
+    card.title = project.name;
+    card.className = `project-card group relative flex items-start gap-2.5 px-2.5 py-2 rounded-xl border transition cursor-pointer ${
+      isActive
+        ? accent.activeCard
+        : hidden
+          ? 'bg-slate-950/40 hover:bg-slate-800/70 border-dashed border-slate-700/80 text-slate-300'
+          : 'bg-slate-950/50 hover:bg-slate-800/70 border-slate-800/80 text-slate-300'
+    }`;
+
+    const iconBox = document.createElement('div');
+    iconBox.className = `w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 ${accent.iconBg}`;
+    iconBox.innerHTML = project.iconSvg;
+
+    const textCol = document.createElement('div');
+    textCol.className = 'min-w-0 flex-1 rail-label';
+
+    const titleRow = document.createElement('div');
+    titleRow.className = 'flex items-center justify-between gap-1.5';
+
+    const titleEl = document.createElement('span');
+    titleEl.className = `text-[11px] font-semibold truncate ${isActive ? 'text-white' : 'text-slate-200'}`;
+    titleEl.textContent = project.shortName || project.name;
+    titleRow.appendChild(titleEl);
+
+    if (hidden && showHiddenProjects) {
+      const badge = document.createElement('span');
+      badge.className = 'text-[9px] font-mono uppercase px-1.5 py-0.25 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0';
+      badge.textContent = 'Hidden';
+      titleRow.appendChild(badge);
+    }
+
+    const taglineEl = document.createElement('div');
+    taglineEl.className = 'text-[10px] text-slate-400 truncate mt-0.5';
+    taglineEl.textContent = project.tagline || project.category || '';
+
+    textCol.append(titleRow, taglineEl);
+    card.append(iconBox, textCol);
+
+    // When hidden mode is revealed, allow toggling any project's hidden state right from the card!
+    if (showHiddenProjects) {
+      const hideBtn = document.createElement('button');
+      hideBtn.type = 'button';
+      hideBtn.title = hidden ? 'Unhide project (make public)' : 'Mark project as hidden';
+      hideBtn.className = `rail-label p-1 rounded-md transition shrink-0 mt-0.5 ${
+        hidden
+          ? 'text-amber-400 hover:bg-amber-500/20'
+          : 'text-slate-500 opacity-0 group-hover:opacity-100 hover:text-slate-200 hover:bg-slate-700/70'
+      }`;
+      hideBtn.innerHTML = hidden
+        ? `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+             <path stroke-linecap="round" stroke-linejoin="round" d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+             <path stroke-linecap="round" stroke-linejoin="round" d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+             <line x1="1" y1="1" x2="23" y2="23"></line>
+           </svg>`
+        : `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+             <path stroke-linecap="round" stroke-linejoin="round" d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+             <circle cx="12" cy="12" r="3"></circle>
+           </svg>`;
+      hideBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const nextHidden = !hidden;
+        setProjectHidden(project.id, nextHidden);
+        renderProjectSidebar();
+        showToast(nextHidden ? `"${project.name}" marked hidden` : `"${project.name}" is now visible`);
+      });
+      card.appendChild(hideBtn);
+    }
+
+    const activate = () => {
+      selectProject(project.id);
+      closeMobileDrawers();
+    };
+    card.addEventListener('click', activate);
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        activate();
+      }
+    });
+
+    els.projectList.appendChild(card);
+  });
+}
+
+function toggleShowHiddenProjects() {
+  showHiddenProjects = !showHiddenProjects;
+
+  // If hiding secret projects while currently viewing a hidden one, immediately switch to a visible project
+  // and clear any hidden project reference from the URL hash!
+  if (!showHiddenProjects && activeProject && isProjectHidden(activeProject)) {
+    const hashInfo = parseUrlHash();
+    if (hashInfo.projectId === activeProject.id) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+    const fallback = getVisibleProjects()[0] || null;
+    if (fallback) {
+      selectProject(fallback.id);
+    } else {
+      clearActiveProject();
+    }
+  } else if (showHiddenProjects && !activeProject) {
+    const first = getVisibleProjects()[0] || null;
+    if (first) selectProject(first.id);
+  }
+
+  renderProjectSidebar();
+}
+
+// =========================================================================
+// Dynamic Project Controls Mounting
+// =========================================================================
+function mountProjectControls(project) {
+  els.dynamicControlsRoot.innerHTML = '';
+  presetSelectMap.clear();
+  sliderInputMap.clear();
+  toggleInputMap.clear();
+
+  (project.controls || []).forEach(group => {
+    const section = document.createElement('section');
+    section.className = 'space-y-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3';
+
+    // Header row
+    const headerRow = document.createElement('div');
+    headerRow.className = 'flex items-center justify-between';
+    const titleEl = document.createElement('span');
+    titleEl.className = `text-[10px] font-bold uppercase tracking-wider ${group.titleColor || 'text-sky-400'}`;
+    titleEl.textContent = group.title;
+    headerRow.appendChild(titleEl);
+
+    if (group.showGaugeJump && project.features?.hasGauge !== false) {
+      const jumpBtn = document.createElement('button');
+      jumpBtn.type = 'button';
+      jumpBtn.className = 'text-[10px] text-amber-300 hover:text-amber-200 underline';
+      jumpBtn.textContent = 'Preview Gauge';
+      jumpBtn.addEventListener('click', () => setMode('gauge', true));
+      headerRow.appendChild(jumpBtn);
+    }
+    section.appendChild(headerRow);
+
+    // Preset Dropdowns
+    (group.presets || []).forEach(preset => {
+      const wrap = document.createElement('div');
+      wrap.className = 'space-y-1';
+
+      const lbl = document.createElement('label');
+      lbl.className = 'text-[11px] text-slate-300 font-medium block';
+      lbl.textContent = preset.label;
+
+      const select = document.createElement('select');
+      select.className = 'w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100';
+      Object.entries(preset.options || {}).forEach(([optKey, optObj]) => {
+        const opt = document.createElement('option');
+        opt.value = optKey;
+        opt.textContent = optObj.label;
+        select.appendChild(opt);
+      });
+
+      select.addEventListener('change', () => {
+        if (!activeProject) return;
+        stateParams = activeProject.applyPreset(stateParams, preset.key, select.value);
+        projectParamsCache.set(activeProject.id, stateParams);
+        syncControlsFromParams();
+        const refit = Boolean(preset.refitOnChange) || (Boolean(preset.refitOnBedMode) && currentMode === 'bed');
+        rebuildAssembly(refit);
+      });
+
+      wrap.append(lbl, select);
+      if (preset.hint) {
+        const hintEl = document.createElement('p');
+        hintEl.className = 'text-[10px] text-slate-500 leading-snug';
+        hintEl.textContent = preset.hint;
+        wrap.appendChild(hintEl);
+      }
+      section.appendChild(wrap);
+      presetSelectMap.set(preset.paramKey, select);
+    });
+
+    // Range Sliders
+    if (group.sliders && group.sliders.length > 0) {
+      const slidersWrap = document.createElement('div');
+      slidersWrap.className = 'space-y-2.5';
+      group.sliders.forEach(spec => {
+        const wrap = document.createElement('div');
+        wrap.className = 'space-y-1';
+
+        const row = document.createElement('div');
+        row.className = 'flex justify-between text-[11px]';
+        const lbl = document.createElement('span');
+        lbl.className = 'text-slate-300';
+        lbl.textContent = spec.label;
+        const valEl = document.createElement('span');
+        valEl.className = 'font-mono text-sky-300';
+        row.append(lbl, valEl);
+
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.min = String(spec.min);
+        input.max = String(spec.max);
+        input.step = String(spec.step);
+        input.className = 'w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer';
+
+        input.addEventListener('input', () => {
+          if (!activeProject) return;
+          const num = parseFloat(input.value);
+          stateParams = activeProject.validateParams({ ...stateParams, [spec.key]: num });
+          projectParamsCache.set(activeProject.id, stateParams);
+          valEl.textContent = `${Number(stateParams[spec.key]).toFixed(spec.decimals)} ${spec.unit}`;
+          scheduleRebuild(false);
+        });
+
+        wrap.append(row, input);
+        slidersWrap.appendChild(wrap);
+        sliderInputMap.set(spec.key, { input, valEl, spec });
+      });
+      section.appendChild(slidersWrap);
+    }
+
+    // Boolean Checkboxes / Toggles
+    if (group.toggles && group.toggles.length > 0) {
+      const grid = document.createElement('div');
+      grid.className = 'grid grid-cols-2 gap-2 pt-1';
+
+      group.toggles.forEach(toggle => {
+        const labelEl = document.createElement('label');
+        const colSpan = toggle.spanFull ? 'col-span-2 ' : '';
+        let tone = 'bg-slate-900/90 border-slate-800 text-slate-200';
+        let accentInput = 'text-sky-500';
+        if (toggle.highlight === 'emerald') {
+          tone = 'bg-emerald-950/40 border-emerald-700/40 text-emerald-200 font-medium';
+          accentInput = 'text-emerald-500';
+        } else if (toggle.highlight === 'amber') {
+          tone = 'bg-amber-950/35 border-amber-700/40 text-amber-200 font-medium';
+          accentInput = 'text-amber-500';
+        }
+        labelEl.className = `${colSpan}flex items-center gap-2 border rounded-lg px-2.5 py-1.5 cursor-pointer`;
+        labelEl.classList.add(...tone.split(' '));
+
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.className = `rounded bg-slate-800 border-slate-600 ${accentInput}`;
+        input.addEventListener('change', () => {
+          if (!activeProject) return;
+          stateParams = activeProject.validateParams({ ...stateParams, [toggle.key]: input.checked });
+          projectParamsCache.set(activeProject.id, stateParams);
+          rebuildAssembly(false);
+        });
+
+        const txt = document.createElement('span');
+        txt.className = 'text-[11px]';
+        txt.textContent = toggle.label;
+
+        labelEl.append(input, txt);
+        grid.appendChild(labelEl);
+        toggleInputMap.set(toggle.key, input);
+      });
+      section.appendChild(grid);
+    }
+
+    els.dynamicControlsRoot.appendChild(section);
+  });
+}
+
+function syncControlsFromParams() {
+  if (!stateParams) return;
+  presetSelectMap.forEach((select, paramKey) => {
+    if (stateParams[paramKey] !== undefined) {
+      select.value = String(stateParams[paramKey]);
+    }
+  });
+  sliderInputMap.forEach(({ input, valEl, spec }, key) => {
+    const v = stateParams[key];
+    if (v !== undefined) {
+      input.value = String(v);
+      valEl.textContent = `${Number(v).toFixed(spec.decimals)} ${spec.unit}`;
+    }
+  });
+  toggleInputMap.forEach((input, key) => {
+    input.checked = Boolean(stateParams[key]);
+  });
+}
+
+// =========================================================================
+// Project Selection & Switching
+// =========================================================================
+function clearActiveProject() {
+  activeProject = null;
+  stateParams = null;
+  assembly = null;
+  document.title = 'Parametric 3D CAD Studio';
+  els.projectTitle.textContent = 'Parametric 3D CAD Studio';
+  els.projectSubtitle.textContent = 'Select a project from the sidebar';
+  els.manifoldBadge.textContent = 'Idle';
+  els.hudMetricsBar.innerHTML = '';
+  els.dynamicControlsRoot.innerHTML = '';
+  els.printablePartsList.innerHTML = '';
+  els.hardwareBomList.innerHTML = '';
+  els.emptyWorkspace.classList.remove('hidden');
+  viewport.renderScene({ mode: 'assembled', parts: [], refitCamera: false });
+}
+
+function selectProject(projectId, initialRawParams = null) {
+  const project = getProjectById(projectId);
+  if (!project) return;
+
+  activeProject = project;
+  els.emptyWorkspace.classList.add('hidden');
+
+  // Stop live animation when switching projects so labels stay synced
+  viewport.animateParts = false;
+  viewport.selectedPartId = null;
+
+  // Header & document title (never leaks hidden projects when another is active)
+  const accent = ACCENT_STYLES[project.accent] || ACCENT_STYLES.sky;
+  document.title = `${project.name} — 3D CAD Studio`;
+  els.projectTitle.textContent = project.name;
+  els.projectSubtitle.textContent = project.subtitle;
+  els.projectIconWrap.className = `w-8 h-8 rounded-xl bg-gradient-to-tr ${accent.badgeBg} flex items-center justify-center text-slate-950 shadow-md shrink-0`;
+  els.projectIconWrap.innerHTML = project.iconSvg;
+
+  // Feature-specific toolbar controls
+  const feats = project.features || {};
+  const hasOverlay = Boolean(feats.hasExtraOverlay);
+  els.ctxExtraOverlayWrap.classList.toggle('hidden', !hasOverlay);
+  if (hasOverlay) {
+    els.extraOverlayLabel.textContent = feats.extraOverlayLabel || 'Overlay';
+    showExtraOverlay = true;
+    els.chkExtraOverlay.checked = true;
+  }
+
+  const hasAnim = feats.hasAnimation !== false;
+  els.ctxAnimateWrap.classList.toggle('hidden', !hasAnim);
+  els.animDot.className = 'w-1.5 h-1.5 rounded-full bg-slate-500';
+  els.animLabel.textContent = feats.animateLabel || 'Animate';
+
+  const hasGauge = feats.hasGauge !== false;
+  els.tabModeGauge.classList.toggle('hidden', !hasGauge);
+  els.btnExportGauge.classList.toggle('hidden', !hasGauge);
+  if (!hasGauge && currentMode === 'gauge') {
+    currentMode = 'assembled';
+  }
+
+  // Load params (explicit override -> session cache -> defaults)
+  if (initialRawParams) {
+    stateParams = project.validateParams(initialRawParams);
+  } else if (projectParamsCache.has(project.id)) {
+    stateParams = project.validateParams(projectParamsCache.get(project.id));
+  } else {
+    stateParams = project.validateParams(project.defaultParams);
+  }
+  projectParamsCache.set(project.id, stateParams);
+
+  activePlateIndex = 0;
+  inspectPartId = feats.defaultInspectPartId || null;
+
+  mountProjectControls(project);
+  syncControlsFromParams();
+  renderProjectSidebar();
+  rebuildAssembly(true);
+  setMode(currentMode, true);
+}
+
+// =========================================================================
 // Rebuild & Render Pipeline
 // =========================================================================
 function scheduleRebuild(refitCamera = false) {
@@ -263,8 +632,11 @@ function scheduleRebuild(refitCamera = false) {
 }
 
 function rebuildAssembly(refitCamera = false) {
-  assembly = buildRingSawAssembly(stateParams);
+  if (!activeProject || !stateParams) return;
+
+  assembly = activeProject.buildAssembly(stateParams);
   stateParams = assembly.params;
+  projectParamsCache.set(activeProject.id, stateParams);
 
   if (activePlateIndex >= assembly.packedPlates.plateCount) {
     activePlateIndex = 0;
@@ -280,15 +652,23 @@ function rebuildAssembly(refitCamera = false) {
 }
 
 function updateHudAndBadges() {
-  const { kin, validation, estFilamentGrams, printableParts } = assembly;
-  const m = kin.metrics;
+  if (!activeProject || !assembly) return;
+  const { validation, printableParts } = assembly;
 
-  els.hudEnvelope.textContent = `${m.overallWidthMm.toFixed(0)}×${m.overallDepthMm.toFixed(0)}×${m.overallHeightMm.toFixed(0)} mm`;
-  els.hudThroat.textContent = `${m.usableThroatDepthMm.toFixed(0)} × ${m.usableThroatHeightMm.toFixed(0)} mm (free span ${m.unsupportedBladeSpanMm.toFixed(0)} mm)`;
-  els.hudBelt.textContent = `C-Belt ~${Math.round(m.primaryBeltLengthMm)}mm (${m.primaryBeltWrapDeg.toFixed(0)}°) • GT2-${kin.motorBeltLengthMm}mm`;
-  els.hudSpeed.textContent = `~${Math.round(m.bladeRpm)} RPM (${m.bladeSurfaceMps.toFixed(1)} m/s)`;
-  els.hudDry.textContent = `+${m.motorAboveWaterMm.toFixed(0)} mm`;
-  els.hudWeight.textContent = `~${estFilamentGrams} g`;
+  // Dynamic project HUD metrics
+  const metrics = activeProject.getHudMetrics ? activeProject.getHudMetrics(assembly) : [];
+  els.hudMetricsBar.innerHTML = '';
+  metrics.forEach(item => {
+    const div = document.createElement('div');
+    const lbl = document.createElement('span');
+    lbl.className = 'text-slate-400 mr-1';
+    lbl.textContent = item.label;
+    const val = document.createElement('span');
+    val.className = `font-mono font-semibold ${item.colorClass || 'text-white'}`;
+    val.textContent = item.value;
+    div.append(lbl, val);
+    els.hudMetricsBar.appendChild(div);
+  });
 
   if (validation.allWatertight) {
     els.manifoldBadge.textContent = `${printableParts.length} STLs • 100% Watertight`;
@@ -298,17 +678,19 @@ function updateHudAndBadges() {
     els.manifoldBadge.className = 'text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-rose-950/90 text-rose-300 border border-rose-500/50';
   }
 
-  if (kin.warnings.length > 0) {
-    els.warningsBanner.textContent = 'Note: ' + kin.warnings.join(' • ');
+  const warnings = assembly.warnings || [];
+  if (warnings.length > 0) {
+    els.warningsBanner.textContent = 'Note: ' + warnings.join(' • ');
     els.warningsBanner.classList.remove('hidden');
   } else {
     els.warningsBanner.classList.add('hidden');
   }
 
-  els.gaugeSummaryText.textContent = assembly.gauge.summary;
+  els.gaugeSummaryText.textContent = assembly.gauge?.summary || '';
 }
 
 function updatePlateButtons() {
+  if (!assembly) return;
   const { packedPlates } = assembly;
   els.plateButtons.innerHTML = '';
   packedPlates.plates.forEach((pl, idx) => {
@@ -338,8 +720,10 @@ function updatePlateButtons() {
 }
 
 function updatePartDropdownAndBom() {
+  if (!activeProject || !assembly) return;
   const { printableParts, hardwareBom, validation } = assembly;
   const valMap = new Map(validation.parts.map(v => [v.id, v]));
+  const stlPrefix = activeProject.exportConfig?.stlHeaderPrefix || activeProject.shortName;
 
   // Part Inspector select
   els.selectInspectPart.innerHTML = '';
@@ -349,7 +733,7 @@ function updatePartDropdownAndBom() {
     opt.textContent = `${p.name} (${p.bounds.sizeX.toFixed(0)}×${p.bounds.sizeY.toFixed(0)}×${p.bounds.sizeZ.toFixed(0)})`;
     els.selectInspectPart.appendChild(opt);
   });
-  els.selectInspectPart.value = inspectPartId;
+  els.selectInspectPart.value = inspectPartId || '';
 
   // Parts & BOM sidebar list
   els.partsCountLabel.textContent = `${printableParts.length} printable STLs • ${assembly.packedPlates.plateCount} plate(s)`;
@@ -395,7 +779,7 @@ function updatePartDropdownAndBom() {
     stlBtn.textContent = 'STL';
     stlBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const res = exportSinglePartStl(part, 'RingSaw');
+      const res = exportSinglePartStl(part, stlPrefix);
       showToast(`Downloaded ${res.filename} (${(res.bytes / 1024).toFixed(1)} KB)`);
     });
 
@@ -411,10 +795,15 @@ function updatePartDropdownAndBom() {
 
   // Hardware BOM
   els.hardwareBomList.innerHTML = '';
-  hardwareBom.forEach(item => {
+  (hardwareBom || []).forEach(item => {
     const li = document.createElement('li');
     li.className = 'flex items-start gap-2 leading-snug';
-    li.innerHTML = `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-mono text-[10px] shrink-0">${item.qty}×</span><span>${item.item}</span>`;
+    const qtyTag = document.createElement('span');
+    qtyTag.className = 'px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-mono text-[10px] shrink-0';
+    qtyTag.textContent = `${item.qty}×`;
+    const desc = document.createElement('span');
+    desc.textContent = item.item;
+    li.append(qtyTag, desc);
     els.hardwareBomList.appendChild(li);
   });
 }
@@ -432,22 +821,23 @@ function updateInfoBanner(part) {
 }
 
 function renderCurrentView(refitCamera = false) {
-  if (!assembly) return;
+  if (!assembly || !stateParams) return;
   const bedSize = {
     width: stateParams.bedWidth,
     depth: stateParams.bedDepth,
     height: stateParams.bedHeight
   };
   const activePlate = assembly.packedPlates.plates[activePlateIndex] || assembly.packedBed;
-  const extraCadObjects = (currentMode === 'assembled' && showWaterOverlay)
-    ? [assembly.createWaterOverlay()]
-    : [];
+  const extraCadObjects =
+    (currentMode === 'assembled' && showExtraOverlay && typeof assembly.createExtraOverlays === 'function')
+      ? assembly.createExtraOverlays()
+      : [];
 
   viewport.renderScene({
     mode: currentMode,
     parts: assembly.parts,
     packedBed: activePlate,
-    gaugeParts: assembly.gauge.parts,
+    gaugeParts: assembly.gauge?.parts || [],
     inspectPartId,
     bedSize,
     refitCamera,
@@ -458,7 +848,7 @@ function renderCurrentView(refitCamera = false) {
     const p = assembly.parts.find(x => x.id === inspectPartId);
     updateInfoBanner(p);
   } else if (currentMode === 'gauge') {
-    updateInfoBanner(assembly.gauge.primaryPart);
+    updateInfoBanner(assembly.gauge?.primaryPart || null);
   } else if (!viewport.selectedPartId) {
     els.infoBanner.classList.add('hidden');
   }
@@ -486,51 +876,57 @@ function setMode(mode, refitCamera = true) {
 }
 
 // =========================================================================
-// Event Wiring
+// Sidebar Collapse & Mobile Drawers
 // =========================================================================
-populatePresetSelect(els.presetBlade, BLADE_PRESETS);
-populatePresetSelect(els.presetBearing, BEARING_PRESETS);
-populatePresetSelect(els.presetMotor, MOTOR_PRESETS);
-populatePresetSelect(els.presetPrinter, PRINTER_PRESETS);
+function setProjectsCollapsed(collapsed) {
+  els.projectSidebar.classList.toggle('is-collapsed', collapsed);
+  els.collapseChevronIcon.style.transform = collapsed ? 'rotate(180deg)' : '';
+  els.btnCollapseProjects.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  try {
+    window.localStorage.setItem(STORAGE_COLLAPSED_KEY, collapsed ? '1' : '0');
+  } catch {
+    // ignore
+  }
+  setTimeout(() => viewport.resize(), 220);
+}
 
-mountSliders(els.slidersKinematics, SLIDER_GROUPS.kinematics);
-mountSliders(els.slidersChassis, SLIDER_GROUPS.chassis);
-mountSliders(els.slidersTolerances, SLIDER_GROUPS.tolerances);
+function closeMobileDrawers() {
+  els.projectSidebar.classList.add('-translate-x-full');
+  els.sidebar.classList.add('translate-x-full');
+  els.mobileBackdrop.classList.add('hidden');
+}
 
-els.presetBlade.addEventListener('change', () => {
-  stateParams = applyPreset(stateParams, 'blade', els.presetBlade.value);
-  syncControlsFromParams();
-  rebuildAssembly(true);
-});
-els.presetBearing.addEventListener('change', () => {
-  stateParams = applyPreset(stateParams, 'bearing', els.presetBearing.value);
-  syncControlsFromParams();
-  rebuildAssembly(false);
-});
-els.presetMotor.addEventListener('change', () => {
-  stateParams = applyPreset(stateParams, 'motor', els.presetMotor.value);
-  syncControlsFromParams();
-  rebuildAssembly(false);
-});
-els.presetPrinter.addEventListener('change', () => {
-  stateParams = applyPreset(stateParams, 'printer', els.presetPrinter.value);
-  syncControlsFromParams();
-  rebuildAssembly(currentMode === 'bed');
+els.btnCollapseProjects.addEventListener('click', () => {
+  setProjectsCollapsed(!els.projectSidebar.classList.contains('is-collapsed'));
 });
 
-els.chkSplashHood.addEventListener('change', () => {
-  stateParams = validateParams({ ...stateParams, includeSplashHood: els.chkSplashHood.checked });
-  rebuildAssembly(false);
+els.mobileProjectsBtn.addEventListener('click', () => {
+  els.sidebar.classList.add('translate-x-full');
+  els.projectSidebar.classList.remove('-translate-x-full');
+  els.mobileBackdrop.classList.remove('hidden');
 });
-els.chkBeltCover.addEventListener('change', () => {
-  stateParams = validateParams({ ...stateParams, includeBeltCover: els.chkBeltCover.checked });
-  rebuildAssembly(false);
+els.btnCloseProjects.addEventListener('click', closeMobileDrawers);
+
+els.mobileSidebarBtn.addEventListener('click', () => {
+  els.projectSidebar.classList.add('-translate-x-full');
+  els.sidebar.classList.remove('translate-x-full');
+  els.mobileBackdrop.classList.remove('hidden');
 });
-els.chkUpperStabilizer.addEventListener('change', () => {
-  stateParams = validateParams({ ...stateParams, includeUpperStabilizer: els.chkUpperStabilizer.checked });
-  rebuildAssembly(false);
+els.closeSidebarBtn.addEventListener('click', closeMobileDrawers);
+els.mobileBackdrop.addEventListener('click', closeMobileDrawers);
+
+// Discreet Hidden-Projects Toggle (Footer Icon + Ctrl+Shift+H shortcut)
+els.btnToggleHidden.addEventListener('click', toggleShowHiddenProjects);
+window.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'h') {
+    e.preventDefault();
+    toggleShowHiddenProjects();
+  }
 });
 
+// =========================================================================
+// Global Viewport & Right-Sidebar Event Wiring
+// =========================================================================
 els.modeTabs.forEach(btn => {
   btn.addEventListener('click', () => setMode(btn.dataset.mode, true));
 });
@@ -546,8 +942,8 @@ els.chkHardware.addEventListener('change', () => {
   viewport.showHardware = els.chkHardware.checked;
   renderCurrentView(false);
 });
-els.chkWater.addEventListener('change', () => {
-  showWaterOverlay = els.chkWater.checked;
+els.chkExtraOverlay.addEventListener('change', () => {
+  showExtraOverlay = els.chkExtraOverlay.checked;
   renderCurrentView(false);
 });
 els.btnAnimate.addEventListener('click', () => {
@@ -555,7 +951,8 @@ els.btnAnimate.addEventListener('click', () => {
   els.animDot.className = viewport.animateParts
     ? 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse'
     : 'w-1.5 h-1.5 rounded-full bg-slate-500';
-  els.animLabel.textContent = viewport.animateParts ? 'Running' : 'Spin Blade';
+  const idleLabel = activeProject?.features?.animateLabel || 'Animate';
+  els.animLabel.textContent = viewport.animateParts ? 'Running' : idleLabel;
 });
 els.btnWireframe.addEventListener('click', () => {
   viewport.showWireframe = !viewport.showWireframe;
@@ -579,15 +976,14 @@ els.selectInspectPart.addEventListener('change', () => {
 });
 
 els.btnDownloadInspectStl.addEventListener('click', () => {
-  const part = assembly?.parts.find(p => p.id === inspectPartId);
+  if (!activeProject || !assembly) return;
+  const part = assembly.parts.find(p => p.id === inspectPartId);
   if (!part) return;
-  const res = exportSinglePartStl(part, 'RingSaw');
+  const res = exportSinglePartStl(part, activeProject.exportConfig?.stlHeaderPrefix || activeProject.shortName);
   showToast(`Downloaded ${res.filename} (${(res.bytes / 1024).toFixed(1)} KB)`);
 });
 
-els.btnJumpGauge.addEventListener('click', () => setMode('gauge', true));
-
-// Sidebar Tabs
+// Right Sidebar Tabs
 els.stabDesign.addEventListener('click', () => {
   els.panelDesign.classList.remove('hidden');
   els.panelParts.classList.add('hidden');
@@ -601,43 +997,50 @@ els.stabParts.addEventListener('click', () => {
   els.stabDesign.className = 'flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-400 hover:text-slate-200 transition';
 });
 
-// Mobile Drawer
-els.mobileSidebarBtn.addEventListener('click', () => els.sidebar.classList.remove('translate-x-full'));
-els.closeSidebarBtn.addEventListener('click', () => els.sidebar.classList.add('translate-x-full'));
-
 // Reset
 els.btnReset.addEventListener('click', () => {
-  stateParams = validateParams(DEFAULT_PARAMS);
+  if (!activeProject) return;
+  stateParams = activeProject.validateParams(activeProject.defaultParams);
+  projectParamsCache.set(activeProject.id, stateParams);
   syncControlsFromParams();
   rebuildAssembly(true);
-  showToast('Reset to Taurus 3 + 608-2RS + 775 DC + Bambu H2S defaults');
+  showToast(activeProject.resetMessage || `Reset ${activeProject.name} to defaults`);
 });
 
 // Share / Save / Load Config
 els.btnCopyLink.addEventListener('click', async () => {
-  const token = encodeParamsToString(stateParams);
-  const url = `${window.location.origin}${window.location.pathname}#cfg=${encodeURIComponent(token)}`;
-  window.history.replaceState(null, '', `#cfg=${encodeURIComponent(token)}`);
+  if (!activeProject || !stateParams) return;
+  const token = activeProject.encodeParamsToString(stateParams);
+  const hash = `#project=${encodeURIComponent(activeProject.id)}&cfg=${encodeURIComponent(token)}`;
+  const url = `${window.location.origin}${window.location.pathname}${hash}`;
+  if (!isProjectHidden(activeProject)) {
+    window.history.replaceState(null, '', hash);
+  }
   try {
     await navigator.clipboard.writeText(url);
     showToast('Shareable parametric config URL copied to clipboard!');
   } catch {
-    showToast('Updated page URL hash with parametric config!');
+    showToast('Shareable config URL ready!');
   }
 });
 
 els.btnExportJson.addEventListener('click', () => {
+  if (!activeProject || !stateParams) return;
   const blob = new Blob([JSON.stringify(stateParams, null, 2)], { type: 'application/json' });
-  triggerBlobDownload(blob, `ring_saw_config_${Math.round(stateParams.bladeOD)}mm.json`);
+  const filename = activeProject.exportConfig?.jsonFilename
+    ? activeProject.exportConfig.jsonFilename(stateParams)
+    : `${activeProject.id}_config.json`;
+  triggerBlobDownload(blob, filename);
   showToast('Saved parametric JSON config');
 });
 
 els.inputImportJson.addEventListener('change', async (e) => {
   const file = e.target.files?.[0];
-  if (!file) return;
+  if (!file || !activeProject) return;
   try {
     const text = await file.text();
-    stateParams = decodeParamsFromString(text);
+    stateParams = activeProject.decodeParamsFromString(text);
+    projectParamsCache.set(activeProject.id, stateParams);
     syncControlsFromParams();
     rebuildAssembly(true);
     showToast(`Loaded config from ${file.name}`);
@@ -649,37 +1052,44 @@ els.inputImportJson.addEventListener('change', async (e) => {
 
 // Export Buttons
 els.btnExportGauge.addEventListener('click', () => {
-  if (!assembly) return;
-  const res = exportSinglePartStl(assembly.gauge.primaryPart, 'RingSaw Calibration');
+  if (!activeProject || !assembly?.gauge?.primaryPart) return;
+  const res = exportSinglePartStl(
+    assembly.gauge.primaryPart,
+    activeProject.exportConfig?.gaugeHeaderPrefix || `${activeProject.shortName} Calibration`
+  );
   showToast(`Downloaded ${res.filename} (${(res.bytes / 1024).toFixed(1)} KB)`);
 });
 
 els.btnExportPlate.addEventListener('click', () => {
-  if (!assembly) return;
+  if (!activeProject || !assembly) return;
   const plate = assembly.packedPlates.plates[activePlateIndex];
   if (!plate) return;
+  const exp = activeProject.exportConfig || {};
+  const total = assembly.packedPlates.plateCount;
   const res = exportPackedPlateStl(plate, {
-    stlHeader: `Stained Glass Ring Saw Plate ${activePlateIndex + 1}/${assembly.packedPlates.plateCount} (mm)`,
-    buildFilename: (bb) =>
-      `ring_saw_plate_${activePlateIndex + 1}of${assembly.packedPlates.plateCount}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`
+    stlHeader: exp.plateStlHeader ? exp.plateStlHeader(activePlateIndex, total) : `${activeProject.name} Plate ${activePlateIndex + 1}/${total} (mm)`,
+    buildFilename: (bb) => exp.plateFilename
+      ? exp.plateFilename(activePlateIndex, total, bb)
+      : `${activeProject.id}_plate_${activePlateIndex + 1}of${total}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`
   });
   showToast(`Downloaded ${res.filename} (${res.count} parts, ${(res.bytes / 1024).toFixed(0)} KB)`);
 });
 
 els.btnExportZip.addEventListener('click', () => {
-  if (!assembly) return;
+  if (!activeProject || !assembly) return;
+  const exp = activeProject.exportConfig || {};
   const res = exportAssemblyZip(assembly.parts, {
-    zipFilename: `stained_glass_ring_saw_${Math.round(stateParams.bladeOD)}mm_${stateParams.bearingName}.zip`,
+    zipFilename: exp.zipFilename ? exp.zipFilename(stateParams) : `${activeProject.id}_stl_pack.zip`,
     readmeText: assembly.readmeText,
     configJson: stateParams,
-    gaugeParts: assembly.gauge.parts,
+    gaugeParts: assembly.gauge?.parts || [],
     includePackedBed: true,
-    bedStlHeader: 'Stained Glass Ring Saw Print Plate',
+    bedStlHeader: exp.bedStlHeader || `${activeProject.name} Print Plate`,
     packOptions: {
       bedWidth: stateParams.bedWidth,
       bedDepth: stateParams.bedDepth,
       bedHeight: stateParams.bedHeight,
-      gap: 5.5
+      gap: exp.packGap || 5.5
     }
   });
   showToast(`Downloaded ${res.zipFilename} (${res.fileCount} files incl. STLs, plates, gauge & BOM)!`);
@@ -688,6 +1098,46 @@ els.btnExportZip.addEventListener('click', () => {
 // =========================================================================
 // Initial Boot
 // =========================================================================
-syncControlsFromParams();
-rebuildAssembly(true);
-setMode('assembled', true);
+(function boot() {
+  try {
+    if (window.localStorage.getItem(STORAGE_COLLAPSED_KEY) === '1') {
+      els.projectSidebar.classList.add('is-collapsed');
+      els.collapseChevronIcon.style.transform = 'rotate(180deg)';
+      els.btnCollapseProjects.title = 'Expand sidebar';
+    }
+  } catch {
+    // ignore
+  }
+
+  const visible = getVisibleProjects();
+  const hashInfo = parseUrlHash();
+
+  // Only honor a URL hash target if it points to a currently visible (non-hidden) project!
+  let initialProject = null;
+  let initialParams = null;
+
+  if (hashInfo.projectId) {
+    const requested = getProjectById(hashInfo.projectId);
+    if (requested && !isProjectHidden(requested)) {
+      initialProject = requested;
+      if (hashInfo.cfg) {
+        try {
+          initialParams = requested.decodeParamsFromString(hashInfo.cfg);
+        } catch (err) {
+          console.warn('Could not parse config from URL hash:', err);
+        }
+      }
+    }
+  }
+
+  if (!initialProject) {
+    initialProject = visible[0] || null;
+  }
+
+  renderProjectSidebar();
+  if (initialProject) {
+    selectProject(initialProject.id, initialParams);
+  } else {
+    clearActiveProject();
+  }
+})();

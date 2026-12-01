@@ -8,21 +8,21 @@
  * Every printable part is 100% watertight manifold and pre-oriented FLAT on Z = 0 with ZERO supports!
  */
 
-import { ManifoldMeshBuilder } from '../../cad/mesh-builder.js';
+import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
 import {
   ensureCCW2D,
   makeCircle2D,
   makeRoundedRect2D,
   makeHex2D,
   makeSlot2D
-} from '../../cad/geom2d.js';
+} from '../../../cad/geom2d.js';
 import {
   addCylinder,
   addTube,
   addGroovedPulley,
   addKnurledKnob
-} from '../../cad/primitives.js';
-import { createPart } from '../../cad/part-contract.js';
+} from '../../../cad/primitives.js';
+import { createPart } from '../../../cad/part-contract.js';
 
 // Proper right-handed Three.js Euler XYZ rotations:
 //   FRONT_PROFILE = [-PI/2, 0, PI]:  local (x, y, z) -> world (-x, +z, +y)

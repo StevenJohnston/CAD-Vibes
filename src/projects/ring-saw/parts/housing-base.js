@@ -4,16 +4,16 @@
  * 1-Piece Removable Pull-Out Slotted Worktable, and Sump Drain Plug.
  */
 
-import { ManifoldMeshBuilder } from '../../cad/mesh-builder.js';
+import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
 import {
   ensureCCW2D,
   makeCircle2D,
   makeRoundedRect2D,
   makeHex2D,
   makeSlot2D
-} from '../../cad/geom2d.js';
-import { addRevolveProfile } from '../../cad/primitives.js';
-import { createPart } from '../../cad/part-contract.js';
+} from '../../../cad/geom2d.js';
+import { addRevolveProfile } from '../../../cad/primitives.js';
+import { createPart } from '../../../cad/part-contract.js';
 
 /**
  * Helper: Builds a CCW rounded rectangle [x0, x1] x [y0, y1] with exact collinear split vertices
@@ -80,8 +80,8 @@ export function buildHousingBase(params, kin) {
     // Wide workbench stabilizer foot flange (Z = 0 .. baseFloorZ)
     const footX0 = xL - 20.0;
     const footX1 = xR + 14.0;
-    const footY0 = yFront - 6.0;
-    const footY1 = yRear + 4.0;
+    const footY0 = yFront - 4.5;
+    const footY1 = yRear + 2.5;
     const baseFootPoly = makeRoundedRect2D(
       0.5 * (footX0 + footX1),
       0.5 * (footY0 + footY1),

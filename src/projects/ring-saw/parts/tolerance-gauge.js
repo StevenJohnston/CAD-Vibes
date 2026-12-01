@@ -4,17 +4,17 @@
  * press-fit bearing tolerance (0.04..0.22 mm radial) and M4/M5/M8 bolt/nut fit on your printer.
  */
 
-import { ManifoldMeshBuilder } from '../../cad/mesh-builder.js';
-import { ensureCCW2D, makeCircle2D, makeHex2D } from '../../cad/geom2d.js';
-import { addStackedZLayers } from '../../cad/primitives.js';
-import { buildStencilTextLoops } from '../../cad/stencil-text.js';
-import { createPart } from '../../cad/part-contract.js';
+import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
+import { ensureCCW2D, makeCircle2D, makeHex2D } from '../../../cad/geom2d.js';
+import { addStackedZLayers } from '../../../cad/primitives.js';
+import { buildStencilTextLoops } from '../../../cad/stencil-text.js';
+import { createPart } from '../../../cad/part-contract.js';
 
 /**
  * Builds the calibration gauge PrintablePart(s) tailored to the active bearing & fastener params.
  *
  * @param {object} params - Validated ring-saw parameters
- * @returns {{ parts: Array<import('../../cad/part-contract.js').PrintablePart>, steps: number[], summary: string }}
+ * @returns {{ parts: Array<import('../../../cad/part-contract.js').PrintablePart>, steps: number[], summary: string }}
  */
 export function buildToleranceGauge(params) {
   const bearingOD = params.bearingOD;

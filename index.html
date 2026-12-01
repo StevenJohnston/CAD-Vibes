@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Parametric Stained Glass Ring Saw — 3D Printable CAD</title>
+  <title>Parametric 3D CAD Studio</title>
 
   <!-- Tailwind CSS (CDN, zero build step) -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -52,34 +52,133 @@
     input[type=range] {
       accent-color: #38bdf8;
     }
+    /* Compact collapsed left rail styling */
+    #project-sidebar.is-collapsed {
+      width: 3.75rem;
+    }
+    #project-sidebar.is-collapsed .rail-label {
+      display: none;
+    }
+    #project-sidebar.is-collapsed .project-card {
+      justify-content: center;
+      padding-left: 0.5rem;
+      padding-right: 0.5rem;
+    }
+    #project-sidebar.is-collapsed #project-sidebar-header {
+      justify-content: center;
+      padding-left: 0.5rem;
+      padding-right: 0.5rem;
+    }
+    #project-sidebar.is-collapsed #project-sidebar-footer {
+      justify-content: center;
+      padding-left: 0.5rem;
+      padding-right: 0.5rem;
+    }
   </style>
 </head>
 <body class="relative w-screen h-screen overflow-hidden bg-[#090d16]">
 
-  <!-- Main Responsive Layout: Viewport Left/Full + Control Sidebar Right -->
+  <!-- Main 3-Pane Responsive Layout: Left Projects Sidebar | Center 3D Viewport | Right Controls Sidebar -->
   <div class="flex w-screen h-screen overflow-hidden">
+
+    <!-- Mobile Backdrop (when either drawer is open on small screens) -->
+    <div id="mobile-backdrop" class="hidden fixed inset-0 z-30 bg-slate-950/70 backdrop-blur-xs lg:hidden"></div>
+
+    <!-- Left Project Selector Sidebar -->
+    <aside id="project-sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-64 bg-slate-900/95 border-r border-slate-800 flex flex-col h-full -translate-x-full lg:translate-x-0 transition-all duration-200 shadow-2xl shrink-0">
+
+      <!-- Studio Brand & Collapse Toggle -->
+      <div id="project-sidebar-header" class="p-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0 rail-label">
+          <div class="w-7 h-7 rounded-lg bg-gradient-to-tr from-sky-500 to-indigo-400 flex items-center justify-center text-slate-950 shadow shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M12 2L3 7v10l9 5 9-5V7l-9-5z"></path>
+              <path d="M3 7l9 5 9-5M12 22V12"></path>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="text-xs font-bold tracking-wide text-white truncate">3D CAD Studio</div>
+            <div class="text-[10px] text-slate-400 truncate">Parametric Projects</div>
+          </div>
+        </div>
+
+        <button id="btn-collapse-projects" title="Collapse sidebar" class="hidden lg:flex w-7 h-7 items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0">
+          <svg id="collapse-chevron-icon" class="w-4 h-4 transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"></path>
+          </svg>
+        </button>
+
+        <button id="btn-close-projects" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white">✕</button>
+      </div>
+
+      <!-- Scrollable Project List -->
+      <div class="flex-1 overflow-y-auto p-2.5 space-y-2">
+        <div class="px-1.5 flex items-center justify-between rail-label">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Projects</span>
+          <span id="project-count-label" class="text-[10px] font-mono text-slate-500"></span>
+        </div>
+        <div id="project-list" class="space-y-1.5"></div>
+      </div>
+
+      <!-- Sidebar Footer with Discreet Hidden-Projects Toggle Icon -->
+      <div id="project-sidebar-footer" class="px-3 py-2.5 border-t border-slate-800/80 bg-slate-950/50 flex items-center justify-between gap-2 shrink-0">
+        <span id="studio-footer-note" class="text-[10px] text-slate-500 truncate rail-label">Z-up mm • Manifold STL</span>
+        <button
+          id="btn-toggle-hidden"
+          type="button"
+          title="Toggle hidden projects (Ctrl+Shift+H)"
+          aria-label="Toggle hidden projects"
+          aria-pressed="false"
+          class="w-7 h-7 flex items-center justify-center rounded-lg text-slate-600 hover:text-slate-300 hover:bg-slate-800/80 border border-transparent transition shrink-0"
+        >
+          <!-- Eye-off icon (default) / swaps cleanly to Eye icon when revealed -->
+          <svg id="icon-hidden-off" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path>
+            <line x1="1" y1="1" x2="23" y2="23"></line>
+          </svg>
+          <svg id="icon-hidden-on" class="hidden w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+          </svg>
+        </button>
+      </div>
+    </aside>
 
     <!-- 3D Viewport Area -->
     <main class="relative flex-1 min-w-0 h-full overflow-hidden">
       <div id="viewport-container" class="absolute inset-0"></div>
 
+      <!-- Empty State (shown only if every project is manually hidden while hidden mode is off) -->
+      <div id="empty-workspace" class="hidden absolute inset-0 z-10 flex items-center justify-center p-6 pointer-events-none">
+        <div class="pointer-events-auto max-w-sm text-center bg-slate-900/90 backdrop-blur-md border border-slate-700/70 rounded-2xl p-6 shadow-2xl space-y-2">
+          <div class="text-sm font-semibold text-white">No Visible Projects</div>
+          <p class="text-xs text-slate-400">Select a project from the sidebar or add a new 3D project under <code class="text-sky-300">src/projects/</code>.</p>
+        </div>
+      </div>
+
       <!-- Top-Left Header & View Mode Switcher -->
       <header class="absolute top-3.5 left-3.5 right-3.5 z-20 pointer-events-none flex flex-wrap items-start justify-between gap-2.5">
-        <!-- Brand Card -->
-        <div class="pointer-events-auto bg-slate-900/85 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-slate-700/60 shadow-xl flex items-center gap-3">
-          <div class="w-8 h-8 rounded-xl bg-gradient-to-tr from-sky-500 to-cyan-300 flex items-center justify-center text-slate-950 shadow-md shrink-0">
-            <svg class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <circle cx="12" cy="12" r="8"></circle>
-              <circle cx="12" cy="12" r="3"></circle>
-              <path d="M12 2v2M12 20v2M2 12h2M20 12h2"></path>
+        <div class="flex items-center gap-2 pointer-events-auto">
+          <!-- Mobile Projects Sidebar Toggle -->
+          <button id="mobile-projects-btn" class="lg:hidden bg-slate-900/90 hover:bg-slate-800 text-slate-200 px-2.5 py-2 rounded-xl text-xs font-semibold shadow-lg border border-slate-700/70 flex items-center gap-1.5">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"></path>
             </svg>
-          </div>
-          <div>
-            <div class="flex items-center gap-2">
-              <h1 class="text-xs sm:text-sm font-bold tracking-wide text-white leading-tight">Stained Glass Ring Saw CAD</h1>
-              <span id="manifold-badge" class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-emerald-950/90 text-emerald-300 border border-emerald-500/40">Watertight</span>
+            <span>Projects</span>
+          </button>
+
+          <!-- Active Project Brand Card -->
+          <div class="bg-slate-900/85 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-slate-700/60 shadow-xl flex items-center gap-3">
+            <div id="project-icon-wrap" class="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-300 flex items-center justify-center text-slate-950 shadow-md shrink-0"></div>
+            <div>
+              <div class="flex items-center gap-2">
+                <h1 id="project-title" class="text-xs sm:text-sm font-bold tracking-wide text-white leading-tight">Parametric 3D CAD Studio</h1>
+                <span id="manifold-badge" class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-emerald-950/90 text-emerald-300 border border-emerald-500/40">Watertight</span>
+              </div>
+              <p id="project-subtitle" class="text-[10px] text-slate-400">Parametric 3D-Printable Mechanical Assembly (Z-up mm)</p>
             </div>
-            <p class="text-[10px] text-slate-400">Parametric 3D-Printable Mechanical Assembly (Z-up mm)</p>
           </div>
         </div>
 
@@ -89,16 +188,16 @@
           <button data-mode="exploded" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Exploded</button>
           <button data-mode="part" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Part Inspector</button>
           <button data-mode="bed" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Print Bed</button>
-          <button data-mode="gauge" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Tolerance Gauge</button>
+          <button data-mode="gauge" id="tab-mode-gauge" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Tolerance Gauge</button>
         </nav>
 
-        <!-- Mobile Sidebar Toggle -->
+        <!-- Mobile Right Controls Sidebar Toggle -->
         <button id="mobile-sidebar-btn" class="lg:hidden pointer-events-auto bg-sky-600 hover:bg-sky-500 text-white px-3 py-2 rounded-xl text-xs font-semibold shadow-lg border border-sky-400/50">
           Controls
         </button>
       </header>
 
-      <!-- Context Toolbar (Below top bar: Cutaway / Animate / Explode Slider / Part Picker / Plate Switcher) -->
+      <!-- Context Toolbar (Below top bar) -->
       <div class="absolute top-20 left-3.5 z-20 pointer-events-none flex flex-col gap-2 max-w-[calc(100%-1.75rem)]">
         <div class="pointer-events-auto bg-slate-900/80 backdrop-blur-md px-2.5 py-1.5 rounded-xl border border-slate-700/60 shadow-lg flex flex-wrap items-center gap-2 text-[11px]">
           <!-- Assembled / Exploded Controls -->
@@ -112,19 +211,27 @@
               <input id="chk-hardware" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-sky-500">
               <span>Ref Hardware</span>
             </label>
-            <span class="text-slate-700">|</span>
-            <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-200 hover:text-white">
-              <input id="chk-water" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-sky-500">
-              <span>Water Bath</span>
-            </label>
-            <span class="text-slate-700">|</span>
-            <button id="btn-animate" class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 font-semibold transition flex items-center gap-1">
-              <span id="anim-dot" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
-              <span id="anim-label">Spin Blade</span>
-            </button>
+
+            <!-- Project-Specific Extra Overlay Toggle (e.g., Water Bath) -->
+            <span id="ctx-extra-overlay-wrap" class="hidden inline-flex items-center gap-2">
+              <span class="text-slate-700">|</span>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-200 hover:text-white">
+                <input id="chk-extra-overlay" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-sky-500">
+                <span id="extra-overlay-label">Overlay</span>
+              </label>
+            </span>
+
+            <!-- Project-Specific Animation Toggle -->
+            <span id="ctx-animate-wrap" class="inline-flex items-center gap-2">
+              <span class="text-slate-700">|</span>
+              <button id="btn-animate" class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 font-semibold transition flex items-center gap-1">
+                <span id="anim-dot" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+                <span id="anim-label">Animate</span>
+              </button>
+            </span>
           </div>
 
-          <!-- Explode Amount Slider (only visible in exploded mode) -->
+          <!-- Explode Amount Slider -->
           <div id="ctx-explode" class="hidden flex items-center gap-2 pl-1 border-l border-slate-700">
             <span class="text-slate-400">Explode</span>
             <input id="slider-explode" type="range" min="0" max="100" value="100" class="w-24 h-1.5 bg-slate-700 rounded-lg cursor-pointer">
@@ -170,20 +277,13 @@
           <p id="info-banner-note" class="text-[10px] text-slate-400 mt-0.5 leading-snug"></p>
         </div>
 
-        <!-- Warnings Banner (if any extreme parameter produces a clearance warning) -->
+        <!-- Warnings Banner -->
         <div id="warnings-banner" class="hidden pointer-events-auto bg-amber-950/90 border border-amber-500/50 text-amber-200 px-3 py-1.5 rounded-xl text-[11px] max-w-lg shadow-lg"></div>
       </div>
 
-      <!-- Bottom Telemetry HUD -->
+      <!-- Bottom Telemetry HUD (rendered dynamically per project) -->
       <footer class="absolute bottom-3.5 left-3.5 right-3.5 z-20 pointer-events-none flex items-end justify-between gap-2">
-        <div class="pointer-events-auto bg-slate-900/85 backdrop-blur-md px-3 py-2 rounded-2xl border border-slate-700/60 shadow-xl flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
-          <div><span class="text-slate-400">Envelope:</span> <span id="hud-envelope" class="font-mono text-white font-semibold">—</span></div>
-          <div><span class="text-slate-400">Open Ring Throat:</span> <span id="hud-throat" class="font-mono text-cyan-300 font-semibold">—</span></div>
-          <div><span class="text-slate-400">Belts:</span> <span id="hud-belt" class="font-mono text-amber-300 font-semibold">—</span></div>
-          <div><span class="text-slate-400">Blade:</span> <span id="hud-speed" class="font-mono text-emerald-300 font-semibold">—</span></div>
-          <div><span class="text-slate-400">Motor Above Water:</span> <span id="hud-dry" class="font-mono text-sky-300 font-semibold">—</span></div>
-          <div><span class="text-slate-400">Est. PETG:</span> <span id="hud-weight" class="font-mono text-indigo-300 font-semibold">—</span></div>
-        </div>
+        <div id="hud-metrics-bar" class="pointer-events-auto bg-slate-900/85 backdrop-blur-md px-3 py-2 rounded-2xl border border-slate-700/60 shadow-xl flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]"></div>
       </footer>
 
       <!-- Toast Notification -->
@@ -191,7 +291,7 @@
     </main>
 
     <!-- Right Control & Export Sidebar -->
-    <aside id="sidebar" class="fixed lg:static inset-y-0 right-0 z-40 w-full sm:w-96 lg:w-[390px] bg-slate-900/95 border-l border-slate-800 flex flex-col h-full translate-x-full lg:translate-x-0 transition-transform duration-200 shadow-2xl">
+    <aside id="sidebar" class="fixed lg:static inset-y-0 right-0 z-40 w-full sm:w-96 lg:w-[375px] bg-slate-900/95 border-l border-slate-800 flex flex-col h-full translate-x-full lg:translate-x-0 transition-transform duration-200 shadow-2xl shrink-0">
 
       <!-- Sidebar Tabs -->
       <div class="p-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
@@ -203,69 +303,9 @@
         <button id="btn-close-sidebar" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white">✕</button>
       </div>
 
-      <!-- Scrollable Tab Body: PARAMETERS -->
+      <!-- Scrollable Tab Body: PARAMETERS (populated dynamically per active project) -->
       <div id="panel-design" class="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs">
-
-        <!-- Hardware & Printer Presets -->
-        <section class="space-y-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-          <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Hardware &amp; Printer Presets</div>
-
-          <div class="space-y-1">
-            <label class="text-[11px] text-slate-300 font-medium block">Diamond Ring Blade</label>
-            <select id="preset-blade" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"></select>
-          </div>
-
-          <div class="space-y-1">
-            <label class="text-[11px] text-slate-300 font-medium block">Sealed Bearings</label>
-            <select id="preset-bearing" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"></select>
-            <p class="text-[10px] text-slate-500">608-2RS stainless/hybrid recommended for wet glass slurry; B07JKT5BZQ 20T 5mm pulley fits 775 motor directly.</p>
-          </div>
-
-          <div class="space-y-1">
-            <label class="text-[11px] text-slate-300 font-medium block">Motor</label>
-            <select id="preset-motor" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"></select>
-          </div>
-
-          <div class="space-y-1">
-            <label class="text-[11px] text-slate-300 font-medium block">3D Printer Build Volume</label>
-            <select id="preset-printer" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"></select>
-          </div>
-        </section>
-
-        <!-- Blade & Rollers Sliders -->
-        <section class="space-y-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-          <div class="text-[10px] font-bold uppercase tracking-wider text-cyan-400">Blade &amp; Drive Kinematics</div>
-          <div id="sliders-kinematics" class="space-y-2.5"></div>
-        </section>
-
-        <!-- Chassis, Water & Guards -->
-        <section class="space-y-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-          <div class="text-[10px] font-bold uppercase tracking-wider text-teal-400">Sump, Worktable &amp; Guards</div>
-          <div id="sliders-chassis" class="space-y-2.5"></div>
-          <div class="grid grid-cols-2 gap-2 pt-1">
-            <label class="flex items-center gap-2 bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5 cursor-pointer">
-              <input id="chk-splash-hood" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-sky-500">
-              <span class="text-[11px] text-slate-200">Splash Hood</span>
-            </label>
-            <label class="flex items-center gap-2 bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5 cursor-pointer">
-              <input id="chk-belt-cover" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-sky-500">
-              <span class="text-[11px] text-slate-200">Belt Cover</span>
-            </label>
-            <label class="col-span-2 flex items-center gap-2 bg-emerald-950/40 border border-emerald-700/40 rounded-lg px-2.5 py-1.5 cursor-pointer">
-              <input id="chk-upper-stabilizer" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-emerald-500">
-              <span class="text-[11px] text-emerald-200 font-medium">Adjustable Upper Blade Stabilizer (2× 624ZZ)</span>
-            </label>
-          </div>
-        </section>
-
-        <!-- Print Fit Tolerances -->
-        <section class="space-y-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] font-bold uppercase tracking-wider text-amber-400">3D Print Fit Tolerances</span>
-            <button id="btn-jump-gauge" class="text-[10px] text-amber-300 hover:text-amber-200 underline">Preview Gauge</button>
-          </div>
-          <div id="sliders-tolerances" class="space-y-2.5"></div>
-        </section>
+        <div id="dynamic-controls-root" class="space-y-4"></div>
 
         <!-- Config Import / Export -->
         <section class="space-y-2 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">

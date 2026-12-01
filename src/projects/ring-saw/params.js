@@ -177,12 +177,14 @@ export const DEFAULT_PARAMS = {
   bearingWidth: 7.0,
   boltSize: 4.0,
 
-  // Belt Pulleys & Secondary Motor GT2 Reduction (compatible with B07JKT5BZQ 20T 5mm-bore pulley)
+  // Belt Pulleys, Dual Adjustable Tensioners & Secondary Motor GT2 Reduction (compatible with B07JKT5BZQ 20T 5mm-bore pulley)
   driveWheelOD: 32.0,         // Pitch diameter of upper-rear primary belt drive pulley (P_drive)
   idlerWheelOD: 26.0,         // Pitch diameter of the 5 belt return/tensioner idlers (P1, P2, P3, P5, P6)
   motorPulleyTeeth: 20,       // 20T aluminum GT2 pulley on 5mm motor shaft
   drivenPulleyTeeth: 60,      // 60T printed GT2 pulley on high-and-dry P_drive shaft (3:1 reduction)
   beltWidth: 6.0,             // Secondary motor GT2 timing belt width
+  primaryTensionerPosMm: 18.0,// Live preview travel of P5 primary C-belt tensioner (0..36 mm stroke, mid-travel = 18 mm)
+  gt2TensionerPosMm: 16.0,    // Live preview downward press of secondary GT2 backside idler tensioner (0..22 mm stroke, ~16 mm = nominal GT2-240)
 
   // Motor Dimensions (775 DC mounted high & dry at the rear, above the waterline!)
   motorName: '775 DC 12–24V',
@@ -247,6 +249,8 @@ export function validateParams(raw = {}) {
   p.motorPulleyTeeth = Math.round(clamp(p.motorPulleyTeeth, 16, 36, DEFAULT_PARAMS.motorPulleyTeeth));
   p.drivenPulleyTeeth = Math.round(clamp(p.drivenPulleyTeeth, 36, 80, DEFAULT_PARAMS.drivenPulleyTeeth));
   p.beltWidth = clamp(p.beltWidth, 5.0, 10.0, DEFAULT_PARAMS.beltWidth);
+  p.primaryTensionerPosMm = clamp(p.primaryTensionerPosMm, 0.0, 36.0, DEFAULT_PARAMS.primaryTensionerPosMm);
+  p.gt2TensionerPosMm = clamp(p.gt2TensionerPosMm, 0.0, 24.0, DEFAULT_PARAMS.gt2TensionerPosMm);
 
   p.motorOD = clamp(p.motorOD, 24, 54, DEFAULT_PARAMS.motorOD);
   p.motorLength = clamp(p.motorLength, 28, 90, DEFAULT_PARAMS.motorLength);

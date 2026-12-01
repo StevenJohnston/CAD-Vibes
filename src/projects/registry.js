@@ -1,0 +1,20 @@
+/**
+ * Central 3D Project Registry for the Parametric CAD Studio.
+ *
+ * To add a new 3D project:
+ *   1. Create a folder under `src/projects/<your-project-id>/` exporting a project definition object.
+ *   2. Import it below and add it to the `PROJECTS` array.
+ *   3. Set `defaultHidden: true` on any project you want hidden until revealed via the sidebar footer icon.
+ */
+
+import { foilApplicatorProject } from './foil-applicator/index.js';
+import { ringSawProject } from './ring-saw/index.js';
+
+export const PROJECTS = [
+  foilApplicatorProject,
+  ringSawProject
+];
+
+export function getProjectById(id) {
+  return PROJECTS.find(p => p.id === id) || null;
+}
