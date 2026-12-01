@@ -105,9 +105,14 @@ export function validateAssemblyManifold(parts) {
   let allWatertight = true;
   let totalTriangles = 0;
   let totalVolumeCm3 = 0;
+  const meshCache = new Map();
 
   for (const part of getPrintableParts(parts)) {
-    const v = part.mesh.validateManifold();
+    let v = meshCache.get(part.mesh);
+    if (!v) {
+      v = part.mesh.validateManifold();
+      meshCache.set(part.mesh, v);
+    }
     if (!v.watertight) allWatertight = false;
     totalTriangles += v.triangleCount * part.qty;
     totalVolumeCm3 += (v.signedVolumeMm3 / 1000) * part.qty;

@@ -13,6 +13,19 @@ import {
 import { getPrintableParts } from './part-contract.js';
 
 /**
+ * Computes the maximum length of a flat rounded-end elongated part of width `partWidth`
+ * that fits diagonally inside `bedWidth × bedDepth` (flat on XY, never tilting on Z).
+ */
+export function computeMaxFlatDiagonalLength(bedWidth, bedDepth, partWidth, edgeMargin = 8) {
+  const usableW = Math.max(40, bedWidth - edgeMargin);
+  const usableD = Math.max(40, bedDepth - edgeMargin);
+  const w = Math.max(1, partWidth);
+  const spanX = Math.max(0, usableW - w);
+  const spanY = Math.max(0, usableD - w);
+  return Math.hypot(spanX, spanY) + w;
+}
+
+/**
  * Expands printable parts according to their `qty` property.
  * Non-printable reference hardware (`printable: false`) is automatically excluded.
  *
@@ -143,7 +156,14 @@ export function packBedLayout(rawParts, opts = {}) {
       const prevCount = instanceCountById.get(part.id) || 0;
       instanceCountById.set(part.id, prevCount + 1);
 
-      const isCircular = Math.abs(part.bounds.sizeX - part.bounds.sizeY) < 1.5 && getBasePoly(part).length >= 16;
+      const bp = getBasePoly(part);
+      let isCircular = false;
+      if (Math.abs(part.bounds.sizeX - part.bounds.sizeY) < 1.5 && bp.length >= 16) {
+        const cx = 0.5 * (part.bounds.minX + part.bounds.maxX);
+        const cy = 0.5 * (part.bounds.minY + part.bounds.maxY);
+        const targetR = 0.25 * (part.bounds.sizeX + part.bounds.sizeY);
+        isCircular = bp.every(pt => Math.abs(Math.hypot(pt.x - cx, pt.y - cy) - targetR) <= targetR * 0.14);
+      }
       const rots = isCircular
         ? [0]
         : [0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5];
@@ -308,14 +328,273 @@ export function packBedLayout(rawParts, opts = {}) {
 
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, maxZ = 0;
     placed.forEach(pl => {
-      const mb = transformPoly2D(boundsToRectPoly2D(pl.part.bounds), pl.rotZ, pl.dx, pl.dy);
-      minX = Math.min(minX, mb.minX);
-      maxX = Math.max(maxX, mb.maxX);
-      minY = Math.min(minY, mb.minY);
-      maxY = Math.max(maxY, mb.maxY);
+      minX = Math.min(minX, pl.minX);
+      maxX = Math.max(maxX, pl.maxX);
+      minY = Math.min(minY, pl.minY);
+      maxY = Math.max(maxY, pl.maxY);
       maxZ = Math.max(maxZ, pl.part.bounds.sizeZ);
     });
     return { placed, minX, maxX, minY, maxY, maxZ, sizeX: maxX - minX, sizeY: maxY - minY };
+  };
+
+  /**
+   * Flat XY diagonal packer (never tilts on Z).
+   * Handles elongated parts that exceed cardinal bedWidth/bedDepth by laying them along
+   * the flat bed diagonal (either straddling symmetrically or center-first parallel lanes)
+   * and tucking compact hardware (bolts, knobs, washers) into the opposite empty corners.
+   */
+  const runDiagonalBedPack = (uW, uD) => {
+    const bedCX = uW * 0.5;
+    const bedCY = uD * 0.5;
+    const minDim = Math.min(uW, uD);
+    const longBars = [];
+    const compactParts = [];
+    for (let i = 0; i < ordered.length; i++) {
+      const p = ordered[i];
+      const longE = Math.max(p.bounds.sizeX, p.bounds.sizeY);
+      const shortE = Math.max(0.1, Math.min(p.bounds.sizeX, p.bounds.sizeY));
+      if (longE >= minDim * 0.52 && longE / shortE >= 2.2) {
+        longBars.push(p);
+      } else {
+        compactParts.push(p);
+      }
+    }
+    // Sort long bars longest first so maxed-out diagonal arms claim the prime diagonal lane
+    longBars.sort((a, b) => {
+      const aL = Math.max(a.bounds.sizeX, a.bounds.sizeY);
+      const bL = Math.max(b.bounds.sizeX, b.bounds.sizeY);
+      return bL - aL;
+    });
+
+    const refBar = longBars[0] || ordered[0];
+    const firstBarW = Math.min(refBar.bounds.sizeX, refBar.bounds.sizeY);
+
+    const rawAngles = [
+      Math.atan2(Math.max(20, uD - firstBarW), Math.max(20, uW - firstBarW)),
+      Math.atan2(uD, uW),
+      Math.PI * 0.25
+    ];
+    const angles = [];
+    rawAngles.forEach(a => {
+      if (a > 0.05 && a < Math.PI * 0.5 - 0.05 && !angles.some(p => Math.abs(p - a) < 0.012)) {
+        angles.push(a);
+      }
+    });
+
+    const evalBarPlacement = (part, rotZ, theta, vOff) => {
+      const ux = Math.cos(theta);
+      const uy = Math.sin(theta);
+      const vx = -uy;
+      const vy = ux;
+      const rotData = getRotData(part, rotZ);
+      const cx0 = 0.5 * (rotData.minX + rotData.maxX);
+      const cy0 = 0.5 * (rotData.minY + rotData.maxY);
+      const halfX = rotData.sizeX * 0.5;
+      const halfY = rotData.sizeY * 0.5;
+
+      // Linear inequalities on along-diagonal offset u so bounding box stays in [0, uW] x [0, uD]
+      const baseX = bedCX + vOff * vx;
+      const baseY = bedCY + vOff * vy;
+      const uMinX = (halfX - baseX) / ux;
+      const uMaxX = (uW - halfX - baseX) / ux;
+      const uMinY = (halfY - baseY) / uy;
+      const uMaxY = (uD - halfY - baseY) / uy;
+      const uMin = Math.max(uMinX, uMinY);
+      const uMax = Math.min(uMaxX, uMaxY);
+      if (uMin > uMax + 1e-4) return null;
+
+      const uUse = 0.5 * (uMin + uMax);
+      const dx = baseX + uUse * ux - cx0;
+      const dy = baseY + uUse * uy - cy0;
+      const finalPoly = transformPoly2D(getBasePoly(part), rotZ, dx, dy);
+      if (finalPoly.minX < -0.05 || finalPoly.maxX > uW + 0.05 || finalPoly.minY < -0.05 || finalPoly.maxY > uD + 0.05) {
+        return null;
+      }
+      return {
+        part,
+        rotZ,
+        dx,
+        dy,
+        dz: -part.bounds.minZ,
+        pts: finalPoly.pts,
+        minX: finalPoly.minX,
+        maxX: finalPoly.maxX,
+        minY: finalPoly.minY,
+        maxY: finalPoly.maxY,
+        sizeX: finalPoly.sizeX,
+        sizeY: finalPoly.sizeY
+      };
+    };
+
+    const clearsAll = (cand, placed) => {
+      for (let i = 0; i < placed.length; i++) {
+        if (!polysClearByGap2D(cand, placed[i], gap)) return false;
+      }
+      return true;
+    };
+
+    const packAttempt = (theta, symmetricFirst) => {
+      const placed = [];
+      let allFit = true;
+
+      // 1. Place long diagonal bars
+      if (symmetricFirst && longBars.length >= 2) {
+        const widths = longBars.map(p => Math.min(p.bounds.sizeX, p.bounds.sizeY));
+        const totalBandW = widths.reduce((a, b) => a + b, 0) + gap * (longBars.length - 1);
+        let curV = -totalBandW * 0.5;
+        for (let i = 0; i < longBars.length; i++) {
+          const p = longBars[i];
+          const w = widths[i];
+          const vCenter = curV + w * 0.5;
+          curV += w + gap;
+          const rotZ = p.bounds.sizeX >= p.bounds.sizeY ? theta : (theta - Math.PI * 0.5);
+          let cand = evalBarPlacement(p, rotZ, theta, vCenter);
+          if (!cand || !clearsAll(cand, placed)) {
+            allFit = false;
+            break;
+          }
+          placed.push(cand);
+        }
+      }
+
+      if (!symmetricFirst || !allFit || longBars.length < 2) {
+        placed.length = 0;
+        allFit = true;
+        const maxV = Math.hypot(uW, uD) * 0.5;
+        for (let i = 0; i < longBars.length; i++) {
+          const p = longBars[i];
+          const rotZ = p.bounds.sizeX >= p.bounds.sizeY ? theta : (theta - Math.PI * 0.5);
+          let found = null;
+          // Try v = 0 first, then expand outward alternating +v / -v
+          const vCands = [0];
+          for (let v = 1.5; v <= maxV; v += 1.5) {
+            vCands.push(v, -v);
+          }
+          for (let vi = 0; vi < vCands.length; vi++) {
+            const cand = evalBarPlacement(p, rotZ, theta, vCands[vi]);
+            if (cand && clearsAll(cand, placed)) {
+              found = cand;
+              break;
+            }
+          }
+          if (found) {
+            placed.push(found);
+          } else {
+            allFit = false;
+            break;
+          }
+        }
+      }
+
+      if (!allFit) return null;
+
+      // 2. Tuck compact parts (knobs, bolts, washers, small plates) into open bed corners
+      const corners = [
+        { x: 0, y: uD },
+        { x: uW, y: 0 },
+        { x: 0, y: 0 },
+        { x: uW, y: uD }
+      ];
+      for (let i = 0; i < compactParts.length; i++) {
+        const part = compactParts[i];
+        const bp = getBasePoly(part);
+        let isCircular = false;
+        if (Math.abs(part.bounds.sizeX - part.bounds.sizeY) < 1.5 && bp.length >= 16) {
+          const cx = 0.5 * (part.bounds.minX + part.bounds.maxX);
+          const cy = 0.5 * (part.bounds.minY + part.bounds.maxY);
+          const targetR = 0.25 * (part.bounds.sizeX + part.bounds.sizeY);
+          isCircular = bp.every(pt => Math.abs(Math.hypot(pt.x - cx, pt.y - cy) - targetR) <= targetR * 0.14);
+        }
+        const rots = isCircular
+          ? [0]
+          : [0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5, theta, theta - Math.PI * 0.5];
+
+        let bestCand = null;
+        let bestCornerScore = Infinity;
+
+        for (let ri = 0; ri < rots.length; ri++) {
+          const rotZ = rots[ri];
+          const rotData = getRotData(part, rotZ);
+          const spanX = uW - rotData.sizeX;
+          const spanY = uD - rotData.sizeY;
+          if (spanX < -0.05 || spanY < -0.05) continue;
+
+          const step = Math.max(6, Math.min(12, Math.min(rotData.sizeX, rotData.sizeY) * 0.45));
+          const stepsX = Math.max(1, Math.ceil(Math.max(0, spanX) / step));
+          const stepsY = Math.max(1, Math.ceil(Math.max(0, spanY) / step));
+
+          for (let ix = 0; ix <= stepsX; ix++) {
+            const px = (ix / stepsX) * Math.max(0, spanX);
+            const dx = px - rotData.minX;
+            for (let iy = 0; iy <= stepsY; iy++) {
+              const py = (iy / stepsY) * Math.max(0, spanY);
+              const dy = py - rotData.minY;
+
+              const cx = px + rotData.sizeX * 0.5;
+              const cy = py + rotData.sizeY * 0.5;
+              // Prefer tucking neatly into the empty top-left (0, uD) and bottom-right (uW, 0) corners
+              let minCornerD = Infinity;
+              for (let ci = 0; ci < corners.length; ci++) {
+                const d = Math.hypot(cx - corners[ci].x, cy - corners[ci].y) + (ci >= 2 ? 40 : 0);
+                if (d < minCornerD) minCornerD = d;
+              }
+              if (minCornerD >= bestCornerScore) continue;
+
+              const finalPoly = transformPoly2D(getBasePoly(part), rotZ, dx, dy);
+              if (clearsAll(finalPoly, placed)) {
+                bestCornerScore = minCornerD;
+                bestCand = {
+                  part,
+                  rotZ,
+                  dx,
+                  dy,
+                  dz: -part.bounds.minZ,
+                  pts: finalPoly.pts,
+                  minX: finalPoly.minX,
+                  maxX: finalPoly.maxX,
+                  minY: finalPoly.minY,
+                  maxY: finalPoly.maxY,
+                  sizeX: finalPoly.sizeX,
+                  sizeY: finalPoly.sizeY
+                };
+              }
+            }
+          }
+        }
+
+        if (!bestCand) return null;
+        placed.push(bestCand);
+      }
+
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, maxZ = 0;
+      placed.forEach(pl => {
+        minX = Math.min(minX, pl.minX);
+        maxX = Math.max(maxX, pl.maxX);
+        minY = Math.min(minY, pl.minY);
+        maxY = Math.max(maxY, pl.maxY);
+        maxZ = Math.max(maxZ, pl.part.bounds.sizeZ);
+      });
+      return { placed, minX, maxX, minY, maxY, maxZ, sizeX: maxX - minX, sizeY: maxY - minY };
+    };
+
+    let bestDiag = null;
+    let bestDiagScore = Infinity;
+    for (let ai = 0; ai < angles.length; ai++) {
+      const th = angles[ai];
+      for (const sym of [true, false]) {
+        const res = packAttempt(th, sym);
+        if (res && res.sizeX <= uW + 0.1 && res.sizeY <= uD + 0.1) {
+          const sc = Math.max(res.sizeX / uW, res.sizeY / uD) * 100 + (res.sizeX * res.sizeY) / 10000;
+          if (sc < bestDiagScore) {
+            bestDiagScore = sc;
+            bestDiag = res;
+          }
+          // Optimal aspect-matched diagonal angle already succeeded cleanly
+          if (ai === 0) return bestDiag;
+        }
+      }
+    }
+    return bestDiag;
   };
 
   const usableW = Math.max(60, bedWidth - 8);
@@ -329,31 +608,51 @@ export function packBedLayout(rawParts, opts = {}) {
     return (overX + overY) * 20 + Math.max(cand.sizeX, cand.sizeY) + aspectPenalty + (area / 10000) * 1.1;
   };
 
-  const minFloorW = maxSingleExtent + 0.5;
-  const wEst = Math.max(minFloorW, Math.sqrt(totalEstArea * (usableW / usableD)));
-  const candidates = [];
+  // Fast path: if any part strictly exceeds both cardinal bed axes, try flat XY diagonal packing first
+  const maxBedAxis = Math.max(bedWidth, bedDepth);
+  const requiresDiagonal = ordered.some(p => Math.max(p.bounds.sizeX, p.bounds.sizeY) > maxBedAxis + 0.1);
+  let bestRun = null;
 
-  if (maxBedWidth) {
-    candidates.push(Math.max(minFloorW, maxBedWidth));
-  } else {
-    candidates.push(Math.min(usableW, Math.max(minFloorW, Math.round(wEst * 1.02))));
-    if (usableW >= minFloorW) candidates.push(usableW);
-    if (wEst > usableW) candidates.push(Math.round(wEst * 1.04));
+  if (requiresDiagonal) {
+    bestRun = runDiagonalBedPack(usableW, usableD);
   }
 
-  const dedupCands = [];
-  candidates.forEach(w => {
-    if (!dedupCands.some(prev => Math.abs(prev - w) < 6)) dedupCands.push(w);
-  });
+  if (!bestRun) {
+    const minFloorW = maxSingleExtent + 0.5;
+    const wEst = Math.max(minFloorW, Math.sqrt(totalEstArea * (usableW / usableD)));
+    const candidates = [];
 
-  let bestRun = runStripPack(dedupCands[0]);
-  let bestCost = scoreLayout(bestRun);
-  for (let i = 1; i < dedupCands.length; i++) {
-    const cand = runStripPack(dedupCands[i]);
-    const cost = scoreLayout(cand);
-    if (cost < bestCost) {
-      bestCost = cost;
-      bestRun = cand;
+    if (maxBedWidth) {
+      candidates.push(Math.max(minFloorW, maxBedWidth));
+    } else {
+      candidates.push(Math.min(usableW, Math.max(minFloorW, Math.round(wEst * 1.02))));
+      if (usableW >= minFloorW) candidates.push(usableW);
+      if (wEst > usableW) candidates.push(Math.round(wEst * 1.04));
+    }
+
+    const dedupCands = [];
+    candidates.forEach(w => {
+      if (!dedupCands.some(prev => Math.abs(prev - w) < 6)) dedupCands.push(w);
+    });
+
+    bestRun = runStripPack(dedupCands[0]);
+    let bestCost = scoreLayout(bestRun);
+    for (let i = 1; i < dedupCands.length; i++) {
+      const cand = runStripPack(dedupCands[i]);
+      const cost = scoreLayout(cand);
+      if (cost < bestCost) {
+        bestCost = cost;
+        bestRun = cand;
+      }
+    }
+
+    // If cardinal packing overflows the build plate, try flat XY diagonal packing (never tilts Z!)
+    const cardinalFits = bestRun.sizeX <= bedWidth + 0.1 && bestRun.sizeY <= bedDepth + 0.1;
+    if (!cardinalFits && !requiresDiagonal) {
+      const diagRun = runDiagonalBedPack(usableW, usableD);
+      if (diagRun) {
+        bestRun = diagRun;
+      }
     }
   }
 
@@ -440,8 +739,12 @@ export function packMultiBedLayout(rawParts, opts = {}) {
     };
   }
 
-  // Sort descending by footprint area so large chassis parts anchor each plate cleanly
+  // Sort diagonal-requiring long parts first, then descending by footprint area
+  const maxCardinalAxis = Math.max(bedWidth, bedDepth);
   const sorted = expanded.slice().sort((a, b) => {
+    const aDiag = Math.max(a.bounds.sizeX, a.bounds.sizeY) > maxCardinalAxis + 0.1 ? 1 : 0;
+    const bDiag = Math.max(b.bounds.sizeX, b.bounds.sizeY) > maxCardinalAxis + 0.1 ? 1 : 0;
+    if (bDiag !== aDiag) return bDiag - aDiag;
     const aArea = a.bedFootprintPoly ? Math.abs(signedArea2D(a.bedFootprintPoly)) : (a.bounds.sizeX * a.bounds.sizeY);
     const bArea = b.bedFootprintPoly ? Math.abs(signedArea2D(b.bedFootprintPoly)) : (b.bounds.sizeX * b.bounds.sizeY);
     return bArea - aArea;
