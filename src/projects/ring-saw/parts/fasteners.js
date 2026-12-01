@@ -240,7 +240,7 @@ export function buildFasteners(params, kin) {
   // 1. 5x Belt Idler Axle Hex Bolts + 5x Nyloc Nuts (P1, P2, P3, P5, P6)
   // =========================================================================
   {
-    const idlerDia = params.bearingID;
+    const idlerDia = kin.idlerBoltDia;
     const spec = getMetricSpec(idlerDia);
     const idlerStations = [
       { st: kin.p1, exp: [-30, -18, -8] },
@@ -251,7 +251,9 @@ export function buildFasteners(params, kin) {
     ];
 
     const nutMesh = buildNutMesh(idlerDia, { nyloc: true, hexRot: Math.PI / 6 });
-    const xNutSeat = -kin.beltPulleyWidth * 0.5;
+    const bearingLeftX = kin.beltPulleyWidth * 0.5 - params.bearingWidth - 0.1;
+    const capThick = Math.max(2.2, bearingLeftX - (-kin.beltPulleyWidth * 0.5 + 1.0));
+    const xNutSeat = kin.useIdlerBushing ? (bearingLeftX - capThick) : (-kin.beltPulleyWidth * 0.5);
     // ALL 5 belt idlers (fixed P1,P2,P3,P6 AND P5 tensioner block!) seat inside matching hex recesses
     // at spineInnerX + wCore1 so all 5 use ONE unified short bolt length!
     const xHeadSeat = kin.spineInnerX + kin.wCore1;

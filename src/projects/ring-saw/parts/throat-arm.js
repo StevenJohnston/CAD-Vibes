@@ -288,7 +288,7 @@ export function buildThroatArm(params, kin) {
     // 2. Four fixed belt idler axle bores + outer hex bolt-head recesses (P1, P2, P3, P6)
     const fixedIdlers = [p1, p2, p3, p6];
     const idlerHexAF = kin.idlerHexAF;
-    const idlerBores = fixedIdlers.map(s => makeCircle2D(s.y, s.z, kin.shaftClearanceR, 28));
+    const idlerBores = fixedIdlers.map(s => makeCircle2D(s.y, s.z, kin.idlerAxleClearanceR, 28));
     const idlerHexes = fixedIdlers.map(s => makeHex2D(s.y, s.z, idlerHexAF));
 
     // 2b. Three radial M4 adjustment slots + outer washer/head recesses for Plastic V-Groove Guides (G1, G2, G3)
@@ -542,7 +542,7 @@ export function buildThroatArm(params, kin) {
       { x: -neckHW, y: vHeadTop }
     ]);
 
-    const axleBore = makeCircle2D(0, 0, kin.shaftClearanceR, 32);
+    const axleBore = makeCircle2D(0, 0, kin.idlerAxleClearanceR, 32);
     const axleHex = makeHex2D(0, 0, kin.idlerHexAF);
 
     // Layer 0 [0 .. flangeT]: Outer +X retaining flange with recessed hex bolt-head socket

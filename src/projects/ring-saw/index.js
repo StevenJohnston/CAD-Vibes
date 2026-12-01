@@ -64,6 +64,14 @@ export const ringSawProject = {
         },
         { key: 'motor', paramKey: 'motorPreset', label: 'Motor', options: MOTOR_PRESETS },
         { key: 'printer', paramKey: 'printerPreset', label: '3D Printer Build Volume', options: PRINTER_PRESETS, refitOnBedMode: true }
+      ],
+      toggles: [
+        {
+          key: 'useM4IdlerBushings',
+          label: '3D-Printed Bearing→M4 Idler Bushings (No M8 Bolts)',
+          spanFull: true,
+          highlight: 'emerald'
+        }
       ]
     },
     {

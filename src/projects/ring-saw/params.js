@@ -176,6 +176,7 @@ export const DEFAULT_PARAMS = {
   bearingID: 8.0,
   bearingWidth: 7.0,
   boltSize: 4.0,
+  useM4IdlerBushings: true,   // 3D-print stepped Ø8->M4 idler bushings + cap washers to replace expensive M8 idler bolts!
 
   // Belt Pulleys, Dual Adjustable Tensioners & Secondary Motor GT2 Reduction (compatible with B07JKT5BZQ 20T 5mm-bore pulley)
   driveWheelOD: 32.0,         // Pitch diameter of upper-rear primary belt drive pulley (P_drive)
@@ -239,6 +240,7 @@ export function validateParams(raw = {}) {
   p.bearingID = clamp(p.bearingID, 3, Math.min(12, p.bearingOD - 5), DEFAULT_PARAMS.bearingID);
   p.bearingWidth = clamp(p.bearingWidth, 3.5, 11, DEFAULT_PARAMS.bearingWidth);
   p.boltSize = clamp(p.boltSize, 3.0, 6.0, DEFAULT_PARAMS.boltSize);
+  p.useM4IdlerBushings = Boolean(p.useM4IdlerBushings);
 
   const minDriveOD = Math.max(24, p.bearingID + 14);
   const minIdlerOD = Math.max(20, p.bearingOD + 3.8);

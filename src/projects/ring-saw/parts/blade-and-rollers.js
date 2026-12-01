@@ -244,7 +244,7 @@ export function buildBladeAndRollers(params, kin) {
       width: w,
       flangeThick: 1.9,
       grooveType: 'flat',
-      boreR: Math.max(kin.shaftClearanceR + 0.8, params.bearingOD * 0.5 - 2.6),
+      boreR: kin.idlerPulleyBoreR,
       bearingPocketR: kin.bearingPocketR,
       bearingPocketDepth: pocketDepth,
       doubleBearingPocket: false,
@@ -292,20 +292,108 @@ export function buildBladeAndRollers(params, kin) {
   });
 
   // =========================================================================
-  // 6. PRINTABLE: Compact Bearing Inner-Race Standoff Washers (center the 5 belt idlers on X = 0)
+  // 6. PRINTABLE: Idler Bearing Inner-Race Standoffs OR Stepped Bearing->M4 Axle Bushings + Cap Washers
   //    P_drive integrates its inner-race standoff boss directly into 07_primary_belt_drive_pulley.stl.
   //    Notice P5 (idx === 3) sits on 04_upper_tensioner_block whose -X face extends 0.35 mm proud of spineInnerX
   //    so tightening P5's axle bolt clamps the bearing inner race without binding the sliding block against the spine!
   // =========================================================================
-  {
+  if (kin.useIdlerBushing) {
+    const bearingRightX = kin.beltPulleyWidth * 0.5 - 0.1;
+    const bearingLeftX = bearingRightX - params.bearingWidth;
+    const xCapLeft = -kin.beltPulleyWidth * 0.5 + 1.0;
+    const capThick = Math.max(2.2, bearingLeftX - xCapLeft);
+
+    const rBore = kin.idlerAxleClearanceR;
+    const rBarrel = Math.max(
+      rBore + 0.9,
+      params.bearingID * 0.5 - Math.min(0.10, params.bearingFitClearance * 0.65)
+    );
+    const rFlange = Math.max(
+      rBarrel + 0.85,
+      Math.min(params.bearingID * 0.5 + 2.0, params.bearingOD * 0.5 - 1.5)
+    );
+    const rCapOut = Math.max(rBore + 1.3, Math.min(rFlange, kin.idlerPulleyBoreR - 0.45));
+    const barrelLen = Math.max(2.0, params.bearingWidth - 0.25);
+
+    idlerStations.forEach(({ st, exp }, idx) => {
+      const pNum = idx < 3 ? idx + 1 : idx + 2;
+      const targetWallX = st.role === 'tensioner' ? (kin.spineInnerX - 0.35) : kin.spineInnerX;
+      const wallFaceX = targetWallX - 0.05;
+      const flangeH = Math.max(1.4, wallFaceX - bearingRightX);
+      const totalLen = flangeH + barrelLen;
+
+      // 6a. Stepped Bearing->M4 Axle Bushing (base flange presses inner race + barrel centers bearing bore!)
+      const bmb = new ManifoldMeshBuilder();
+      addRevolveProfile(bmb, [
+        { r: rBore, z: 0 },
+        { r: rFlange - 0.25, z: 0 },
+        { r: rFlange, z: 0.25 },
+        { r: rFlange, z: flangeH - 0.2 },
+        { r: rFlange - 0.2, z: flangeH },
+        { r: rBarrel, z: flangeH },
+        { r: rBarrel, z: totalLen - 0.3 },
+        { r: rBarrel - 0.3, z: totalLen },
+        { r: rBore, z: totalLen }
+      ], { segments: 36, closedLoop: true });
+      bmb.ensureOutwardWinding();
+      bmb.shiftToBedOrigin(true);
+
+      parts.push(createPart({
+        id: `idler_bushing_${idx + 1}`,
+        name: `Stepped Ø${params.bearingID}→M${Math.round(kin.idlerBoltDia)} Idler Bushing (P${pNum})`,
+        category: 'drive',
+        filename: `10a_idler_bushing_p${pNum}.stl`,
+        mesh: bmb,
+        printable: true,
+        qty: 1,
+        color: 0x38bdf8,
+        roughness: 0.38,
+        metalness: 0.12,
+        assemblyTransform: {
+          position: [wallFaceX, st.y, st.z],
+          rotation: [0, -Math.PI * 0.5, 0]
+        },
+        explodedOffset: [exp[0] * 0.4, exp[1], exp[2]],
+        printOrientationNote: st.role === 'tensioner'
+          ? `Print flat on Z=0 (wide inner-race flange down, Ø${(rBarrel * 2).toFixed(1)} mm barrel UP — ZERO supports!). Centers ${params.bearingName} on a cheap M${Math.round(kin.idlerBoltDia)} bolt while keeping P5 free-sliding.`
+          : `Print flat on Z=0 (wide inner-race flange down, Ø${(rBarrel * 2).toFixed(1)} mm barrel UP — ZERO supports!). Eliminates expensive M${Math.round(params.bearingID)} bolts by adapting ${params.bearingName} to a standard M${Math.round(kin.idlerBoltDia)}×30 bolt.`
+      }));
+
+      // 6b. Inner-Race Cap Washer (clamps -X face of bearing inner race under the M4 Nyloc nut!)
+      const cmb = new ManifoldMeshBuilder();
+      addTube(cmb, 0, 0, 0, capThick, rCapOut, rBore, 32, 0.25, 0.2);
+      cmb.ensureOutwardWinding();
+      cmb.shiftToBedOrigin(true);
+
+      parts.push(createPart({
+        id: `idler_cap_washer_${idx + 1}`,
+        name: `Idler M${Math.round(kin.idlerBoltDia)} Inner-Race Cap Washer (P${pNum})`,
+        category: 'drive',
+        filename: `10b_idler_cap_washer_p${pNum}.stl`,
+        mesh: cmb,
+        printable: true,
+        qty: 1,
+        color: 0x0ea5e9,
+        roughness: 0.38,
+        metalness: 0.12,
+        assemblyTransform: {
+          position: [bearingLeftX - capThick, st.y, st.z],
+          rotation: [0, Math.PI * 0.5, 0]
+        },
+        explodedOffset: [exp[0] - 12, exp[1], exp[2]],
+        printOrientationNote: `Print flat on Z=0 (zero supports). Sits inside the pulley front bore against the bearing inner race under the M${Math.round(kin.idlerBoltDia)} Nyloc nut.`
+      }));
+    });
+  } else {
     const startX = kin.beltPulleyWidth * 0.5;
-    const innerR = kin.shaftClearanceR;
+    const innerR = kin.idlerAxleClearanceR;
     const outerR = Math.max(
       innerR + 1.25,
       Math.min(params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.5)
     );
 
     idlerStations.forEach(({ st, exp }, idx) => {
+      const pNum = idx < 3 ? idx + 1 : idx + 2;
       const targetWallX = st.role === 'tensioner' ? (kin.spineInnerX - 0.35) : kin.spineInnerX;
       const spacerLen = Math.max(1.4, targetWallX - startX - 0.15);
       const mb = new ManifoldMeshBuilder();
@@ -314,9 +402,9 @@ export function buildBladeAndRollers(params, kin) {
       mb.shiftToBedOrigin(true);
       parts.push(createPart({
         id: `idler_spacer_${idx + 1}`,
-        name: `Belt Idler Inner-Race Standoff (P${idx < 3 ? idx + 1 : idx + 2}, ${spacerLen.toFixed(1)} mm)`,
+        name: `Belt Idler Inner-Race Standoff (P${pNum}, ${spacerLen.toFixed(1)} mm)`,
         category: 'drive',
-        filename: `10_idler_spacer_p${idx < 3 ? idx + 1 : idx + 2}.stl`,
+        filename: `10_idler_spacer_p${pNum}.stl`,
         mesh: mb,
         printable: true,
         qty: 1,
