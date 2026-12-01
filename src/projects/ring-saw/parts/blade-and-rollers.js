@@ -396,7 +396,7 @@ export function buildBladeAndRollers(params, kin) {
     kin.spineOuterX - params.bearingWidth - 0.2, kin.pDrive.y, kin.pDrive.z, [36, 0, 0]
   ));
 
-  // 5x bearings inside belt idlers P1, P2, P3, P5, P6 + 5x M8 axle bolts
+  // 5x bearings inside belt idlers P1, P2, P3, P5, P6 (axle bolts & Nyloc nuts built in fasteners.js)
   idlerStations.forEach(({ st, exp }, idx) => {
     parts.push(makeBearingRef(
       `ref_bearing_idler_${idx + 1}`,
@@ -404,29 +404,6 @@ export function buildBladeAndRollers(params, kin) {
       kin.beltPulleyWidth * 0.5 - params.bearingWidth - 0.1, st.y, st.z,
       [exp[0] * 0.75, exp[1], exp[2]]
     ));
-
-    const xStart = -kin.beltPulleyWidth * 0.5 - 2.5;
-    const xEnd = st.role === 'tensioner' ? (kin.spineOuterX + 5.0) : (kin.spineOuterX - 1.5);
-    const boltMb = new ManifoldMeshBuilder();
-    addCylinder(boltMb, 0, 0, 0, xEnd - xStart, params.bearingID * 0.5, 20, 0.35, 0.35);
-    boltMb.ensureOutwardWinding();
-    parts.push(createPart({
-      id: `ref_idler_bolt_${idx + 1}`,
-      name: `Idler Axle Bolt M${params.bearingID} (${st.name})`,
-      category: 'hardware',
-      filename: `ref_idler_bolt_${idx + 1}.stl`,
-      mesh: boltMb,
-      printable: false,
-      qty: 1,
-      color: 0xcbd5e1,
-      roughness: 0.22,
-      metalness: 0.9,
-      assemblyTransform: {
-        position: [xStart, st.y, st.z],
-        rotation: [0, Math.PI * 0.5, 0]
-      },
-      explodedOffset: [34, exp[1], exp[2]]
-    }));
   });
 
   // High-and-dry main 8 mm stainless steel drive shaft

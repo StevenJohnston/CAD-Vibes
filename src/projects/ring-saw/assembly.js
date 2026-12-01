@@ -22,6 +22,7 @@ import { buildMotorMount } from './parts/motor-mount.js';
 import { buildThroatArm } from './parts/throat-arm.js';
 import { buildBladeAndRollers } from './parts/blade-and-rollers.js';
 import { buildBladeGuides } from './parts/blade-guides.js';
+import { buildFasteners } from './parts/fasteners.js';
 import { buildToleranceGauge } from './parts/tolerance-gauge.js';
 import { validateAssemblyManifold, getPrintableParts } from '../../cad/part-contract.js';
 import { packMultiBedLayout } from '../../cad/bed-packer.js';
@@ -938,7 +939,8 @@ export function buildRingSawAssembly(rawParams = {}) {
     ...buildThroatArm(params, kin),
     ...buildMotorMount(params, kin),
     ...buildBladeAndRollers(params, kin),
-    ...buildBladeGuides(params, kin)
+    ...buildBladeGuides(params, kin),
+    ...buildFasteners(params, kin)
   ];
 
   const gauge = buildToleranceGauge(params);

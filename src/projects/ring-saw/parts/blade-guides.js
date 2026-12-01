@@ -17,7 +17,6 @@ import {
   makeSlot2D
 } from '../../../cad/geom2d.js';
 import {
-  addCylinder,
   addTube,
   addGroovedPulley,
   addKnurledKnob
@@ -583,9 +582,10 @@ export function buildBladeGuides(params, kin) {
   }
 
   // =========================================================================
-  // 5. NON-PRINTED REFERENCE: 7x Standard 624ZZ Bearings (4x Pinch + 3x Inside V-Rollers) & M4 Bolts
+  // 5. NON-PRINTED REFERENCE: 7x Standard 624ZZ Bearings (4x Pinch + 3x Inside V-Rollers)
+  //    (All M4 bolts & Nyloc/hex nuts are rendered in fasteners.js)
   // =========================================================================
-  const addPinchPairRefs = (prefix, label, xL, xR, bearingCenterY, zPos, boltStartY, expBase) => {
+  const addPinchPairRefs = (prefix, label, xL, xR, bearingCenterY, zPos, expBase) => {
     const yStart = bearingCenterY - kin.pinchBearingW * 0.5;
     const specs = [
       { side: 'l', tag: 'Left',  x: xL, spin: +pinchSpinRatio, expX: -12 },
@@ -620,30 +620,6 @@ export function buildBladeGuides(params, kin) {
           speedMultiplier: spin
         }
       }));
-
-      // M4 stainless axle bolt
-      const boltLen = (yStart + kin.pinchBearingW + 2.5) - (boltStartY - 2.0);
-      const bmb = new ManifoldMeshBuilder();
-      addCylinder(bmb, 0, 0, 0, boltLen, kin.pinchBearingID * 0.5, 16, 0.3, 0.3);
-      bmb.ensureOutwardWinding();
-
-      parts.push(createPart({
-        id: `ref_pinch_bolt_${prefix}_${side}`,
-        name: `${label} ${tag} Axle Bolt (M4×20)`,
-        category: 'hardware',
-        filename: `ref_pinch_bolt_${prefix}_${side}.stl`,
-        mesh: bmb,
-        printable: false,
-        qty: 1,
-        color: 0xcbd5e1,
-        roughness: 0.2,
-        metalness: 0.92,
-        assemblyTransform: {
-          position: [x, boltStartY - 2.0, zPos],
-          rotation: [-Math.PI * 0.5, 0, 0]
-        },
-        explodedOffset: [expBase[0] + expX, expBase[1] - 12, expBase[2]]
-      }));
     });
   };
 
@@ -655,11 +631,10 @@ export function buildBladeGuides(params, kin) {
     kin.pinchLow.xRight,
     kin.pinchLow.bearingCenterY,
     kin.pinchLow.z,
-    kin.pinchLow.bridgeFrontY,
     [0, -48, -14]
   );
 
-  // Adjustable upper stabilizer 624ZZ pinch pair + M4 lock bolt
+  // Adjustable upper stabilizer 624ZZ pinch pair
   if (params.includeUpperStabilizer) {
     const ph = kin.pinchHigh;
     addPinchPairRefs(
@@ -669,36 +644,11 @@ export function buildBladeGuides(params, kin) {
       ph.xRight,
       ph.bearingCenterY,
       ph.z,
-      ph.frontY,
       [-42, -74, 24]
     );
-
-    // M4×35 lock bolt passing through cframe_drive_spine -> upper_stabilizer_clamp -> knob
-    const xBoltStart = kin.spineInnerX - 2.0;
-    const xBoltEnd = kin.spineOuterX + 14.5 + 8.0;
-    const lmb = new ManifoldMeshBuilder();
-    addCylinder(lmb, 0, 0, 0, xBoltEnd - xBoltStart, 2.0, 16, 0.3, 0.3);
-    lmb.ensureOutwardWinding();
-    parts.push(createPart({
-      id: 'ref_stabilizer_lock_bolt',
-      name: 'Upper Stabilizer Lock Bolt (M4×35)',
-      category: 'hardware',
-      filename: 'ref_stabilizer_lock_bolt.stl',
-      mesh: lmb,
-      printable: false,
-      qty: 1,
-      color: 0xcbd5e1,
-      roughness: 0.2,
-      metalness: 0.92,
-      assemblyTransform: {
-        position: [xBoltStart, ph.slotY, ph.clampZ],
-        rotation: [0, Math.PI * 0.5, 0]
-      },
-      explodedOffset: [70, -22, 22]
-    }));
   }
 
-  // 3x Standard 624ZZ Bearings (4 x 13 x 5 mm) seated inside Plastic V-Groove Rollers (G1, G2, G3) + M4 Axle Bolts
+  // 3x Standard 624ZZ Bearings (4 x 13 x 5 mm) seated inside Plastic V-Groove Rollers (G1, G2, G3)
   {
     const vExps = [
       [-20, -16, -22],
@@ -732,31 +682,6 @@ export function buildBladeGuides(params, kin) {
           pivot: [0, 0, kin.vGuideBearingW * 0.5],
           speedMultiplier: +vGuideSpinRatio
         }
-      }));
-
-      // M4 stainless axle bolt running from -X side of 624ZZ into cframe_drive_spine recess
-      const xStart = -st.width * 0.5 + 0.5;
-      const xEnd = kin.spineOuterX - 2.0;
-      const bmb = new ManifoldMeshBuilder();
-      addCylinder(bmb, 0, 0, 0, xEnd - xStart, kin.vGuideBearingID * 0.5, 16, 0.3, 0.3);
-      bmb.ensureOutwardWinding();
-
-      parts.push(createPart({
-        id: `ref_vguide_bolt_${idx + 1}`,
-        name: `Plastic V-Guide Axle Bolt M4 (G${idx + 1})`,
-        category: 'hardware',
-        filename: `ref_vguide_bolt_${idx + 1}.stl`,
-        mesh: bmb,
-        printable: false,
-        qty: 1,
-        color: 0xcbd5e1,
-        roughness: 0.22,
-        metalness: 0.9,
-        assemblyTransform: {
-          position: [xStart, st.y, st.z],
-          rotation: [0, Math.PI * 0.5, 0]
-        },
-        explodedOffset: [28, vExps[idx][1], vExps[idx][2]]
       }));
     });
   }

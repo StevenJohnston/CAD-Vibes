@@ -14,7 +14,7 @@ import {
   makeHex2D,
   makeSlot2D
 } from '../../../cad/geom2d.js';
-import { addStackedZLayers, addKnurledKnob, addCylinder } from '../../../cad/primitives.js';
+import { addStackedZLayers, addKnurledKnob } from '../../../cad/primitives.js';
 import { createPart } from '../../../cad/part-contract.js';
 
 // Proper Three.js Euler XYZ (Rx * Ry * Rz) rotation mapping flipped flat-print side profiles:
@@ -609,37 +609,6 @@ export function buildThroatArm(params, kin) {
       },
       explodedOffset: [0, 8, 86],
       printOrientationNote: 'Print flat on Z=0. Press an M5 hex nut into the top socket; place an M5 washer under the stem on top of the spine and spin onto the M5×65 pull-stud (turn CW to tighten C-belt!).'
-    }));
-  }
-
-  // =========================================================================
-  // 3b. NON-PRINTED REFERENCE: Primary C-Belt M5×65 Pull Stud (rises harmlessly out top of knob!)
-  // =========================================================================
-  {
-    const pt = kin.primaryTensioner;
-    const studLen = 65.0;
-    const zHeadBot = pt.zActive + pt.headPocketBot + 0.2;
-    const mb = new ManifoldMeshBuilder();
-    addCylinder(mb, 0, 0, 0, 3.5, 4.4, 6, 0.2, 0.2);             // M5 hex head trapped inside 04_upper_tensioner_block!
-    addCylinder(mb, 0, 0, 3.5, 3.5 + studLen, 2.5, 18, 0, 0.35); // M5×65 threaded pull stud
-    mb.ensureOutwardWinding();
-
-    parts.push(createPart({
-      id: 'ref_primary_tensioner_bolt',
-      name: 'Primary C-Belt Tensioner Pull Bolt (M5×65 SS)',
-      category: 'hardware',
-      filename: 'ref_primary_tensioner_bolt.stl',
-      mesh: mb,
-      printable: false,
-      qty: 1,
-      color: 0xcbd5e1,
-      roughness: 0.22,
-      metalness: 0.92,
-      assemblyTransform: {
-        position: [kin.leadCenterX, pt.y, zHeadBot],
-        rotation: [0, 0, 0]
-      },
-      explodedOffset: [0, 8, 66]
     }));
   }
 

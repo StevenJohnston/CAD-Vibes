@@ -358,7 +358,7 @@ export function buildMotorMount(params, kin) {
       }));
     }
 
-    // 2b-v. NON-PRINTED REFERENCE: 624ZZ Bearing + M4 Axle Bolt + M5 Leadscrew for GT2 Tensioner
+    // 2b-v. NON-PRINTED REFERENCE: 624ZZ Bearing for GT2 Tensioner (bolts & nuts built in fasteners.js)
     {
       const bmb = new ManifoldMeshBuilder();
       addTube(bmb, 0, 0, 0, gt.bearingW, gt.bearingOD * 0.5, gt.bearingID * 0.5, 28, 0.3, 0.2);
@@ -384,54 +384,6 @@ export function buildMotorMount(params, kin) {
           pivot: [0, 0, gt.bearingW * 0.5],
           speedMultiplier: +gt2IdlerSpinRatio
         }
-      }));
-
-      // M4 axle bolt spanning from -X flange of 12a through 12d + 624ZZ + Nyloc nut
-      const xBolt0 = kin.spineInnerX - 3.0;
-      const xBolt1 = kin.beltPlaneX + gt.idlerW * 0.5 + 3.5;
-      const amb = new ManifoldMeshBuilder();
-      addCylinder(amb, 0, 0, 0, xBolt1 - xBolt0, 2.0, 16, 0.3, 0.3);
-      amb.ensureOutwardWinding();
-      parts.push(createPart({
-        id: 'ref_gt2_tensioner_axle',
-        name: 'GT2 Tensioner Idler Axle Bolt (M4 SS)',
-        category: 'hardware',
-        filename: 'ref_gt2_tensioner_axle.stl',
-        mesh: amb,
-        printable: false,
-        qty: 1,
-        color: 0xcbd5e1,
-        roughness: 0.22,
-        metalness: 0.92,
-        assemblyTransform: {
-          position: [xBolt0, gt.y, gt.zActive],
-          rotation: [0, Math.PI * 0.5, 0]
-        },
-        explodedOffset: [74, 4, 24]
-      }));
-
-      // M5 push-down tensioner screw from 12b knob down onto top thrust face of 12a
-      const zTip = gt.zActive + gt.blockTopH;
-      const smb = new ManifoldMeshBuilder();
-      addCylinder(smb, 0, 0, 0, gt2BoltLen, 2.5, 18, 0.35, 0);
-      addCylinder(smb, 0, 0, gt2BoltLen, gt2BoltLen + 3.5, 4.4, 6, 0.2, 0.2);
-      smb.ensureOutwardWinding();
-      parts.push(createPart({
-        id: 'ref_gt2_tensioner_screw',
-        name: `GT2 Tensioner Leadscrew (M5×${gt2BoltLen} SS)`,
-        category: 'hardware',
-        filename: 'ref_gt2_tensioner_screw.stl',
-        mesh: smb,
-        printable: false,
-        qty: 1,
-        color: 0xcbd5e1,
-        roughness: 0.22,
-        metalness: 0.92,
-        assemblyTransform: {
-          position: [kin.leadCenterX, gt.y, zTip],
-          rotation: [0, 0, 0]
-        },
-        explodedOffset: [0, 4, 52]
       }));
     }
   }
