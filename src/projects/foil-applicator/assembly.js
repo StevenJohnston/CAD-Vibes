@@ -44,13 +44,18 @@ export function computeFoilerLayout(params) {
 
   const guideYMin = rollerY + rollerR + 2.5;
   const guideYMax = guideYMin + params.guideChannelLength;
-  const guideShelfZ = deckZ - 4.5;
+  const guideShelfZ = deckZ - 7.5;
+  const guidePocketWallTopZ = deckZ + 4.5;
+  const guidePocketFrontWall = 6.5;
+  const guidePocketYMin = guideYMin - params.fitClearance;
+  const guidePocketYMax = guideYMax + params.fitClearance;
+  const spineFrontY = guidePocketYMax + guidePocketFrontWall;
 
   const spineFootYMin = spoolY - 26.0;
-  const spineFootYMax = guideYMax - 3.0;
+  const spineFootYMax = spineFrontY - 3.0;
 
   const baseMinY = Math.min(spineFootYMin - 10.0, spoolY - spoolR - 8.0);
-  const baseMaxY = guideYMax + 6.0;
+  const baseMaxY = spineFrontY + 6.0;
   const baseCY = 0.5 * (baseMinY + baseMaxY);
 
   // Ensure base width clears both the -X upright spine and the +X burnisher fid dock
@@ -108,6 +113,11 @@ export function computeFoilerLayout(params) {
     guideYMin,
     guideYMax,
     guideShelfZ,
+    guidePocketWallTopZ,
+    guidePocketFrontWall,
+    guidePocketYMin,
+    guidePocketYMax,
+    spineFrontY,
     spineFootYMin,
     spineFootYMax,
     baseMinY,
@@ -182,7 +192,7 @@ function buildFoilerBomAndReadme(params, layout, parts, packedPlates, validation
     'ASSEMBLY & USAGE:',
     '  1. Press-fit (or tack with CA glue) 02_foiler_frame_spine.stl into the central keyway of 01_tabletop_weighted_base.stl.',
     '  2. Optional: drop stacked pennies or M10 washers into the 3 underside ballast pockets for extra bench heft.',
-    '  3. Slide 03_foil_guide_*.stl onto the front top rail of the upright spine (swap inserts anytime for different foil widths!).',
+    '  3. Drop 03_foil_guide_*.stl straight down into the recessed front pocket of the upright spine — front and rear retaining walls lock it against sliding back and forth while allowing quick tool-free swaps for different foil widths!',
     '  4. Install the front centering guide roller and spool hub drum onto their axles.',
     '  5. Load your copper foil roll bottom-unwind (copper facing down, adhesive + paper liner facing up), thread the paper liner down through the angled peel slot, lay the sticky copper strip across the centering channel, and glide your glass edge through the V-slot!',
     ''

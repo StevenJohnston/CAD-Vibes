@@ -21,11 +21,11 @@ import {
   buildStencilTextLoops,
   addEngravedStencilPockets
 } from '../../../cad/stencil-text.js';
-import { computeArmSlotProfile } from './ruler-arms.js';
+import { computeArmSlotProfile, addTSlotChannelWalls } from './ruler-arms.js';
 
 /**
- * Generates engraved "90" corner mark + Metric (outer edges) and Imperial (inner edges)
- * ticks measured accurately from the crisp 90° outer vertex at (0, 0).
+ * Generates engraved "90" corner mark + outer-edge ticks measured from the crisp 90° outer
+ * vertex at (0, 0) and inner-edge ticks measured from the crisp 90° inner corner at (W, W).
  */
 function buildLSquareScaleLoops(legLen, slotStartC, slotEndC, slotProf, scaleMode) {
   if (scaleMode === 'smooth') return [];
@@ -47,8 +47,9 @@ function buildLSquareScaleLoops(legLen, slotStartC, slotEndC, slotProf, scaleMod
 
   if (railSpan < 3.6) return loops;
 
-  const showMetric = scaleMode === 'dual' || scaleMode === 'metric';
-  const showImperial = scaleMode === 'dual' || scaleMode === 'imperial';
+  const showMetricOuter = scaleMode === 'dual' || scaleMode === 'metric-dual' || scaleMode === 'metric';
+  const showMetricInner = scaleMode === 'metric-dual';
+  const showImperialInner = scaleMode === 'dual' || scaleMode === 'imperial';
 
   // Straight rail safe span along each leg (from just past inner 90° corner W to tip center slotEndC)
   const dMinSafe = W + 4.0;
@@ -63,9 +64,9 @@ function buildLSquareScaleLoops(legLen, slotStartC, slotEndC, slotProf, scaleMod
   const charGap = Math.max(0.45, stroke * 0.78);
 
   // Helper to emit ticks on both the +X horizontal leg and +Y vertical leg
-  // isOuterEdge = true -> y near 0 on +X leg, x near 0 on +Y leg (Metric)
-  // isOuterEdge = false -> y near W on +X leg, x near W on +Y leg (Imperial)
-  const pushLegTick = (dist, isOuterEdge, tickW, tickLen) => {
+  // isOuterEdge = true  -> y near 0 on +X leg, x near 0 on +Y leg (measured from outer corner 0,0)
+  // isOuterEdge = false -> y near W on +X leg, x near W on +Y leg (measured from inner corner W,W)
+  const pushLegTick = (coord, isOuterEdge, tickW, tickLen) => {
     const clampedLen = Math.min(tickLen, railSpan - 0.5);
     if (clampedLen < 1.2) return;
 
@@ -73,53 +74,73 @@ function buildLSquareScaleLoops(legLen, slotStartC, slotEndC, slotProf, scaleMod
     const cyX = isOuterEdge
       ? (0.85 + clampedLen * 0.5)
       : (W - 0.85 - clampedLen * 0.5);
-    loops.push(ensureCCW2D(makeRect2D(dist, cyX, tickW, clampedLen)));
+    loops.push(ensureCCW2D(makeRect2D(coord, cyX, tickW, clampedLen)));
 
     // +Y vertical leg
     const cxY = isOuterEdge
       ? (0.85 + clampedLen * 0.5)
       : (W - 0.85 - clampedLen * 0.5);
-    loops.push(ensureCCW2D(makeRect2D(cxY, dist, clampedLen, tickW)));
+    loops.push(ensureCCW2D(makeRect2D(cxY, coord, clampedLen, tickW)));
   };
 
-  // Metric ticks on outer straight edges (y=0 on X-leg, x=0 on Y-leg), measured from (0, 0)
-  if (showMetric) {
-    const startMm = Math.ceil(dMinSafe / 5) * 5;
-    const endMm = Math.floor(dMaxSafe / 5) * 5;
+  // Helper to emit a Metric scale along either the outer edges (origin = 0) or inner edges (origin = W)
+  const emitMetricLegScale = (isOuterEdge) => {
+    const origin = isOuterEdge ? 0 : W;
+    const startMm = Math.ceil((dMinSafe - origin) / 5) * 5;
+    const endMm = Math.floor((dMaxSafe - origin) / 5) * 5;
     for (let mm = startMm; mm <= endMm; mm += 5) {
+      const coord = origin + mm;
       const isFiveCm = mm % 50 === 0;
       const isCm = mm % 10 === 0;
       const tickW = isFiveCm ? 0.95 : (isCm ? 0.80 : 0.65);
       const tickLen = isFiveCm
         ? Math.min(3.4, railSpan * 0.40)
         : (isCm ? Math.min(2.8, railSpan * 0.34) : Math.min(1.9, railSpan * 0.23));
-      pushLegTick(mm, true, tickW, tickLen);
+      pushLegTick(coord, isOuterEdge, tickW, tickLen);
 
       if (isFiveCm && canFitLabels && mm >= 50) {
         const label = String(mm / 10);
         const estW = label.length * (charW + charGap);
-        if (mm - estW * 0.55 > dMinSafe + 1.0 && mm + estW * 0.55 < dMaxSafe - 1.0) {
-          const offsetFromOuter = r - railInner - charH * 0.5 - 0.25;
-          if (offsetFromOuter - charH * 0.5 >= 0.85 + tickLen + 0.55) {
-            // +X leg numeral
-            const lx = buildStencilTextLoops(label, mm, offsetFromOuter, charW, charH, stroke, charGap, 0, false);
-            for (let k = 0; k < lx.length; k++) loops.push(lx[k]);
-            // +Y leg numeral (rotated 90° along vertical leg)
-            const ly = buildStencilTextLoops(label, offsetFromOuter, mm, charW, charH, stroke, charGap, -Math.PI * 0.5, false);
-            for (let k = 0; k < ly.length; k++) loops.push(ly[k]);
+        if (coord - estW * 0.55 > dMinSafe + 1.0 && coord + estW * 0.55 < dMaxSafe - 1.0) {
+          if (isOuterEdge) {
+            const offsetFromOuter = r - railInner - charH * 0.5 - 0.25;
+            if (offsetFromOuter - charH * 0.5 >= 0.85 + tickLen + 0.55) {
+              const lx = buildStencilTextLoops(label, coord, offsetFromOuter, charW, charH, stroke, charGap, 0, false);
+              for (let k = 0; k < lx.length; k++) loops.push(lx[k]);
+              const ly = buildStencilTextLoops(label, offsetFromOuter, coord, charW, charH, stroke, charGap, -Math.PI * 0.5, false);
+              for (let k = 0; k < ly.length; k++) loops.push(ly[k]);
+            }
+          } else {
+            const offsetFromOuter = r + railInner + charH * 0.5 + 0.25;
+            if (offsetFromOuter + charH * 0.5 <= W - 0.85 - tickLen - 0.55) {
+              const lx = buildStencilTextLoops(label, coord, offsetFromOuter, charW, charH, stroke, charGap, 0, false);
+              for (let k = 0; k < lx.length; k++) loops.push(lx[k]);
+              const ly = buildStencilTextLoops(label, offsetFromOuter, coord, charW, charH, stroke, charGap, -Math.PI * 0.5, false);
+              for (let k = 0; k < ly.length; k++) loops.push(ly[k]);
+            }
           }
         }
       }
     }
+  };
+
+  // Metric ticks on outer straight edges (y=0 on X-leg, x=0 on Y-leg), measured from outer corner (0, 0)
+  if (showMetricOuter) {
+    emitMetricLegScale(true);
   }
 
-  // Imperial ticks on inner straight edges (y=W on X-leg, x=W on Y-leg), measured from (0, 0)
-  if (showImperial) {
+  // Metric ticks on inner straight edges (y=W on X-leg, x=W on Y-leg), measured from inner corner (W, W)
+  if (showMetricInner) {
+    emitMetricLegScale(false);
+  }
+
+  // Imperial ticks on inner straight edges (y=W on X-leg, x=W on Y-leg), measured from inner corner (W, W)
+  if (showImperialInner) {
     const qIn = 25.4 / 4.0;
-    const startQ = Math.ceil(dMinSafe / qIn);
-    const endQ = Math.floor(dMaxSafe / qIn);
+    const startQ = Math.ceil((dMinSafe - W) / qIn);
+    const endQ = Math.floor((dMaxSafe - W) / qIn);
     for (let q = startQ; q <= endQ; q++) {
-      const dist = q * qIn;
+      const coord = W + q * qIn;
       const isInch = q % 4 === 0;
       const isHalf = q % 2 === 0;
       const inches = q / 4;
@@ -128,17 +149,17 @@ function buildLSquareScaleLoops(legLen, slotStartC, slotEndC, slotProf, scaleMod
       const tickLen = isInch
         ? Math.min(3.4, railSpan * 0.40)
         : (isHalf ? Math.min(2.6, railSpan * 0.31) : Math.min(1.8, railSpan * 0.22));
-      pushLegTick(dist, false, tickW, tickLen);
+      pushLegTick(coord, false, tickW, tickLen);
 
       if (isLabelInch && canFitLabels) {
         const label = String(inches);
         const estW = label.length * (charW + charGap);
-        if (dist - estW * 0.55 > dMinSafe + 1.0 && dist + estW * 0.55 < dMaxSafe - 1.0) {
+        if (coord - estW * 0.55 > dMinSafe + 1.0 && coord + estW * 0.55 < dMaxSafe - 1.0) {
           const offsetFromOuter = r + railInner + charH * 0.5 + 0.25;
           if (offsetFromOuter + charH * 0.5 <= W - 0.85 - tickLen - 0.55) {
-            const lx = buildStencilTextLoops(label, dist, offsetFromOuter, charW, charH, stroke, charGap, 0, false);
+            const lx = buildStencilTextLoops(label, coord, offsetFromOuter, charW, charH, stroke, charGap, 0, false);
             for (let k = 0; k < lx.length; k++) loops.push(lx[k]);
-            const ly = buildStencilTextLoops(label, offsetFromOuter, dist, charW, charH, stroke, charGap, -Math.PI * 0.5, false);
+            const ly = buildStencilTextLoops(label, offsetFromOuter, coord, charW, charH, stroke, charGap, -Math.PI * 0.5, false);
             for (let k = 0; k < ly.length; k++) loops.push(ly[k]);
           }
         }
@@ -155,7 +176,7 @@ function buildLSquareScaleLoops(legLen, slotStartC, slotEndC, slotProf, scaleMod
  */
 export function buildFixedLSquareMesh(params) {
   const slotProf = computeArmSlotProfile(params);
-  const { H, W, slotW, channelW, zBevelBot, zBevelTop } = slotProf;
+  const { isUpsideDownPrint, H, W, slotW, lipW, channelW, zBevelTop, zShelfPrint } = slotProf;
   const r = W * 0.5;
   const legLen = Math.max(W + channelW + 32.0, params.lSquareLength);
 
@@ -176,43 +197,54 @@ export function buildFixedLSquareMesh(params) {
   }
   const outerPoly = ensureCCW2D(outerPts);
 
-  // Dual independent 45° beveled T-slots leaving solid W x W + 4.5 mm corner gusset
+  // Dual independent T-slots leaving solid W x W + 4.5 mm corner gusset
   const slotStartC = W + 4.5 + channelW * 0.5;
   const slotEndC = legLen - r;
   const arcSegs = 12;
 
   const chanX = makeSlot2D(slotStartC, r, slotEndC, r, channelW, arcSegs);
+  const lipX = makeSlot2D(slotStartC, r, slotEndC, r, lipW, arcSegs);
   const slotX = makeSlot2D(slotStartC, r, slotEndC, r, slotW, arcSegs);
   const chanY = makeSlot2D(r, slotStartC, r, slotEndC, channelW, arcSegs);
+  const lipY = makeSlot2D(r, slotStartC, r, slotEndC, lipW, arcSegs);
   const slotY = makeSlot2D(r, slotStartC, r, slotEndC, slotW, arcSegs);
 
-  const engraveLoops = buildLSquareScaleLoops(legLen, slotStartC, slotEndC, slotProf, params.scaleMode);
-  const engraveDepth = Math.min(0.65, Math.max(0.4, (H - zBevelTop) * 0.26));
-
+  const rawEngraveLoops = buildLSquareScaleLoops(legLen, slotStartC, slotEndC, slotProf, params.scaleMode);
   const mb = new ManifoldMeshBuilder();
 
-  // 1. Bottom face (z = 0, normal -Z) with both wider underside T-channel openings
-  mb.addTriangulatedZ(outerPoly, [chanX, chanY], 0, false);
+  if (isUpsideDownPrint) {
+    // Print UPSIDE-DOWN flat on Z = 0 so both Reverse-Chamfer / Flat-90° T-channels face UP (0.0° overhangs!).
+    // Mirror engraved loops across y = x so assembly flip [PI, 0, -PI/2] reads 100% upright!
+    const engraveLoops = rawEngraveLoops.map(lp => ensureCCW2D(lp.map(p => ({ x: p.y, y: p.x }))));
+    const engraveDepth = Math.min(0.50, Math.max(0.35, zShelfPrint * 0.16));
 
-  // 2. Crisp 90° outer perimeter vertical wall (z = 0..H)
-  mb.addWallLoop(outerPoly, 0, H, false);
-
-  // 3. Emit both 3-zone 45° beveled T-channels (X leg & Y leg)
-  const addBevelChannel = (chanLoop, slotLoop) => {
-    mb.addWallLoop(chanLoop, 0, zBevelBot, true);
-    const n = chanLoop.length;
-    const botIdx = chanLoop.map(p => mb.addVertex(p.x, p.y, zBevelBot));
-    const topIdx = slotLoop.map(p => mb.addVertex(p.x, p.y, zBevelTop));
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      mb.addQuadIdx(botIdx[i], topIdx[i], topIdx[j], botIdx[j]);
+    mb.addTriangulatedZ(outerPoly, [slotX, slotY, ...engraveLoops], 0, false);
+    if (engraveLoops.length > 0) {
+      addEngravedStencilPockets(mb, engraveLoops, 0, engraveDepth, false);
     }
-    mb.addWallLoop(slotLoop, zBevelTop, H, true);
-  };
-  addBevelChannel(chanX, slotX);
-  addBevelChannel(chanY, slotY);
+    mb.addWallLoop(outerPoly, 0, H, false);
+    addTSlotChannelWalls(mb, slotProf, slotX, lipX, chanX);
+    addTSlotChannelWalls(mb, slotProf, slotY, lipY, chanY);
+    mb.addTriangulatedZ(outerPoly, [chanX, chanY], H, true);
 
-  // 4. Top face (z = H, normal +Z) with slots + "90" mark + dual ruler scales
+    return {
+      mesh: mb,
+      slotProf,
+      legLen,
+      slotStartC,
+      slotEndC,
+      isFlippedPrint: true
+    };
+  }
+
+  // LEGACY 45° BEVEL: prints right-side up on Z = 0
+  const engraveLoops = rawEngraveLoops;
+  const engraveDepth = Math.min(0.65, Math.max(0.4, (H - zBevelTop) * 0.26));
+
+  mb.addTriangulatedZ(outerPoly, [chanX, chanY], 0, false);
+  mb.addWallLoop(outerPoly, 0, H, false);
+  addTSlotChannelWalls(mb, slotProf, slotX, lipX, chanX);
+  addTSlotChannelWalls(mb, slotProf, slotY, lipY, chanY);
   mb.addTriangulatedZ(outerPoly, [slotX, slotY, ...engraveLoops], H, true);
   if (engraveLoops.length > 0) {
     addEngravedStencilPockets(mb, engraveLoops, H, engraveDepth, true);
@@ -223,6 +255,7 @@ export function buildFixedLSquareMesh(params) {
     slotProf,
     legLen,
     slotStartC,
-    slotEndC
+    slotEndC,
+    isFlippedPrint: false
   };
 }

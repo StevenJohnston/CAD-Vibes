@@ -98,15 +98,20 @@ export function computeAngleizerLayout(params) {
     });
 
     // At each joint j, find which incident arm is on Bottom layer (layer === 0)
+    // and point the prolonged bolt tail INWARD toward the center of that bottom arm!
     for (let j = 0; j < 6; j++) {
       const prevArm = arms[(j + 5) % 6];
       const nextArm = arms[j];
       const botArm = prevArm.layer === 0 ? prevArm : nextArm;
+      const dx = pts[j].x - botArm.cx;
+      const dy = pts[j].y - botArm.cy;
+      const alongDot = dx * Math.cos(botArm.angle) + dy * Math.sin(botArm.angle);
       joints.push({
         idx: j,
         x: pts[j].x,
         y: pts[j].y,
-        bottomArmAngle: botArm.angle
+        bottomArmAngle: botArm.angle,
+        tailSign: alongDot > 0 ? -1 : 1
       });
     }
   } else {
@@ -145,13 +150,17 @@ export function computeAngleizerLayout(params) {
       });
     });
 
-    // Both bottom-layer arms lie at angle 0 (horizontal)
+    // Both bottom-layer arms lie at angle 0 (horizontal); point prolonged bolt tails inward!
+    const botArmForJoint = [arms[0], arms[0], arms[1], arms[1]];
     for (let j = 0; j < 4; j++) {
+      const botArm = botArmForJoint[j];
+      const dx = pts[j].x - botArm.cx;
       joints.push({
         idx: j,
         x: pts[j].x,
         y: pts[j].y,
-        bottomArmAngle: 0
+        bottomArmAngle: 0,
+        tailSign: dx > 0 ? -1 : 1
       });
     }
   }
@@ -236,6 +245,12 @@ function buildAngleizerBomAndReadme(params, layout, parts, packedPlates, validat
     }
   ];
 
+  const { isReverseChamfer, isFlat90, isUpsideDownPrint, rampAngleDeg } = layout.slotProf;
+  const slotStyleLabel = isReverseChamfer
+    ? `Reverse-Chamfer ${rampAngleDeg}° Inward-Lock T-Slot (tightening PULLS rails together — prints upside-down, 0° overhangs!)`
+    : (isFlat90
+        ? 'Flat 90° Zero-Wedge Horizontal T-Slot (prints upside-down — zero rail bowing, zero supports!)'
+        : 'Legacy 45° Bevel T-Slot (drop-in compatible with previously printed 45° arms)');
   const m = layout.metrics;
   const lines = [
     '========================================================================',
@@ -244,10 +259,11 @@ function buildAngleizerBomAndReadme(params, layout, parts, packedPlates, validat
     '',
     'CONFIGURATION SUMMARY:',
     `  Arm Setup:                ${params.armCount}-Arm (${params.longArmLength.toFixed(0)} mm Long / ${params.shortArmLength.toFixed(0)} mm Short × ${params.armWidth.toFixed(0)} × ${params.armThickness.toFixed(1)} mm)`,
+    `  T-Slot Anti-Bow Profile:  ${slotStyleLabel}`,
     `  Short Arm Ground Contact: ${params.flushShortArms && m.flushFootLengthMm > 0 ? `FLUSH TO GROUND (${m.flushFootLengthMm.toFixed(0)} mm stepped drop foot, collision-free 45°–135°)` : 'Classic stacked over bottom arms'}`,
-    `  Optional 90° L-Square:    ${params.includeLSquare ? `INCLUDED (${params.lSquareLength.toFixed(0)} × ${params.lSquareLength.toFixed(0)} mm fixed 90° monolithic square with dual 45° T-slots)` : 'Disabled'}`,
+    `  Optional 90° L-Square:    ${params.includeLSquare ? `INCLUDED (${params.lSquareLength.toFixed(0)} × ${params.lSquareLength.toFixed(0)} mm fixed 90° monolithic square with dual ${isReverseChamfer ? `Reverse-Chamfer ${rampAngleDeg}°` : (isFlat90 ? 'Flat 90°' : '45°')} T-slots)` : 'Disabled'}`,
     `  Engraved Scale:           ${params.scaleMode.toUpperCase()}`,
-    `  Printable Fasteners:      M${params.threadDia.toFixed(0)}×${params.threadPitch.toFixed(1)} mm — ${orientLabel}`,
+    `  Printable Fasteners:      M${params.threadDia.toFixed(0)}×${params.threadPitch.toFixed(1)} mm (${layout.fastenerSpec.headL.toFixed(0)} mm prolonged anti-spin head + slot key lug) — ${orientLabel}`,
     `  Thread Radial Clearance:  ${params.threadClearance.toFixed(2)} mm (~${m.engagedTurns} engaged turns per star-knob)`,
     `  Flat Diagonal Bed Limit:  ${m.longestArm.toFixed(0)} / ${m.maxDiagMm.toFixed(0)} mm max flat diagonal on ${params.bedWidth}×${params.bedDepth} mm bed`,
     `  Print Plates:             ${packedPlates.plateCount} flat XY plate${packedPlates.plateCount === 1 ? '' : 's'} (ZERO vertical Z-tilting, ZERO supports)`,
@@ -259,7 +275,7 @@ function buildAngleizerBomAndReadme(params, layout, parts, packedPlates, validat
     '  * Wall Loops:             4 perimeters on arms & L-square; 5 perimeters (or 100% infill) on T-bolts & star-knobs',
     '  * Infill:                 25–30% Gyroid on ruler arms for high torsional rigidity',
     '  * Build Plate:            Textured PEI (gives natural high-friction clamping grip on knob flanges & arm faces!)',
-    '  * Supports:               NONE — Flush-Ground Short Arms are pre-flipped upside-down on Z=0 so the central drop foot rises straight up with zero overhangs!',
+    `  * Supports:               NONE — ${isUpsideDownPrint ? `Ruler arms & L-square are pre-flipped UPSIDE-DOWN on Z=0 so the ${isReverseChamfer ? 'Reverse-Chamfer inward-lock' : 'Flat 90°'} T-channel faces straight UP with 0.0° overhangs!` : 'Underside 45° T-channel prints self-supported; prolonged T-bolt head prints straight UP in +Z!'}`,
     '  * Storage Tip:            Loosen the star-knobs when folding flat for storage so PLA never creeps under constant load.',
     '',
     '3D-PRINTED PARTS LIST:',
@@ -268,7 +284,7 @@ function buildAngleizerBomAndReadme(params, layout, parts, packedPlates, validat
     ),
     '',
     'ASSEMBLY:',
-    '  1. Drop each Flush T-Bolt from underneath into a Bottom-layer arm\'s 45° beveled underside T-channel (wings spanning across the slot — sits flush inside the rail and locks against spinning!).',
+    `  1. ${isUpsideDownPrint ? 'Flip each Ruler Arm right-side up (engraved scale facing UP, T-channel underneath) and drop' : 'Drop'} each Prolonged Anti-Spin T-Bolt straight up from underneath into a Bottom-layer arm\'s T-channel${isReverseChamfer ? ' (the reverse-chamfer claw pulls both ruler sides INWARD as you tighten!)' : ' (prolonged rectangular bar & upper slot key lug lock solid against spinning!)'}.`,
     params.flushShortArms
       ? '  2. Flip each Flush-Ground Short Arm right-side up (engraved scale facing UP, central drop foot touching the work surface) and seat its slotted outer ears over the projecting threaded shafts.'
       : '  2. Place the crossing Top-layer arm over the projecting threaded shafts.',
@@ -327,6 +343,7 @@ export function buildAngleizerAssembly(rawParams = {}) {
       : (arm.isLong ? topLongBuild : topShortBuild);
 
     const isDropped = Boolean(build.isDroppedFlush);
+    const isFlipped = Boolean(build.isFlippedPrint);
     const prefix = arm.layer === 0 ? '01' : '02';
     const letter = String.fromCharCode(97 + idx);
     const roleName = isDropped
@@ -337,17 +354,22 @@ export function buildAngleizerAssembly(rawParams = {}) {
               ? `Long Ruler Arm #${longCounter} (${arm.length.toFixed(0)} mm)`
               : `Short Ruler Arm #${shortCounter} (${arm.length.toFixed(0)} mm)`));
 
-    // Dropped Flush Arms print upside-down on Z=0..2H -> flip right-side up via [PI, 0, -angle] at z = 2H!
-    const asmPos = isDropped ? [arm.cx, arm.cy, H * 2.0] : [arm.cx, arm.cy, arm.layer === 0 ? 0 : H];
-    const asmRot = isDropped ? [Math.PI, 0, -arm.angle] : [0, 0, arm.angle];
+    // Upside-down printed arms (Dropped Flush OR Flat-90° T-Slot) flip right-side up via [PI, 0, -angle]!
+    const asmPos = isDropped
+      ? [arm.cx, arm.cy, H * 2.0]
+      : (isFlipped
+          ? [arm.cx, arm.cy, arm.layer === 0 ? H : H * 2.0]
+          : [arm.cx, arm.cy, arm.layer === 0 ? 0 : H]);
+    const asmRot = (isDropped || isFlipped) ? [Math.PI, 0, -arm.angle] : [0, 0, arm.angle];
     const expZ = arm.layer === 0 ? -18 : +24;
     const radialScale = 0.14;
 
+    const slotFileTag = layout.slotProf.isReverseChamfer ? '_revchamf' : (isFlipped ? '_flat90' : '');
     parts.push(createPart({
       id: `angleizer_arm_${idx + 1}`,
       name: roleName,
       category: 'arms',
-      filename: `${prefix}${letter}_angleizer_arm_${Math.round(arm.length)}mm${isDropped ? '_flush' : ''}.stl`,
+      filename: `${prefix}${letter}_angleizer_arm_${Math.round(arm.length)}mm${isDropped ? '_flush' : slotFileTag}.stl`,
       mesh: build.mesh,
       printable: true,
       qty: 1,
@@ -361,22 +383,25 @@ export function buildAngleizerAssembly(rawParams = {}) {
       explodedOffset: [arm.cx * radialScale, arm.cy * radialScale, expZ],
       printOrientationNote: isDropped
         ? `Pre-flipped UPSIDE-DOWN flat on Z=0 (ZERO supports!). Engraved scale prints face-down on PEI; central ${build.dropSpec.footLength.toFixed(0)} mm flush foot rises straight up +${H.toFixed(1)} mm. Flip over on assembly so foot sits dead-flush on the ground (45°–135° clearance)!`
-        : `Print flat on Z=0 (auto-rotated diagonally on bed when >${params.bedWidth - 8} mm — ZERO vertical tilting, ZERO supports). Underside 45° T-channel prints self-supported; engraved scale faces UP.`
+        : (isFlipped
+            ? `Pre-flipped UPSIDE-DOWN flat on Z=0 (0.0° overhangs, ZERO supports!). Engraved scale prints crisp face-down on PEI while the ${layout.slotProf.isReverseChamfer ? `Reverse-Chamfer ${layout.slotProf.rampAngleDeg}° inward-locking` : 'Flat 90° zero-wedge'} T-channel faces straight UP — flip over on assembly!`
+            : `Print flat on Z=0 (auto-rotated diagonally on bed when >${params.bedWidth - 8} mm — ZERO vertical tilting, ZERO supports). Underside 45° T-channel prints self-supported; engraved scale faces UP.`)
     }));
   });
 
-  // 2. 100% Printable Flush 45° Carriage T-Bolts & Ergonomic 6-Lobe Star-Knob Thumb Nuts
+  // 2. 100% Printable Prolonged Anti-Spin Flush Carriage T-Bolts & Ergonomic 6-Lobe Star-Knob Thumb Nuts
   const boltOrientDesc = fastenerSpec.layFlat
-    ? 'Prints horizontally flat on Z=0 (bi-flat lengthwise grain — 5-10× stronger in tension, ZERO supports).'
-    : 'Prints upright on Z=0 (full 360° smooth coarse threads, ZERO supports).';
+    ? `Prints horizontally flat on Z=0 with ${fastenerSpec.headL.toFixed(0)} mm prolonged rectangular head & upper slot key lug rising straight up in +Z (5-10× stronger lengthwise grain, ZERO overhangs, ZERO supports!).`
+    : `Prints upright on Z=0 with ${fastenerSpec.headL.toFixed(0)} mm symmetric rectangular head & upper slot key lug (full 360° smooth coarse threads, ZERO supports).`;
 
   joints.forEach((jt, idx) => {
     const isSpareHost = idx === 0 && params.includeSpareFastener;
-    const wingAngle = jt.bottomArmAngle + Math.PI * 0.5;
+    const tailSign = jt.tailSign || 1;
+    const wingAngle = jt.bottomArmAngle + tailSign * Math.PI * 0.5;
     const radialScale = 0.16;
 
     // Exact assembled transform placing T-head bottom center at (jt.x, jt.y, zSeat)
-    // with T-head wings perpendicular to the Bottom-layer arm's slot!
+    // with T-head wings perpendicular to the Bottom-layer arm's slot and prolonged tail pointing inward!
     let boltPos;
     let boltRot;
     if (boltBuild.layFlat) {
@@ -394,9 +419,9 @@ export function buildAngleizerAssembly(rawParams = {}) {
 
     parts.push(createPart({
       id: `angleizer_bolt_${idx + 1}`,
-      name: `Flush T-Bolt M${params.threadDia.toFixed(0)} (Joint ${idx + 1}${isSpareHost ? ' + Spare' : ''})`,
+      name: `Flush Anti-Spin T-Bolt M${params.threadDia.toFixed(0)} (Joint ${idx + 1}${isSpareHost ? ' + Spare' : ''})`,
       category: 'fasteners',
-      filename: `03${String.fromCharCode(97 + idx)}_flush_t_bolt_m${params.threadDia.toFixed(0)}_${params.boltOrientation}.stl`,
+      filename: `03${String.fromCharCode(97 + idx)}_flush_t_bolt_m${params.threadDia.toFixed(0)}_${params.tSlotStyle}_${params.boltOrientation}.stl`,
       mesh: boltBuild.mesh,
       printable: true,
       qty: isSpareHost ? 2 : 1,
@@ -459,13 +484,15 @@ export function buildAngleizerAssembly(rawParams = {}) {
     }));
   });
 
-  // 3. Optional Fixed 90° Monolithic L-Square Piece (flush on z=0 with dual 45° T-channels!)
+  // 3. Optional Fixed 90° Monolithic L-Square Piece (flush on z=0 with dual T-channels!)
   if (lSquareBuild && lSquarePos) {
+    const lsFlipped = Boolean(lSquareBuild.isFlippedPrint);
+    const lsTag = layout.slotProf.isReverseChamfer ? '_revchamf' : (lsFlipped ? '_flat90' : '');
     parts.push(createPart({
       id: 'angleizer_l_square_90',
       name: `Fixed 90° L-Square (${params.lSquareLength.toFixed(0)} × ${params.lSquareLength.toFixed(0)} mm)`,
       category: 'accessories',
-      filename: `06_fixed_90deg_l_square_${Math.round(params.lSquareLength)}mm.stl`,
+      filename: `06_fixed_90deg_l_square_${Math.round(params.lSquareLength)}mm${lsTag}.stl`,
       mesh: lSquareBuild.mesh,
       printable: true,
       qty: 1,
@@ -473,11 +500,13 @@ export function buildAngleizerAssembly(rawParams = {}) {
       roughness: 0.38,
       metalness: 0.10,
       assemblyTransform: {
-        position: lSquarePos,
-        rotation: [0, 0, 0]
+        position: lsFlipped ? [lSquarePos[0], lSquarePos[1], H] : lSquarePos,
+        rotation: lsFlipped ? [Math.PI, 0, -Math.PI * 0.5] : [0, 0, 0]
       },
       explodedOffset: [54, -18, -10],
-      printOrientationNote: `Print flat on Z=0 (ZERO supports — nests right into the empty corner triangle beside a 430 mm diagonal arm!). Dual underside 45° T-channels accept all Angle-izer Flush T-Bolts & Star-Knobs.`
+      printOrientationNote: lsFlipped
+        ? `Pre-flipped UPSIDE-DOWN flat on Z=0 (0.0° overhangs, ZERO supports — nests into the empty corner triangle beside a 430 mm diagonal arm!). Dual ${layout.slotProf.isReverseChamfer ? `Reverse-Chamfer ${layout.slotProf.rampAngleDeg}° inward-lock` : 'Flat 90°'} T-channels face UP; flip over on assembly.`
+        : `Print flat on Z=0 (ZERO supports — nests right into the empty corner triangle beside a 430 mm diagonal arm!). Dual underside 45° T-channels accept all Angle-izer Flush T-Bolts & Star-Knobs.`
     }));
   }
 

@@ -7,6 +7,7 @@ import {
   DEFAULT_PARAMS,
   LAYOUT_PRESETS,
   FASTENER_PRESETS,
+  TSLOT_PRESETS,
   SCALE_PRESETS,
   PRINTER_PRESETS,
   validateParams,
@@ -69,7 +70,14 @@ export const angleIzerProject = {
           paramKey: 'fastenerPreset',
           label: '100% Printable Fastener Style',
           options: FASTENER_PRESETS,
-          hint: 'Lay-Flat Bi-Flat bolts run print lines lengthwise down the shaft for max PLA Tough+ tensile strength.'
+          hint: 'Prolonged ~20 mm rectangular T-head + upper slot key lug locks solid against spinning (zero supports).'
+        },
+        {
+          key: 'tSlot',
+          paramKey: 'tSlotPreset',
+          label: 'T-Slot Channel Profile (Anti-Bow)',
+          options: TSLOT_PRESETS,
+          hint: 'Reverse-Chamfer pulls both ruler rails INWARD as you tighten (prints upside-down, 0° overhangs!).'
         },
         {
           key: 'scale',
@@ -102,9 +110,10 @@ export const angleIzerProject = {
       ]
     },
     {
-      title: 'Printable Knobs & 3D Preview',
+      title: 'Printable Fasteners & 3D Preview',
       titleColor: 'text-teal-400',
       sliders: [
+        { key: 'boltHeadLength', label: 'Anti-Spin Bolt Head Length', min: 10, max: 40, step: 1, unit: 'mm', decimals: 0 },
         { key: 'knobDia', label: 'Star-Knob Outer Ø', min: 26, max: 38, step: 1, unit: 'mm', decimals: 0 },
         { key: 'knobHeight', label: 'Star-Knob Height', min: 10, max: 17, step: 0.5, unit: 'mm', decimals: 1 },
         { key: 'previewAngle', label: 'Preview Pose Angle', min: 35, max: 145, step: 5, unit: '°', decimals: 0 }
@@ -146,8 +155,8 @@ export const angleIzerProject = {
         colorClass: 'text-white'
       },
       {
-        label: 'Threads:',
-        value: `M${p.threadDia.toFixed(0)}×${p.threadPitch.toFixed(1)} ${p.boltOrientation === 'lay-flat' ? 'Lay-Flat' : '360°'} (${m.engagedTurns} turns)`,
+        label: 'Fasteners:',
+        value: `M${p.threadDia.toFixed(0)} ${p.boltHeadLength.toFixed(0)}mm Head • ${p.tSlotStyle === 'reverse-chamfer' ? 'Rev-Chamf' : (p.tSlotStyle === 'flat-90' ? 'Flat 90°' : '45° Bevel')}`,
         colorClass: 'text-amber-300'
       },
       {

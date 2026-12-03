@@ -7,11 +7,13 @@
  *   3. Set `defaultHidden: true` on any project you want hidden until revealed via the sidebar footer icon.
  */
 
+import { windowDuctProject } from './window-duct/index.js';
 import { angleIzerProject } from './angle-izer/index.js';
 import { foilApplicatorProject } from './foil-applicator/index.js';
 import { ringSawProject } from './ring-saw/index.js';
 
 export const PROJECTS = [
+  windowDuctProject,
   angleIzerProject,
   foilApplicatorProject,
   ringSawProject

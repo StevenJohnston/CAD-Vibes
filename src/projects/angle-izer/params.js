@@ -77,10 +77,29 @@ export const FASTENER_PRESETS = {
   }
 };
 
+export const TSLOT_PRESETS = {
+  'reverse-chamfer': {
+    label: 'Reverse-Chamfer Inward-Lock T-Slot (Pulls Rails Together — Zero Bow)',
+    tSlotStyle: 'reverse-chamfer'
+  },
+  'flat-90': {
+    label: 'Flat 90° Zero-Wedge T-Slot (Prints Upside-Down — Neutral Clamp)',
+    tSlotStyle: 'flat-90'
+  },
+  'bevel-45': {
+    label: 'Legacy 45° Bevel T-Slot (Drop-In Prolonged Bolts for Existing Arms)',
+    tSlotStyle: 'bevel-45'
+  }
+};
+
 export const SCALE_PRESETS = {
   dual: {
     label: 'Dual Scale — Metric (cm / 5 mm) + Imperial (in / ¼")',
     scaleMode: 'dual'
+  },
+  'metric-dual': {
+    label: 'Metric + Metric — Both Sides (cm / 5 mm)',
+    scaleMode: 'metric-dual'
   },
   metric: {
     label: 'Metric Only (cm / 5 mm ticks)',
@@ -126,6 +145,7 @@ export const PRINTER_PRESETS = {
 export const DEFAULT_PARAMS = {
   layoutPreset: 'h2s-max-classic',
   fastenerPreset: 'lay-flat-m12',
+  tSlotPreset: 'reverse-chamfer',
   scalePreset: 'dual',
   printerPreset: 'bambu-h2s',
 
@@ -135,7 +155,8 @@ export const DEFAULT_PARAMS = {
   shortArmLength: 260.0,      // Agile cross-arm length (mm)
   armWidth: 34.0,             // Wide enough for twin stiff beams + clear dual scale + flush knob
   armThickness: 6.0,          // Rigid 6 mm beam thickness for 430 mm span in PLA Tough+
-  scaleMode: 'dual',          // 'dual' | 'metric' | 'imperial' | 'smooth'
+  tSlotStyle: 'reverse-chamfer', // 'reverse-chamfer' (pulls rails together) | 'flat-90' | 'bevel-45'
+  scaleMode: 'dual',          // 'dual' | 'metric-dual' | 'metric' | 'imperial' | 'smooth'
   flushShortArms: false,      // Optional stepped drop-center top arms (default OFF = classic full-slot travel)
 
   // Optional Fixed 90° Monolithic L-Square Piece
@@ -146,6 +167,7 @@ export const DEFAULT_PARAMS = {
   boltOrientation: 'lay-flat', // 'lay-flat' (bi-flat horizontal) | 'vertical' (full 360°)
   threadDia: 12.0,            // Nominal outer major diameter (mm)
   threadPitch: 2.8,           // Coarse 45°-flank FDM pitch (mm)
+  boltHeadLength: 22.0,       // Adjustable prolonged rectangular anti-spin T-head length (mm)
   knobDia: 32.0,              // Ergonomic 6-lobe star knob OD (<= armWidth so never overhangs edge!)
   knobHeight: 13.0,           // Thumb nut height (~4.6 turns engaged)
 
@@ -186,9 +208,17 @@ export function validateParams(raw = {}) {
 
   p.knobDia = clamp(p.knobDia, Math.max(24.0, p.threadDia + 14.0), 42.0, DEFAULT_PARAMS.knobDia);
   p.knobHeight = clamp(p.knobHeight, 10.0, 18.0, DEFAULT_PARAMS.knobHeight);
+  p.boltHeadLength = clamp(p.boltHeadLength, 10.0, 40.0, DEFAULT_PARAMS.boltHeadLength);
 
   p.boltOrientation = p.boltOrientation === 'vertical' ? 'vertical' : 'lay-flat';
-  p.scaleMode = ['dual', 'metric', 'imperial', 'smooth'].includes(p.scaleMode) ? p.scaleMode : 'dual';
+  p.tSlotStyle = ['reverse-chamfer', 'flat-90', 'bevel-45'].includes(p.tSlotStyle)
+    ? p.tSlotStyle
+    : 'reverse-chamfer';
+  p.tSlotPreset = p.tSlotStyle;
+  p.scaleMode = ['dual', 'metric-dual', 'metric', 'imperial', 'smooth'].includes(p.scaleMode)
+    ? p.scaleMode
+    : 'dual';
+  p.scalePreset = p.scaleMode;
   p.flushShortArms = Boolean(p.flushShortArms);
   p.includeLSquare = Boolean(p.includeLSquare);
   p.lSquareLength = clamp(p.lSquareLength, 120.0, 340.0, DEFAULT_PARAMS.lSquareLength);
@@ -213,6 +243,7 @@ export function applyPreset(currentParams, presetGroup, presetKey) {
   const maps = {
     layout: LAYOUT_PRESETS,
     fastener: FASTENER_PRESETS,
+    tSlot: TSLOT_PRESETS,
     scale: SCALE_PRESETS,
     printer: PRINTER_PRESETS
   };
@@ -221,6 +252,7 @@ export function applyPreset(currentParams, presetGroup, presetKey) {
   const next = { ...currentParams, ...group[presetKey] };
   if (presetGroup === 'layout') next.layoutPreset = presetKey;
   if (presetGroup === 'fastener') next.fastenerPreset = presetKey;
+  if (presetGroup === 'tSlot') next.tSlotPreset = presetKey;
   if (presetGroup === 'scale') next.scalePreset = presetKey;
   if (presetGroup === 'printer') next.printerPreset = presetKey;
   return validateParams(next);

@@ -50,32 +50,57 @@ function smoothLeadEnvelope(z, zStart, zEnd, fadeLen) {
 }
 
 /**
- * Computes the boundary radius of an axis-aligned rounded rectangle along ray angle `ang`.
+ * Computes the boundary radius of an axis-aligned rounded rectangle [xMin, xMax] x [yMin, yMax]
+ * containing the origin (0, 0) strictly in its interior, along ray angle `ang`.
  */
-function roundedRectRayRadius(ang, halfX, halfY, cornerR) {
+function roundedBoxRayRadius(ang, xMin, xMax, yMin, yMax, cornerR) {
   const c = Math.cos(ang);
   const s = Math.sin(ang);
-  const ac = Math.abs(c);
-  const as = Math.abs(s);
-  const r = Math.max(0, Math.min(cornerR, halfX - 0.05, halfY - 0.05));
-  const ix = Math.max(0, halfX - r);
-  const iy = Math.max(0, halfY - r);
+  const halfW = (xMax - xMin) * 0.5;
+  const halfH = (yMax - yMin) * 0.5;
+  const r = Math.max(0, Math.min(cornerR, halfW - 0.05, halfH - 0.05));
 
-  // Check if ray intersects the flat side segments first
-  const tx = ac > 1e-8 ? halfX / ac : Infinity;
-  const ty = as > 1e-8 ? halfY / as : Infinity;
+  const tx = c > 1e-8 ? xMax / c : (c < -1e-8 ? xMin / c : Infinity);
+  const ty = s > 1e-8 ? yMax / s : (s < -1e-8 ? yMin / s : Infinity);
   const tBox = Math.min(tx, ty);
-  const bx = tBox * ac;
-  const by = tBox * as;
-  if (bx <= ix + 1e-6 || by <= iy + 1e-6 || r < 1e-4) {
+  const bx = tBox * c;
+  const by = tBox * s;
+
+  const ixMin = xMin + r;
+  const ixMax = xMax - r;
+  const iyMin = yMin + r;
+  const iyMax = yMax - r;
+
+  if ((bx >= ixMin - 1e-6 && bx <= ixMax + 1e-6) || (by >= iyMin - 1e-6 && by <= iyMax + 1e-6) || r < 1e-4) {
     return tBox;
   }
 
-  // Ray hits the rounded corner circle centered at (ix, iy) with radius r
-  const bDot = ac * ix + as * iy;
-  const cTerm = ix * ix + iy * iy - r * r;
+  // Ray hits the rounded corner circle in the active quadrant
+  const cx = bx > ixMax ? ixMax : ixMin;
+  const cy = by > iyMax ? iyMax : iyMin;
+  const bDot = c * cx + s * cy;
+  const cTerm = cx * cx + cy * cy - r * r;
   const disc = Math.max(0, bDot * bDot - cTerm);
   return bDot + Math.sqrt(disc);
+}
+
+/**
+ * Evaluates a point on the upper through-slot anti-rotation key lug cross-section at ray angle `ang`.
+ * - For layFlat=true: lower half (y <= 0) matches the bi-flat round neck (radius shankR clamped at yMin),
+ *   and upper half (y > 0) extends straight up to yMax with width ±shankR (100% convex, zero overhangs!).
+ * - For layFlat=false: symmetric rounded stadium/rectangle spanning [xMin, xMax] x [yMin, yMax].
+ */
+function evalKeyLugPoint(ang, shankR, yMin, yMax, cornerR, layFlat, clampY) {
+  if (!layFlat) {
+    const r = roundedBoxRayRadius(ang, -shankR, shankR, yMin, yMax, cornerR);
+    return [Math.cos(ang) * r, Math.sin(ang) * r];
+  }
+  const s = Math.sin(ang);
+  if (s <= 0) {
+    return [Math.cos(ang) * shankR, clampY(s * shankR)];
+  }
+  const r = roundedBoxRayRadius(ang, -shankR, shankR, -shankR, yMax, cornerR);
+  return [Math.cos(ang) * r, Math.sin(ang) * r];
 }
 
 /**
@@ -288,72 +313,117 @@ export function buildThreadedStarKnob(opts = {}) {
 }
 
 /**
- * Builds a single-shell 100% watertight Flush 45° Tapered Carriage T-Bolt with
- * FDM coarse helical threads.
+ * Builds a single-shell 100% watertight Flush Carriage T-Bolt with
+ * prolonged rectangular anti-rotation head, optional upper through-slot key lug,
+ * flat 90° OR 45° beveled bearing shoulder, and FDM coarse helical threads.
  *
  * Supports two print orientations:
  *  - layFlat = true (DEFAULT): Prints horizontally on the bed with bi-flat shaved shaft
- *    and matching T-head height so filament runs continuously lengthwise (5-10x stronger
- *    in tension, zero Z-layer shear weakness, zero supports!).
- *  - layFlat = false: Prints vertically on Z=0 (full 360° smooth threads, zero flats).
+ *    (y = -flatHalfY flat on Z_print = 0) and a prolonged +Y rectangular head + key lug
+ *    rising straight up in +Z_print (5-10x stronger in tension, ZERO overhangs, ZERO supports!).
+ *  - layFlat = false: Prints vertically on Z=0 with a symmetric prolonged rectangular head
+ *    & key lug and full 360° smooth threads (ZERO supports!).
  *
  * Local bolt geometry before orientation:
  *  - Bolt axis is along +Z from z=0 (bottom of T-head) to z=totalLen (chamfered tip).
- *  - T-head anti-rotation wings span ±headHalfW along X (across the ruler slot).
- *  - T-head slot-length dimension spans ±headHalfL along Y (along the ruler slot).
- *  - For layFlat, Y is clamped to [-flatHalfY, +flatHalfY] and headHalfL === flatHalfY,
- *    then mapped onto the bed so the bolt lies flat along +X with flat sides at Z=0 and Z=2*flatHalfY.
+ *  - T-head anti-rotation wings span ±headHalfW along X (across the ruler channel).
+ *  - T-head slot-length dimension spans [headYMin, headYMax] along Y (along the ruler slot).
  */
 export function buildCarriageTBolt(opts = {}) {
   const {
     majorR = 6.0,
     pitch = 2.8,
     threadDepth = pitch * 0.35,
-    headW = 15.2,        // Width across the ruler's underside T-channel (X)
-    headL = 8.8,         // Length along the ruler slot (Y); equals 2*flatHalfY when layFlat
-    headFlatH = 1.15,    // Vertical anti-rotation land height of T-head
-    headTotalH = 3.3,    // Total T-head height incl. 45° self-centering bevel shoulder
-    neckLen = 2.6,       // Smooth unthreaded pivot neck above T-head (maximizes shear strength)
-    threadLen = 17.5,    // Threaded shaft length
+    headW = 17.7,            // Width across the ruler's underside T-channel (X)
+    headL = 22.0,            // Symmetric head length along slot (Y) when layFlat=false
+    headTailExt = 13.0,      // Extra +Y prolongation on lay-flat bolts (prints straight up on +Z_print!)
+    headFlatH = 2.15,        // Vertical anti-rotation land height of T-head (flat-90 / bevel-45)
+    headTotalH = 2.25,       // Total T-head height (flat-90 / bevel-45) OR outer claw wing tip height (reverse-chamfer)
+    headShoulderStyle = 'flat-90', // 'reverse-chamfer' | 'flat-90' | 'bevel-45'
+    troughZ = 1.35,          // Reverse-chamfer central trough floor Z (local)
+    troughHalfX = 6.65,      // Reverse-chamfer inner ramp start X (> shankR)
+    wingTipFlat = 0.30,      // Small flat top land at outer edge of reverse-chamfer claw wing
+    keyLugLen = 2.9,         // Height of upper through-slot anti-rotation key lug above T-head/trough
+    neckLen = 0.8,           // Smooth round unthreaded pivot neck above key lug (for crossing top arm)
+    threadLen = 17.5,        // Threaded shaft length
     layFlat = true,
-    flatHalfY = 4.4,     // Half-thickness between opposing flat sides when layFlat=true
-    segments = 36
+    flatHalfY = 4.4,         // Half-thickness between opposing flat sides of shaft when layFlat=true
+    segments = 48
   } = opts;
 
-  const nSeg = Math.max(20, Math.round(segments));
+  const nSeg = Math.max(24, Math.round(segments));
   const minorR = Math.max(1.2, majorR - threadDepth);
   const shankR = majorR - 0.15; // Smooth unthreaded neck slightly under major dia for effortless slot glide
   const headHalfX = headW * 0.5;
-  const headHalfY = layFlat ? flatHalfY : Math.max(headL * 0.5, majorR + 0.8);
-  const headCornerR = Math.min(1.6, headHalfY * 0.35, headHalfX * 0.25);
+  const headYMin = layFlat ? -flatHalfY : -Math.max(headL * 0.5, majorR + 0.4);
+  const headYMax = layFlat
+    ? (flatHalfY + Math.max(0, headTailExt))
+    : Math.max(headL * 0.5, majorR + 0.4);
+  const headCornerR = Math.min(1.6, Math.min(Math.abs(headYMin), headYMax) * 0.35, headHalfX * 0.25);
+  const keyCornerR = Math.min(1.4, shankR * 0.32);
+
+  const isReverseChamfer = headShoulderStyle === 'reverse-chamfer';
+  const flatHeadShoulder = headShoulderStyle === 'flat-90';
+  const hasKeyLug = keyLugLen > 0.25;
 
   const zHeadBot = 0;
   const zHeadChamf = 0.35;
   const zHeadFlatTop = Math.max(zHeadChamf + 0.3, headFlatH);
-  const zHeadTop = Math.max(zHeadFlatTop + 0.6, headTotalH);
-  const zThread0 = zHeadTop + Math.max(0.6, neckLen);
+  const zTrough = Math.max(0.95, troughZ);
+  const zWingTop = Math.max(zTrough + 0.45, headTotalH);
+  const zHeadTop = isReverseChamfer
+    ? zTrough
+    : (flatHeadShoulder
+        ? Math.max(zHeadFlatTop + 0.08, headTotalH)
+        : Math.max(zHeadFlatTop + 0.6, headTotalH));
+  const zKeyTop = hasKeyLug ? (zHeadTop + keyLugLen) : zHeadTop;
+  const zKeyEnd = hasKeyLug ? (zKeyTop + 0.20) : zHeadTop;
+  const zThread0 = zKeyEnd + Math.max(0.45, neckLen);
   const zThread1 = zThread0 + Math.max(pitch * 2.0, threadLen);
   const tipChamfH = Math.min(1.1, threadDepth + 0.2);
   const zTip = zThread1 + tipChamfH;
 
   const localMb = new ManifoldMeshBuilder();
 
-  // Helper to clamp Y cleanly for lay-flat bi-flat profile
+  // Helper to clamp Y cleanly for lay-flat bi-flat round shaft & threads
   const clampY = (y) => (layFlat ? Math.max(-flatHalfY, Math.min(flatHalfY, y)) : y);
 
-  // Build stacked nSeg-vertex rings in local Z-up bolt coordinates
+  // For reverse-chamfer claw heads, inset key lug slightly from +Y (and -Y when vertical)
+  // so it sits strictly inside the flat central trough floor!
+  const keyYMin = isReverseChamfer ? (layFlat ? headYMin : headYMin + 0.5) : headYMin;
+  const keyYMax = isReverseChamfer ? Math.max(flatHalfY + 0.5, headYMax - 0.5) : headYMax;
+
+  // Build stacked nSeg-vertex rings in local Z-up bolt coordinates (strictly increasing Z!)
   const rings = [];
 
-  const pushRectRing = (z, hx, hy, cr) => {
+  const pushBoxRing = (z, hx, yMin, yMax, cr) => {
     const idxs = new Array(nSeg);
     for (let s = 0; s < nSeg; s++) {
       const a = (s / nSeg) * Math.PI * 2;
-      const r = roundedRectRayRadius(a, hx, hy, cr);
-      const x = Math.cos(a) * r;
-      const y = clampY(Math.sin(a) * r);
-      idxs[s] = localMb.addVertex(x, y, z);
+      const r = roundedBoxRayRadius(a, -hx, hx, yMin, yMax, cr);
+      idxs[s] = localMb.addVertex(Math.cos(a) * r, Math.sin(a) * r, z);
     }
     rings.push(idxs);
+  };
+
+  const evalKeyRingPts = () => {
+    const pts = new Array(nSeg);
+    for (let s = 0; s < nSeg; s++) {
+      const a = (s / nSeg) * Math.PI * 2;
+      const [x, y] = evalKeyLugPoint(a, shankR, keyYMin, keyYMax, keyCornerR, layFlat, clampY);
+      pts[s] = { x, y };
+    }
+    return pts;
+  };
+
+  const pushKeyLugRing = (z, prePts = null) => {
+    const pts = prePts || evalKeyRingPts();
+    const idxs = new Array(nSeg);
+    for (let s = 0; s < nSeg; s++) {
+      idxs[s] = localMb.addVertex(pts[s].x, pts[s].y, z);
+    }
+    rings.push(idxs);
+    return pts;
   };
 
   const pushCircleRing = (z, r) => {
@@ -365,32 +435,166 @@ export function buildCarriageTBolt(opts = {}) {
     rings.push(idxs);
   };
 
-  // 1. T-head bottom chamfer + vertical anti-rotation flats
-  const botInset = 0.35;
-  pushRectRing(zHeadBot, headHalfX - botInset, Math.max(1.0, headHalfY - (layFlat ? 0 : botInset)), Math.max(0.4, headCornerR - 0.2));
-  pushRectRing(zHeadChamf, headHalfX, headHalfY, headCornerR);
-  pushRectRing(zHeadFlatTop, headHalfX, headHalfY, headCornerR);
+  if (isReverseChamfer) {
+    // =========================================================================
+    // REVERSE-CHAMFER INWARD-LOCKING CLAW T-HEAD (Pulls ruler rails together!)
+    // Built as an exact single-shell extruded U-claw base stitched 1:1 into
+    // the upper key lug & threaded shaft at z = zTrough with 0.0° overhangs!
+    // =========================================================================
+    const xTrough = Math.min(headHalfX - 0.65, Math.max(shankR + 0.35, troughHalfX));
+    const xWingPeak = Math.max(xTrough + 0.25, headHalfX - Math.max(0.15, wingTipFlat));
+    const botChamf = 0.30;
 
-  // 2. Smooth 45° beveled shoulder transitioning T-head into the cylindrical/bi-flat neck
-  const shoulderSteps = 4;
-  for (let i = 1; i <= shoulderSteps; i++) {
-    const t = i / shoulderSteps;
-    const z = zHeadFlatTop + t * (zHeadTop - zHeadFlatTop);
-    const idxs = new Array(nSeg);
-    for (let s = 0; s < nSeg; s++) {
-      const a = (s / nSeg) * Math.PI * 2;
-      const rStart = roundedRectRayRadius(a, headHalfX, headHalfY, headCornerR);
-      const rEnd = shankR;
-      const r = rStart + (rEnd - rStart) * t;
-      idxs[s] = localMb.addVertex(Math.cos(a) * r, clampY(Math.sin(a) * r), z);
+    // 1. Key lug base ring at z = zTrough (rings[0] — NO pole cap, stitched into U-base!)
+    const keyPts = pushKeyLugRing(zTrough);
+
+    // Find exact contiguous vertices of keyPts lying on the flat bed face y = headYMin (layFlat only)
+    const flatIndices = [];
+    if (layFlat) {
+      for (let s = 0; s < nSeg; s++) {
+        if (Math.abs(keyPts[s].y - headYMin) < 1e-4) flatIndices.push(s);
+      }
     }
-    rings.push(idxs);
+
+    // Open U-base outer chain in (x, z), going CCW from (-xTrough, zTrough) around bottom to (+xTrough, zTrough)
+    const uOuterChain = [
+      { x: -xTrough, z: zTrough },
+      { x: -xWingPeak, z: zWingTop },
+      { x: -headHalfX, z: zWingTop },
+      { x: -headHalfX, z: botChamf },
+      { x: -headHalfX + botChamf, z: 0 },
+      { x: +headHalfX - botChamf, z: 0 },
+      { x: +headHalfX, z: botChamf },
+      { x: +headHalfX, z: zWingTop },
+      { x: +xWingPeak, z: zWingTop },
+      { x: +xTrough, z: zTrough }
+    ];
+
+    // Helper to triangulate an XZ polygon at y = yVal and append with exact outward winding
+    const emitXZCap = (xzPolyCCW, yVal, facePlusY) => {
+      const capMb = new ManifoldMeshBuilder();
+      capMb.addTriangulatedZ(
+        xzPolyCCW.map(p => ({ x: p.x, y: p.z })),
+        [],
+        0,
+        true
+      );
+      localMb.appendMapped(capMb, (u, v) => [u, yVal, v], facePlusY);
+    };
+
+    // 2. Front cap at y = headYMin (normal -Y, sits flat on Z_print = 0 when layFlat!)
+    //    Includes exact flatIndices vertices along z = zTrough so key lug wall stitches 1:1!
+    const frontCapPoly = uOuterChain.slice();
+    if (flatIndices.length > 0) {
+      for (let k = flatIndices.length - 1; k >= 0; k--) {
+        frontCapPoly.push({ x: keyPts[flatIndices[k]].x, z: zTrough });
+      }
+    }
+    emitXZCap(frontCapPoly, headYMin, false);
+
+    // 3. Back cap at y = headYMax (normal +Y, top face of prolonged head when layFlat!)
+    emitXZCap(uOuterChain, headYMax, true);
+
+    // 4. Extruded walls of the U-claw base along Y from headYMin to headYMax
+    for (let i = 0; i < uOuterChain.length - 1; i++) {
+      const p0 = uOuterChain[i];
+      const p1 = uOuterChain[i + 1];
+      const v00 = localMb.addVertex(p0.x, headYMin, p0.z);
+      const v10 = localMb.addVertex(p1.x, headYMin, p1.z);
+      const v11 = localMb.addVertex(p1.x, headYMax, p1.z);
+      const v01 = localMb.addVertex(p0.x, headYMax, p0.z);
+      localMb.addQuadIdx(v00, v01, v11, v10);
+    }
+
+    // 5. Flat central trough floor at z = zTrough (normal +Z) stitching U-base to keyPts!
+    if (flatIndices.length > 0) {
+      const firstFlat = flatIndices[0];
+      const lastFlat = flatIndices[flatIndices.length - 1];
+      const troughFloorPoly = [
+        { x: keyPts[lastFlat].x, y: headYMin },
+        { x: +xTrough, y: headYMin },
+        { x: +xTrough, y: headYMax },
+        { x: -xTrough, y: headYMax },
+        { x: -xTrough, y: headYMin },
+        { x: keyPts[firstFlat].x, y: headYMin }
+      ];
+      // Walk backwards (CW) around all non-flat keyPts from firstFlat-1 down to lastFlat+1
+      let s = (firstFlat - 1 + nSeg) % nSeg;
+      while (s !== lastFlat) {
+        troughFloorPoly.push({ x: keyPts[s].x, y: keyPts[s].y });
+        s = (s - 1 + nSeg) % nSeg;
+      }
+      localMb.addTriangulatedZ(troughFloorPoly, [], zTrough, true);
+    } else {
+      const troughRect = [
+        { x: -xTrough, y: headYMin },
+        { x: +xTrough, y: headYMin },
+        { x: +xTrough, y: headYMax },
+        { x: -xTrough, y: headYMax }
+      ];
+      localMb.addTriangulatedZ(troughRect, [keyPts], zTrough, true);
+    }
+  } else {
+    // =========================================================================
+    // STANDARD FLAT-90° OR LEGACY 45° BEVEL T-HEAD
+    // =========================================================================
+    // 1. T-head bottom chamfer + full-height vertical anti-rotation flats
+    const botInset = 0.35;
+    pushBoxRing(
+      zHeadBot,
+      headHalfX - botInset,
+      layFlat ? headYMin : (headYMin + botInset),
+      headYMax - botInset,
+      Math.max(0.4, headCornerR - 0.2)
+    );
+    pushBoxRing(zHeadChamf, headHalfX, headYMin, headYMax, headCornerR);
+    pushBoxRing(zHeadFlatTop, headHalfX, headYMin, headYMax, headCornerR);
+
+    // 2. Shoulder transition from T-head to upper key lug (or round neck)
+    if (flatHeadShoulder) {
+      if (hasKeyLug) {
+        pushKeyLugRing(zHeadTop);
+      } else {
+        pushCircleRing(zHeadTop, shankR);
+      }
+    } else {
+      const shoulderSteps = 4;
+      for (let i = 1; i <= shoulderSteps; i++) {
+        const t = i / shoulderSteps;
+        const z = zHeadFlatTop + t * (zHeadTop - zHeadFlatTop);
+        const idxs = new Array(nSeg);
+        for (let s = 0; s < nSeg; s++) {
+          const a = (s / nSeg) * Math.PI * 2;
+          const rStart = roundedBoxRayRadius(a, -headHalfX, headHalfX, headYMin, headYMax, headCornerR);
+          const x0 = Math.cos(a) * rStart;
+          const y0 = Math.sin(a) * rStart;
+          let x1, y1;
+          if (hasKeyLug) {
+            [x1, y1] = evalKeyLugPoint(a, shankR, keyYMin, keyYMax, keyCornerR, layFlat, clampY);
+          } else {
+            x1 = Math.cos(a) * shankR;
+            y1 = clampY(Math.sin(a) * shankR);
+          }
+          idxs[s] = localMb.addVertex(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, z);
+        }
+        rings.push(idxs);
+      }
+    }
   }
 
-  // 3. Smooth unthreaded pivot neck (optional slight step down to minorR at thread start)
-  pushCircleRing(zThread0 - 0.15, shankR);
+  // 3. Upper through-slot anti-rotation key lug (rides inside bottom arm's vertical slot,
+  //    then transitions cleanly back to the round bi-flat shaft below the crossing top arm!)
+  if (hasKeyLug) {
+    pushKeyLugRing(zKeyTop);
+    pushCircleRing(zKeyEnd, shankR);
+  }
 
-  // 4. Phase-matched helical external thread
+  // 4. Smooth round unthreaded pivot neck (for free 360° rotation of the crossing top arm)
+  if (zThread0 - 0.15 > zKeyEnd + 0.05) {
+    pushCircleRing(zThread0 - 0.15, shankR);
+  }
+
+  // 5. Phase-matched helical external thread
   const threadSpan = zThread1 - zThread0;
   const stepZ = pitch / nSeg;
   const nSteps = Math.max(6, Math.round(threadSpan / stepZ));
@@ -410,16 +614,18 @@ export function buildCarriageTBolt(opts = {}) {
     rings.push(idxs);
   }
 
-  // 5. Chamfered bolt tip for easy thumb-nut starting
+  // 6. Chamfered bolt tip for easy thumb-nut starting
   const tipR = Math.max(1.2, minorR - tipChamfH * 0.85);
   pushCircleRing(zTip, tipR);
 
-  // Emit bottom cap pole fan (downward normal -Z)
-  const botPole = localMb.addVertex(0, 0, zHeadBot);
-  const firstRing = rings[0];
-  for (let s = 0; s < nSeg; s++) {
-    const sNext = (s + 1) % nSeg;
-    localMb.addTriIdx(botPole, firstRing[sNext], firstRing[s]);
+  // Emit bottom cap pole fan (only when NOT reverse-chamfer, since U-base caps the bottom!)
+  if (!isReverseChamfer) {
+    const botPole = localMb.addVertex(0, 0, zHeadBot);
+    const firstRing = rings[0];
+    for (let s = 0; s < nSeg; s++) {
+      const sNext = (s + 1) % nSeg;
+      localMb.addTriIdx(botPole, firstRing[sNext], firstRing[s]);
+    }
   }
 
   // Emit side wall quads with exact helical diagonal (r0[s] -> r1[sNext])
@@ -446,7 +652,8 @@ export function buildCarriageTBolt(opts = {}) {
       mesh: localMb,
       totalLen: zTip,
       headTotalH,
-      flatHalfY: headHalfY,
+      flatHalfY: Math.abs(headYMin),
+      headLength: headYMax - headYMin,
       layFlat: false
     };
   }
@@ -454,11 +661,7 @@ export function buildCarriageTBolt(opts = {}) {
   // Lay-flat print orientation:
   // Rotate so bolt axis (+Z_local) -> +Y_print (centered at Y=0),
   // T-head wings (X_local) -> -X_print,
-  // Bi-flat face (-flatHalfY in Y_local) -> Z_print = 0!
-  // Check Jacobian determinant of (x, y, z) -> (-x, z - zMid, y + flatHalfY):
-  //   det([[-1,0,0],[0,0,1],[0,1,0]]) = (-1)*(0 - 1) = +1 (right-handed rotation, preserves winding!)
-  // Bonus: in XYZ Euler order, rotation [PI/2, alpha, 0] stands the bolt upright along +Z_world
-  // and rotates the T-head wings cleanly to angle `alpha` in the XY plane with zero gimbal lock!
+  // Bi-flat face (-flatHalfY in Y_local) -> Z_print = 0 (prolonged +Y head rises straight up in +Z_print!).
   const printMb = new ManifoldMeshBuilder();
   const zMid = zTip * 0.5;
   printMb.appendMapped(
@@ -472,6 +675,7 @@ export function buildCarriageTBolt(opts = {}) {
     totalLen: zTip,
     headTotalH,
     flatHalfY,
+    headLength: headYMax - headYMin,
     zMid,
     layFlat: true
   };

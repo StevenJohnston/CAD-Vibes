@@ -114,9 +114,11 @@ export function buildDispenserBody(params, layout) {
     const {
       spineThick,
       spineOuterX,
+      baseH,
       spineBotZ,
       spineFootYMin,
       spineFootYMax,
+      spineFrontY,
       spoolY,
       spoolZ,
       peelY,
@@ -124,23 +126,41 @@ export function buildDispenserBody(params, layout) {
       rollerY,
       rollerZ,
       rollerR,
-      guideYMin,
-      guideYMax,
-      guideShelfZ
+      guideShelfZ,
+      guidePocketWallTopZ,
+      guidePocketYMin,
+      guidePocketYMax
     } = layout;
 
     const rSpoolBoss = 19.5;
     const rRollerBoss = Math.max(12.0, rollerR + 2.5);
+    const pocketLeadIn = 1.4;
+    const frontTopChamfer = 1.6;
+    const vBossTop = Math.max(rollerZ + rRollerBoss, guidePocketWallTopZ + 1.2);
+    const uRearLip = guidePocketYMin - pocketLeadIn;
+    const uRearMid = rollerY + (uRearLip - rollerY) * 0.55;
+    const vRearMid = guidePocketWallTopZ + (vBossTop - guidePocketWallTopZ) * 0.72;
+    const frontChamferBotZ = baseH + 0.5;
+    const frontChamferTopZ = Math.min(guideShelfZ - 2.0, baseH + 4.5);
 
     // Sleek single CCW silhouette in (u = Y_world, v = Z_world)
+    // Includes a deep top-loading drop-in pocket (front & rear walls + lead-in chamfers)
+    // so the foil centering guide slides straight down into the spine and cannot shift in Y!
     const outerPts = [
       { x: spineFootYMin, y: spineBotZ },
       { x: spineFootYMax, y: spineBotZ },
-      { x: guideYMax, y: spineBotZ + 7.5 },
-      { x: guideYMax, y: guideShelfZ },
-      { x: guideYMin - 2.0, y: guideShelfZ },
-      { x: rollerY + rRollerBoss * 0.9, y: rollerZ + rRollerBoss * 0.92 },
-      { x: rollerY, y: rollerZ + rRollerBoss },
+      { x: spineFootYMax, y: frontChamferBotZ },
+      { x: spineFrontY, y: frontChamferTopZ },
+      { x: spineFrontY, y: guidePocketWallTopZ - frontTopChamfer },
+      { x: spineFrontY - frontTopChamfer, y: guidePocketWallTopZ },
+      { x: guidePocketYMax + pocketLeadIn, y: guidePocketWallTopZ },
+      { x: guidePocketYMax, y: guidePocketWallTopZ - pocketLeadIn },
+      { x: guidePocketYMax, y: guideShelfZ },
+      { x: guidePocketYMin, y: guideShelfZ },
+      { x: guidePocketYMin, y: guidePocketWallTopZ - pocketLeadIn },
+      { x: uRearLip, y: guidePocketWallTopZ },
+      { x: uRearMid, y: vRearMid },
+      { x: rollerY, y: vBossTop },
       { x: rollerY - rRollerBoss * 0.92, y: rollerZ + rRollerBoss * 0.85 }
     ];
 
@@ -223,7 +243,7 @@ export function buildDispenserBody(params, layout) {
         rotation: SIDE_PROFILE_POS
       },
       explodedOffset: [-26, 0, 12],
-      printOrientationNote: 'Print flat on its -X cheek (Z=0, zero supports). All axle bores and the angled liner-peel slot print cleanly in XY.'
+      printOrientationNote: 'Print flat on its -X cheek (Z=0, zero supports). All axle bores, the angled liner-peel slot, and the top-loading guide pocket print cleanly in XY.'
     }));
   }
 
@@ -247,7 +267,8 @@ export function buildDispenserBody(params, layout) {
 
     const fit = params.fitClearance;
     const guideLen = guideYMax - guideYMin;
-    const skirtDrop = 10.5;
+    const skirtDrop = 10.0;
+    const slotLeadIn = 0.8;
     const guideBaseZ = guideShelfZ - skirtDrop;
 
     const halfGlass = glassSlotW * 0.5;
@@ -257,7 +278,7 @@ export function buildDispenserBody(params, layout) {
 
     const slotLeftX = spineOuterX - fit;
     const slotRightX = spineInnerX + fit;
-    const leftOuterX = Math.min(slotLeftX - 3.6, -guideHalfBodyX);
+    const leftOuterX = Math.min(slotLeftX - 3.8, -guideHalfBodyX);
     const rightOuterX = guideHalfBodyX;
 
     const yShelf = skirtDrop + fit;
@@ -267,12 +288,16 @@ export function buildDispenserBody(params, layout) {
     const yTop = yGlassNeck + 6.4;
 
     // Single continuous CCW cross-section in (x = X_world, y = Z_world - guideBaseZ)
+    // Lower saddle skirts (with 45° entry lead-ins) straddle both sides of the spine below
+    // the pocket floor while the upper body drops cleanly between the spine's front & rear walls.
     const sectionPts = ensureCCW2D([
       { x: leftOuterX, y: 0 },
-      { x: slotLeftX, y: 0 },
+      { x: slotLeftX - slotLeadIn, y: 0 },
+      { x: slotLeftX, y: slotLeadIn },
       { x: slotLeftX, y: yShelf },
       { x: slotRightX, y: yShelf },
-      { x: slotRightX, y: 0 },
+      { x: slotRightX, y: slotLeadIn },
+      { x: slotRightX + slotLeadIn, y: 0 },
       { x: rightOuterX - 2.8, y: 0 },
       { x: rightOuterX, y: 2.8 },
       { x: rightOuterX, y: yTop - 1.8 },
@@ -308,8 +333,8 @@ export function buildDispenserBody(params, layout) {
         position: [0, guideYMax, guideBaseZ],
         rotation: EXTRUDE_Y_POS
       },
-      explodedOffset: [0, 18, 28],
-      printOrientationNote: 'Print standing on its flat end face (Z=0, zero supports). Print extra inserts for 3/16", 7/32", and 1/4" foil — slides onto the front spine rail in seconds!'
+      explodedOffset: [0, 0, 38],
+      printOrientationNote: 'Print standing on its flat end face (Z=0, zero supports). Print extra inserts for 3/16", 7/32", and 1/4" foil — drops straight down into the front spine pocket and locks against back-and-forth sliding!'
     }));
   }
 

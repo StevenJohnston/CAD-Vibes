@@ -459,7 +459,7 @@ export function buildFoilGuideAndRollers(params, layout) {
         position: [-gt * 0.5, 0, 0],
         rotation: SIDE_PROFILE_POS
       },
-      explodedOffset: [0, 20, 56],
+      explodedOffset: [0, 0, 72],
       printOrientationNote: 'Reference stained glass piece demonstrating centered foil alignment on both glass faces.'
     }));
   }

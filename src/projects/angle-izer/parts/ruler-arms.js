@@ -24,13 +24,101 @@ import {
 
 /**
  * Computes exact underside T-channel and through-slot geometry for a given parameter set.
+ * Supports three T-slot profiles:
+ *   - 'reverse-chamfer' (DEFAULT): Inward-sloping ~29° reverse-chamfer shelf — tightening
+ *     the nut actively PULLS the two ruler rails together instead of bowing them apart!
+ *     Prints upside-down on Z=0 with 0.0° overhangs & zero supports.
+ *   - 'flat-90': Flat 90° horizontal bearing shelf (neutral clamp, prints upside-down, 0.0° overhangs).
+ *   - 'bevel-45' (Legacy): 45° outward underside bevel printed right-side up (drop-in for existing arms).
  */
 export function computeArmSlotProfile(params) {
   const H = params.armThickness;
   const W = params.armWidth;
   const slotW = params.threadDia + params.slotClearance * 2.0;
+  const style = ['reverse-chamfer', 'flat-90', 'bevel-45'].includes(params.tSlotStyle)
+    ? params.tSlotStyle
+    : 'reverse-chamfer';
 
-  // Keep underside 45° bevel strictly printable & leave solid side rails >= 6.5 mm per side
+  if (style === 'reverse-chamfer') {
+    const lipFlat = 0.50; // Sturdy flat top land on inner locking ridge (clean 0.4 mm nozzle print)
+    const lipW = slotW + lipFlat * 2.0;
+    const maxShelfByWidth = Math.max(1.4, (W - slotW - 13.0) * 0.5);
+    const shelfRun = Math.min(2.8, maxShelfByWidth);
+    const channelW = slotW + shelfRun * 2.0;
+    const rampRun = Math.max(0.8, shelfRun - lipFlat);
+
+    const zInner = Math.max(1.35, Number((H * 0.29).toFixed(2)));
+    const chamferDrop = Math.min(
+      rampRun * 0.62,
+      Math.max(0.85, Number(((H - zInner - 2.2) * 0.62).toFixed(2)))
+    );
+    const zOuter = Number((zInner + chamferDrop).toFixed(2));
+    const rampAngleDeg = Number(((Math.atan2(chamferDrop, rampRun) * 180) / Math.PI).toFixed(1));
+
+    return {
+      style: 'reverse-chamfer',
+      isReverseChamfer: true,
+      isFlat90: false,
+      isUpsideDownPrint: true,
+      H,
+      W,
+      slotW,
+      lipFlat,
+      lipW,
+      channelW,
+      bevelRun: shelfRun,
+      rampRun,
+      chamferDrop,
+      rampAngleDeg,
+      pocketDepth: zOuter,
+      zInner,
+      zOuter,
+      zBevelBot: zInner,
+      zBevelTop: zOuter,
+      zInnerPrint: Number((H - zInner).toFixed(4)),
+      zOuterPrint: Number((H - zOuter).toFixed(4)),
+      zShelfPrint: Number((H - zOuter).toFixed(4)),
+      sideWallTop: (W - slotW) * 0.5,
+      sideWallBot: (W - channelW) * 0.5
+    };
+  }
+
+  if (style === 'flat-90') {
+    // Generous flat horizontal bearing shelf while preserving solid side rails >= 6.5 mm/side
+    const maxShelfByWidth = Math.max(1.4, (W - slotW - 13.0) * 0.5);
+    const shelfRun = Math.min(2.6, maxShelfByWidth);
+    const channelW = slotW + shelfRun * 2.0;
+    const pocketDepth = Math.min(2.75, Math.max(1.85, Number((H * 0.42).toFixed(2))));
+
+    return {
+      style: 'flat-90',
+      isReverseChamfer: false,
+      isFlat90: true,
+      isUpsideDownPrint: true,
+      H,
+      W,
+      slotW,
+      lipFlat: 0,
+      lipW: slotW,
+      channelW,
+      bevelRun: shelfRun,
+      rampRun: shelfRun,
+      chamferDrop: 0,
+      rampAngleDeg: 0,
+      pocketDepth,
+      zInner: pocketDepth,
+      zOuter: pocketDepth,
+      zBevelBot: pocketDepth,
+      zBevelTop: pocketDepth,
+      zInnerPrint: Number((H - pocketDepth).toFixed(4)),
+      zOuterPrint: Number((H - pocketDepth).toFixed(4)),
+      zShelfPrint: Number((H - pocketDepth).toFixed(4)),
+      sideWallTop: (W - slotW) * 0.5,
+      sideWallBot: (W - channelW) * 0.5
+    };
+  }
+
+  // Legacy 45° bevel: keep strictly printable & leave solid side rails >= 6.5 mm per side
   const maxBevelByWidth = Math.max(1.2, (W - slotW - 13.0) * 0.5);
   const maxBevelByThick = Math.max(1.2, H - 3.0);
   const bevelRun = Math.min(2.3, maxBevelByWidth, maxBevelByThick);
@@ -40,16 +128,76 @@ export function computeArmSlotProfile(params) {
   const zBevelTop = zBevelBot + bevelRun;
 
   return {
+    style: 'bevel-45',
+    isReverseChamfer: false,
+    isFlat90: false,
+    isUpsideDownPrint: false,
     H,
     W,
     slotW,
+    lipFlat: 0,
+    lipW: slotW,
     channelW,
     bevelRun,
+    rampRun: bevelRun,
+    chamferDrop: bevelRun,
+    rampAngleDeg: -45,
+    pocketDepth: zBevelTop,
+    zInner: zBevelTop,
+    zOuter: zBevelBot,
     zBevelBot,
     zBevelTop,
+    zInnerPrint: H - zBevelTop,
+    zOuterPrint: H - zBevelBot,
+    zShelfPrint: H - zBevelTop,
     sideWallTop: (W - slotW) * 0.5,
     sideWallBot: (W - channelW) * 0.5
   };
+}
+
+/**
+ * Emits watertight internal T-channel walls for any of the three T-slot styles.
+ * All three loops (slotLoop, lipLoop, channelLoop) must share identical vertex counts.
+ */
+export function addTSlotChannelWalls(mb, slotProf, slotLoop, lipLoop, channelLoop) {
+  const { isReverseChamfer, isFlat90, H, zBevelBot, zBevelTop, zInnerPrint, zOuterPrint, zShelfPrint } = slotProf;
+
+  if (isReverseChamfer) {
+    // Upside-down print (0.0° overhangs!):
+    //   1. Lower through-slot vertical wall (0 .. zInnerPrint)
+    mb.addWallLoop(slotLoop, 0, zInnerPrint, true);
+    //   2. Sturdy flat inner ridge top at zInnerPrint (normal +Z)
+    mb.addTriangulatedZ(lipLoop, [slotLoop], zInnerPrint, true);
+    //   3. Upward/outward-facing reverse-chamfer ramp (lipLoop @ zInnerPrint -> channelLoop @ zOuterPrint)
+    const n = lipLoop.length;
+    const lipIdx = lipLoop.map(p => mb.addVertex(p.x, p.y, zInnerPrint));
+    const chanIdx = channelLoop.map(p => mb.addVertex(p.x, p.y, zOuterPrint));
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      mb.addQuadIdx(lipIdx[i], chanIdx[i], chanIdx[j], lipIdx[j]);
+    }
+    //   4. Upper outer channel vertical wall (zOuterPrint .. H)
+    mb.addWallLoop(channelLoop, zOuterPrint, H, true);
+    return;
+  }
+
+  if (isFlat90) {
+    mb.addWallLoop(slotLoop, 0, zShelfPrint, true);
+    mb.addTriangulatedZ(channelLoop, [slotLoop], zShelfPrint, true);
+    mb.addWallLoop(channelLoop, zShelfPrint, H, true);
+    return;
+  }
+
+  // Legacy 45° bevel (right-side up print)
+  mb.addWallLoop(channelLoop, 0, zBevelBot, true);
+  const n = channelLoop.length;
+  const botIdx = channelLoop.map(p => mb.addVertex(p.x, p.y, zBevelBot));
+  const topIdx = slotLoop.map(p => mb.addVertex(p.x, p.y, zBevelTop));
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    mb.addQuadIdx(botIdx[i], topIdx[i], topIdx[j], botIdx[j]);
+  }
+  mb.addWallLoop(slotLoop, zBevelTop, H, true);
 }
 
 /**
@@ -74,7 +222,8 @@ function buildRulerScaleLoops(armLength, slotHalfC, slotProf, scaleMode, flipped
   const xMaxSafe = slotHalfC - 2.0;
   if (xMaxSafe - xMinSafe < 20) return [];
 
-  const showMetric = scaleMode === 'dual' || scaleMode === 'metric';
+  const showMetricTop = scaleMode === 'dual' || scaleMode === 'metric-dual' || scaleMode === 'metric';
+  const showMetricBottom = scaleMode === 'metric-dual';
   const showImperial = scaleMode === 'dual' || scaleMode === 'imperial';
   const yFlip = flippedForBedDown ? -1 : 1;
   const textRot = flippedForBedDown ? Math.PI : 0;
@@ -99,10 +248,8 @@ function buildRulerScaleLoops(armLength, slotHalfC, slotProf, scaleMode, flipped
   const stroke = Math.max(0.55, Math.min(0.72, charH * 0.19));
   const charGap = Math.max(0.45, stroke * 0.78);
 
-  // -------------------------------------------------------------------------
-  // +Y Rail (assembled): METRIC SCALE (0 at -X outer tip, ticks every 5 mm, labels every 5 cm)
-  // -------------------------------------------------------------------------
-  if (showMetric) {
+  // Helper to emit a Metric scale (0 at -X outer tip, ticks every 5 mm, labels every 5 cm) on either rail
+  const emitMetricRail = (edgeSign) => {
     const startMm = Math.ceil((xMinSafe - xTipStart) / 5) * 5;
     const endMm = Math.floor((xMaxSafe - xTipStart) / 5) * 5;
     for (let mm = startMm; mm <= endMm; mm += 5) {
@@ -114,7 +261,7 @@ function buildRulerScaleLoops(armLength, slotHalfC, slotProf, scaleMode, flipped
       const tickLen = isFiveCm
         ? Math.min(3.5, railSpan * 0.42)
         : (isCm ? Math.min(3.0, railSpan * 0.35) : Math.min(2.0, railSpan * 0.24));
-      pushTick(x, +1, tickW, tickLen);
+      pushTick(x, edgeSign, tickW, tickLen);
 
       // Clean stencil cm numerals every 5 cm (5, 10, 15, 20, 25, 30, 35, 40)
       if (isFiveCm && canFitLabels && mm >= 50) {
@@ -127,7 +274,7 @@ function buildRulerScaleLoops(armLength, slotHalfC, slotProf, scaleMode, flipped
             const textLoops = buildStencilTextLoops(
               label,
               x,
-              labelCYAbs * yFlip,
+              edgeSign * labelCYAbs * yFlip,
               charW,
               charH,
               stroke,
@@ -140,6 +287,20 @@ function buildRulerScaleLoops(armLength, slotHalfC, slotProf, scaleMode, flipped
         }
       }
     }
+  };
+
+  // -------------------------------------------------------------------------
+  // +Y Rail (assembled): METRIC SCALE
+  // -------------------------------------------------------------------------
+  if (showMetricTop) {
+    emitMetricRail(+1);
+  }
+
+  // -------------------------------------------------------------------------
+  // -Y Rail (assembled): METRIC SCALE (when metric-dual is active)
+  // -------------------------------------------------------------------------
+  if (showMetricBottom) {
+    emitMetricRail(-1);
   }
 
   // -------------------------------------------------------------------------
@@ -196,7 +357,7 @@ function buildRulerScaleLoops(armLength, slotHalfC, slotProf, scaleMode, flipped
  */
 export function buildRulerArmMesh(armLength, params) {
   const slotProf = computeArmSlotProfile(params);
-  const { H, W, slotW, channelW, zBevelBot, zBevelTop } = slotProf;
+  const { isUpsideDownPrint, H, W, slotW, lipW, channelW, zBevelTop, zShelfPrint } = slotProf;
 
   // Concentric semicircular endcaps give uniform wall strength around both slot ends
   const endHalfC = Math.max(12.0, (armLength - W) * 0.5);
@@ -204,43 +365,54 @@ export function buildRulerArmMesh(armLength, params) {
   const arcSegs = 14;
 
   const outerPoly = makeSlot2D(-endHalfC, 0, endHalfC, 0, W, 16);
-  // Exact matched vertex count (2 * (arcSegs + 1)) on channelLoop & slotLoop for 1:1 45° bevel loft!
+  // Exact matched vertex count (2 * (arcSegs + 1)) on channelLoop, lipLoop & slotLoop
   const channelLoop = makeSlot2D(-slotHalfC, 0, slotHalfC, 0, channelW, arcSegs);
+  const lipLoop = makeSlot2D(-slotHalfC, 0, slotHalfC, 0, lipW, arcSegs);
   const slotLoop = makeSlot2D(-slotHalfC, 0, slotHalfC, 0, slotW, arcSegs);
-
-  const engraveLoops = buildRulerScaleLoops(armLength, slotHalfC, slotProf, params.scaleMode);
-  const engraveDepth = Math.min(0.65, Math.max(0.4, (H - zBevelTop) * 0.26));
 
   const mb = new ManifoldMeshBuilder();
 
-  // 1. Bottom face (z = 0, normal -Z) with wider underside T-channel opening
-  mb.addTriangulatedZ(outerPoly, [channelLoop], 0, false);
+  if (isUpsideDownPrint) {
+    // Print UPSIDE-DOWN flat on Z = 0 so the Reverse-Chamfer or Flat-90° T-channel faces straight UP
+    // with 0.0° overhangs and ZERO supports!
+    const engraveLoops = buildRulerScaleLoops(armLength, slotHalfC, slotProf, params.scaleMode, true);
+    const engraveDepth = Math.min(0.50, Math.max(0.35, zShelfPrint * 0.16));
 
-  // 2. Outer perimeter vertical wall (z = 0 .. H, crisp straight tracing edge!)
-  mb.addWallLoop(outerPoly, 0, H, false);
+    // 1. Bed-down engraved top face at Z = 0 (normal -Z, mirrored Y so it reads upright when flipped!)
+    mb.addTriangulatedZ(outerPoly, [slotLoop, ...engraveLoops], 0, false);
+    if (engraveLoops.length > 0) {
+      addEngravedStencilPockets(mb, engraveLoops, 0, engraveDepth, false);
+    }
 
-  // 3. Underside T-channel vertical anti-rotation walls (z = 0 .. zBevelBot)
-  mb.addWallLoop(channelLoop, 0, zBevelBot, true);
+    // 2. Outer perimeter vertical wall (Z = 0 .. H)
+    mb.addWallLoop(outerPoly, 0, H, false);
 
-  // 4. 45° Self-centering beveled loft wall connecting channelLoop -> slotLoop (zBevelBot .. zBevelTop)
-  //    Exact 1:1 vertex correspondence guarantees 0 non-manifold edges and 0 supports!
-  const n = channelLoop.length;
-  const botIdx = channelLoop.map(p => mb.addVertex(p.x, p.y, zBevelBot));
-  const topIdx = slotLoop.map(p => mb.addVertex(p.x, p.y, zBevelTop));
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    // Inward/downward hole-wall winding matches addWallLoop(..., isHole = true)
-    mb.addQuadIdx(botIdx[i], topIdx[i], topIdx[j], botIdx[j]);
+    // 3. Internal T-channel (Reverse-Chamfer inward-locking ramp OR Flat-90° shelf)
+    addTSlotChannelWalls(mb, slotProf, slotLoop, lipLoop, channelLoop);
+
+    // 4. Upward-facing ruler underside at Z = H (normal +Z)
+    mb.addTriangulatedZ(outerPoly, [channelLoop], H, true);
+
+    return {
+      mesh: mb,
+      slotProf,
+      slotHalfC,
+      armLength,
+      isDroppedFlush: false,
+      isFlippedPrint: true
+    };
   }
 
-  // 5. Upper vertical through-slot walls (zBevelTop .. H)
-  mb.addWallLoop(slotLoop, zBevelTop, H, true);
+  // LEGACY 45° BEVEL: prints right-side up on Z = 0
+  const engraveLoops = buildRulerScaleLoops(armLength, slotHalfC, slotProf, params.scaleMode, false);
+  const engraveDepth = Math.min(0.65, Math.max(0.4, (H - zBevelTop) * 0.26));
 
-  // 6. Top face (z = H, normal +Z) with through-slot + crisp engraved ruler ticks & numerals
+  mb.addTriangulatedZ(outerPoly, [channelLoop], 0, false);
+  mb.addWallLoop(outerPoly, 0, H, false);
+  addTSlotChannelWalls(mb, slotProf, slotLoop, lipLoop, channelLoop);
+
   const topHoles = [slotLoop, ...engraveLoops];
   mb.addTriangulatedZ(outerPoly, topHoles, H, true);
-
-  // 7. Watertight recessed walls & floors for every engraved tick and stencil character
   if (engraveLoops.length > 0) {
     addEngravedStencilPockets(mb, engraveLoops, H, engraveDepth, true);
   }
@@ -250,7 +422,8 @@ export function buildRulerArmMesh(armLength, params) {
     slotProf,
     slotHalfC,
     armLength,
-    isDroppedFlush: false
+    isDroppedFlush: false,
+    isFlippedPrint: false
   };
 }
 

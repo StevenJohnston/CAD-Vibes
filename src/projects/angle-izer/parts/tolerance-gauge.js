@@ -20,7 +20,7 @@ import {
 } from '../../../cad/stencil-text.js';
 import { addInternalThreadWall } from '../../../cad/threads.js';
 import { createPart } from '../../../cad/part-contract.js';
-import { computeArmSlotProfile } from './ruler-arms.js';
+import { computeArmSlotProfile, addTSlotChannelWalls } from './ruler-arms.js';
 import { buildAngleizerBoltMesh, computeFastenerSpec } from './fasteners.js';
 
 export function buildAngleizerToleranceGauge(params) {
@@ -40,7 +40,7 @@ export function buildAngleizerToleranceGauge(params) {
   const blockD = Math.max(36.0, params.threadDia + 24.0);
   const blockH = Math.max(9.6, Math.min(11.5, params.knobHeight - 1.5));
 
-  const sampleLen = Math.max(46.0, params.armWidth + 16.0);
+  const sampleLen = Math.max(58.0, params.armWidth + params.boltHeadLength + 8.0);
   const boltRes = buildAngleizerBoltMesh(params);
   const boltBB = boltRes.mesh.getBounds();
 
@@ -99,32 +99,30 @@ export function buildAngleizerToleranceGauge(params) {
   }
 
   // =========================================================================
-  // 2. Exact-Thickness 45° Beveled T-Slot Rail Sample (placed cleanly at +X, +Y)
+  // 2. Exact-Thickness T-Slot Rail Sample (Reverse-Chamfer / Flat-90° / Legacy 45°)
   // =========================================================================
   {
     const sampleCX = rightColCX;
-    const { H, W, slotW, channelW, zBevelBot, zBevelTop } = slotProf;
-    const halfC = Math.max(6.0, (sampleLen - W) * 0.5);
+    const { isUpsideDownPrint, H, W, slotW, lipW, channelW } = slotProf;
+    const halfC = Math.max(10.0, (sampleLen - W) * 0.5);
     const arcSegs = 12;
 
     const outerPoly = makeSlot2D(sampleCX - halfC, sampleCY, sampleCX + halfC, sampleCY, W, 14);
     const channelLoop = makeSlot2D(sampleCX - halfC, sampleCY, sampleCX + halfC, sampleCY, channelW, arcSegs);
+    const lipLoop = makeSlot2D(sampleCX - halfC, sampleCY, sampleCX + halfC, sampleCY, lipW, arcSegs);
     const slotLoop = makeSlot2D(sampleCX - halfC, sampleCY, sampleCX + halfC, sampleCY, slotW, arcSegs);
 
-    mb.addTriangulatedZ(outerPoly, [channelLoop], 0, false);
-    mb.addWallLoop(outerPoly, 0, H, false);
-    mb.addWallLoop(channelLoop, 0, zBevelBot, true);
-
-    const n = channelLoop.length;
-    const botIdx = channelLoop.map(p => mb.addVertex(p.x, p.y, zBevelBot));
-    const topIdx = slotLoop.map(p => mb.addVertex(p.x, p.y, zBevelTop));
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      mb.addQuadIdx(botIdx[i], topIdx[i], topIdx[j], botIdx[j]);
+    if (isUpsideDownPrint) {
+      mb.addTriangulatedZ(outerPoly, [slotLoop], 0, false);
+      mb.addWallLoop(outerPoly, 0, H, false);
+      addTSlotChannelWalls(mb, slotProf, slotLoop, lipLoop, channelLoop);
+      mb.addTriangulatedZ(outerPoly, [channelLoop], H, true);
+    } else {
+      mb.addTriangulatedZ(outerPoly, [channelLoop], 0, false);
+      mb.addWallLoop(outerPoly, 0, H, false);
+      addTSlotChannelWalls(mb, slotProf, slotLoop, lipLoop, channelLoop);
+      mb.addTriangulatedZ(outerPoly, [slotLoop], H, true);
     }
-
-    mb.addWallLoop(slotLoop, zBevelTop, H, true);
-    mb.addTriangulatedZ(outerPoly, [slotLoop], H, true);
   }
 
   // =========================================================================
@@ -143,11 +141,14 @@ export function buildAngleizerToleranceGauge(params) {
   mb.shiftToBedOrigin(true);
 
   const orientTag = spec.layFlat ? 'Lay-Flat' : 'Vertical';
+  const slotTag = slotProf.isReverseChamfer
+    ? `Reverse-Chamfer ${slotProf.rampAngleDeg}°`
+    : (slotProf.isFlat90 ? 'Flat 90°' : '45° Bevel');
   const primaryPart = createPart({
     id: 'angleizer_tolerance_gauge',
-    name: `M${params.threadDia.toFixed(0)}×${params.threadPitch.toFixed(1)} Thread & T-Slot Gauge (${orientTag})`,
+    name: `M${params.threadDia.toFixed(0)}×${params.threadPitch.toFixed(1)} Thread & ${slotTag} T-Slot Gauge (${orientTag})`,
     category: 'calibration',
-    filename: `calibration_gauge_angleizer_m${params.threadDia.toFixed(0)}_${params.boltOrientation}.stl`,
+    filename: `calibration_gauge_angleizer_m${params.threadDia.toFixed(0)}_${params.tSlotStyle}_${params.boltOrientation}.stl`,
     mesh: mb,
     printable: true,
     qty: 1,
@@ -155,13 +156,13 @@ export function buildAngleizerToleranceGauge(params) {
     roughness: 0.4,
     metalness: 0.1,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
-    printOrientationNote: `Print flat on Z=0 (~20 min in PLA Tough+, 0.16 mm layers, 4 walls, ZERO supports). Spin the test bolt into T (${testClearances[0].toFixed(2)}), N (${testClearances[1].toFixed(2)}), and L (${testClearances[2].toFixed(2)} mm) bores and slide the T-head into the beveled rail sample to verify flush seating!`
+    printOrientationNote: `Print flat on Z=0 (~20 min in PLA Tough+, 0.16 mm layers, 4 walls, ZERO supports). Spin the prolonged anti-spin bolt into T (${testClearances[0].toFixed(2)}), N (${testClearances[1].toFixed(2)}), and L (${testClearances[2].toFixed(2)} mm) bores and slide the prolonged T-head + key lug into the ${slotTag.toLowerCase()} rail sample to verify zero-spin flush seating!`
   });
 
   return {
     parts: [primaryPart],
     primaryPart,
     steps,
-    summary: `M${params.threadDia.toFixed(0)}×${params.threadPitch.toFixed(1)} thread bores: T=${testClearances[0].toFixed(2)} / N=${testClearances[1].toFixed(2)} / L=${testClearances[2].toFixed(2)} mm + 45° T-slot sample + companion ${orientTag.toLowerCase()} bolt`
+    summary: `M${params.threadDia.toFixed(0)}×${params.threadPitch.toFixed(1)} thread bores: T=${testClearances[0].toFixed(2)} / N=${testClearances[1].toFixed(2)} / L=${testClearances[2].toFixed(2)} mm + ${slotTag} T-slot sample + companion prolonged ${orientTag.toLowerCase()} bolt`
   };
 }
