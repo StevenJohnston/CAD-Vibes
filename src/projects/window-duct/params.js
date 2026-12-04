@@ -185,7 +185,7 @@ export function validateParams(raw = {}) {
   }
   p.cornerPreset = p.cornerSide;
 
-  p.sillClearance = clamp(p.sillClearance, 0.0, 130.0, DEFAULT_PARAMS.sillClearance);
+  p.sillClearance = clamp(p.sillClearance, -50.0, 130.0, DEFAULT_PARAMS.sillClearance);
   p.cornerMargin = clamp(p.cornerMargin, 0.0, 50.0, DEFAULT_PARAMS.cornerMargin);
   p.includeHoseBarbs = Boolean(p.includeHoseBarbs);
 

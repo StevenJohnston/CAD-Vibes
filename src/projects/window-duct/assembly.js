@@ -101,7 +101,10 @@ export function computeWindowDuctLayout(params) {
   const loftStartBevel = 2.6;
   const loftLength = params.transitionLength;
   const totalDepthY = sealDepth + lipOffset + loftStartBevel + loftLength + params.collarLength;
-  const overallHeightZ = Math.max(sealHeight + params.sealLipWidth, ductCZ + ductOuterR + (params.includeHoseBarbs ? 2.4 : 0));
+  const barbExtra = params.includeHoseBarbs ? 2.4 : 0;
+  const zMinEnvelope = Math.min(0, ductBottomZ - barbExtra);
+  const zMaxEnvelope = Math.max(sealHeight + params.sealLipWidth, ductCZ + ductOuterR + barbExtra);
+  const overallHeightZ = zMaxEnvelope - zMinEnvelope;
 
   const xMinEnvelope = Math.min(-sealWidth * 0.5 - params.sealLipWidth, ductCX - ductOuterR - 2.4);
   const xMaxEnvelope = Math.max(sealWidth * 0.5 + params.sealLipWidth, ductCX + ductOuterR + 2.4);
@@ -119,7 +122,11 @@ export function computeWindowDuctLayout(params) {
       `Outlet flow area is ${actualAreaRatioPct.toFixed(0)}% of the Ø${ductBoreD.toFixed(0)} mm bore — widen Window Seal to ≥${neededSealW} mm, raise Opening Height, or enable "Auto-Fit Seal to Slot" for full flow.`
     );
   }
-  if (ductBottomZ < 8) {
+  if (ductBottomZ < 0) {
+    warnings.push(
+      `Sill Vertical Offset is ${ductBottomZ.toFixed(0)} mm (drops below window sill base) — ensure your window has no protruding interior sill ledge in front of the track.`
+    );
+  } else if (ductBottomZ < 8) {
     warnings.push(
       `Sill Vertical Offset is only ${ductBottomZ.toFixed(0)} mm — increase Sill Offset to ≥15–28 mm if your window has an interior sill ledge or hose clamp underneath.`
     );
@@ -326,7 +333,7 @@ function buildWindowDuctBomAndReadme(params, layout, parts, packedPlates, valida
     `  Window Slot Outlet:       ${layout.slotWidth.toFixed(1)} × ${layout.slotHeight.toFixed(1)} mm (${(layout.slotHeight / 25.4).toFixed(2)}" tall, ${m.outletAreaCm2.toFixed(1)} cm², ${m.actualAreaRatioPct.toFixed(0)}% area ratio)`,
     `  Window Seal Block:        ${layout.sealWidth.toFixed(1)} W × ${layout.sealHeight.toFixed(1)} H × ${layout.sealDepth.toFixed(1)} D mm`,
     `  Corner Alignment:         ${params.cornerSide.toUpperCase()} corner (${params.cornerMargin.toFixed(0)} mm jamb clearance)`,
-    `  Window Sill Offset:       +${params.sillClearance.toFixed(0)} mm vertical lift (duct centerline Z = ${layout.ductCZ.toFixed(1)} mm)`,
+    `  Window Sill Offset:       ${params.sillClearance >= 0 ? '+' : ''}${params.sillClearance.toFixed(0)} mm vertical offset (duct centerline Z = ${layout.ductCZ.toFixed(1)} mm)`,
     `  Aerodynamic Loft:         ${layout.loftLength.toFixed(0)} mm smooth constant-area transition (max overhang ${m.maxLoftOverhangDeg.toFixed(1)}°)`,
     `  Print Bed Fit:            ${params.bedWidth} × ${params.bedDepth} × ${params.bedHeight} mm (${packedPlates.plateCount} plate${packedPlates.plateCount === 1 ? '' : 's'})`,
     `  Watertight Check:         ${validation.allWatertight ? 'ALL PARTS 100% WATERTIGHT MANIFOLD' : 'CHECK MANIFOLD'} (~${estFilamentGrams} g PETG/ASA/PLA+)`,

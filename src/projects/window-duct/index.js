@@ -127,7 +127,7 @@ export const windowDuctProject = {
       title: 'Window Sill Offset & 100mm Spigot',
       titleColor: 'text-indigo-400',
       sliders: [
-        { key: 'sillClearance', label: 'Sill Ledge Vertical Offset', min: 0, max: 120, step: 1, unit: 'mm', decimals: 0 },
+        { key: 'sillClearance', label: 'Sill Ledge Vertical Offset', min: -50, max: 120, step: 1, unit: 'mm', decimals: 0 },
         { key: 'cornerMargin', label: 'Corner Jamb Clearance', min: 2, max: 40, step: 1, unit: 'mm', decimals: 0 },
         { key: 'ductOD', label: 'Flex Duct Spigot Outer Ø', min: 70, max: 155, step: 0.5, unit: 'mm', decimals: 1 },
         { key: 'collarLength', label: 'Hose Spigot Collar Length', min: 25, max: 80, step: 1, unit: 'mm', decimals: 0 },
@@ -175,8 +175,8 @@ export const windowDuctProject = {
         colorClass: 'text-cyan-300'
       },
       {
-        label: 'Sill Lift / Corner:',
-        value: `+${p.sillClearance.toFixed(0)} mm • ${p.cornerSide.toUpperCase()}`,
+        label: 'Sill Offset / Corner:',
+        value: `${p.sillClearance >= 0 ? '+' : ''}${p.sillClearance.toFixed(0)} mm • ${p.cornerSide.toUpperCase()}`,
         colorClass: 'text-sky-300'
       },
       {
