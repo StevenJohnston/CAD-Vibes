@@ -237,7 +237,8 @@ export function buildFasteners(params, kin) {
   const ROT_POS_Y = [-Math.PI * 0.5, 0, 0];
 
   // =========================================================================
-  // 1. 5x Belt Idler Axle Hex Bolts + 5x Nyloc Nuts (P1, P2, P3, P5, P6)
+  // 1. 6x Belt Idler Axle Hex Bolts + 6x Nyloc Nuts (P1, P2, P3, P4, P5, P6)
+  //    + 2x M4 Omega-Wrap Backside Roller Hex Bolts & Nyloc Nuts (W_top, W_bot)
   // =========================================================================
   {
     const idlerDia = kin.idlerBoltDia;
@@ -246,6 +247,7 @@ export function buildFasteners(params, kin) {
       { st: kin.p1, exp: [-30, -18, -8] },
       { st: kin.p2, exp: [-30, 0, -24] },
       { st: kin.p3, exp: [-30, 14, -12] },
+      { st: kin.p4, exp: [-30, 16, 4] },
       { st: kin.p5, exp: [-30, 8, 36] },
       { st: kin.p6, exp: [-30, -22, 26] }
     ];
@@ -279,6 +281,35 @@ export function buildFasteners(params, kin) {
         [xNutSeat, st.y, st.z],
         ROT_NEG_X,
         [exp[0] - 24, exp[1], exp[2]]
+      ));
+    });
+
+    // 2x M4 Omega-Wrap Backside Pinch Roller Hex Bolts & Nyloc Nuts (W_top, W_bot)
+    const m4Spec = getMetricSpec(4.0);
+    const m4NutMesh = buildNutMesh(4.0, { nyloc: true, hexRot: Math.PI / 6 });
+    const wrapNutSeatX = kin.beltPulleyWidth * 0.5 - kin.wrapBearingW - 0.1;
+    const wrapShankLen = xHeadSeat - (wrapNutSeatX - m4Spec.nylocH - 1.2);
+    const wrapBoltMesh = buildHexBoltMesh(4.0, wrapShankLen, { hexRot: Math.PI / 6 });
+    const wrapStations = [
+      { st: kin.wTop, tag: 'top', exp: [-26, 20, 22] },
+      { st: kin.wBot, tag: 'bot', exp: [-26, 20, -18] }
+    ];
+    wrapStations.forEach(({ st, tag, exp }) => {
+      parts.push(makeBoltPart(
+        `ref_wrap_bolt_${tag}`,
+        `Omega-Wrap Roller M4 Hex Bolt (${tag === 'top' ? 'Upper' : 'Lower'})`,
+        wrapBoltMesh,
+        [xHeadSeat, st.y, st.z],
+        ROT_NEG_X,
+        [52, exp[1], exp[2]]
+      ));
+      parts.push(makeNutPart(
+        `ref_wrap_nut_${tag}`,
+        `Omega-Wrap Roller M4 Nyloc Nut (${tag === 'top' ? 'Upper' : 'Lower'})`,
+        m4NutMesh,
+        [wrapNutSeatX, st.y, st.z],
+        ROT_NEG_X,
+        [exp[0] - 22, exp[1], exp[2]]
       ));
     });
   }

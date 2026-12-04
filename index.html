@@ -240,6 +240,7 @@
 
           <!-- Single Part Inspector Controls -->
           <div id="ctx-part" class="hidden flex flex-wrap items-center gap-2">
+            <button id="btn-back-to-gauge" class="hidden px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 font-semibold transition">← Back to Gauge</button>
             <span class="text-slate-400">Inspect Part:</span>
             <select id="select-inspect-part" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-slate-100 max-w-[240px]"></select>
             <button id="btn-download-inspect-stl" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition">Download STL</button>
@@ -252,9 +253,12 @@
             <span id="bed-fit-pill" class="px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold"></span>
           </div>
 
-          <!-- Tolerance Gauge Context Info -->
+          <!-- Tolerance Gauge Context Info & Multi-Board Selector -->
           <div id="ctx-gauge" class="hidden flex flex-wrap items-center gap-2">
+            <div id="gauge-board-buttons" class="hidden inline-flex flex-wrap items-center gap-1"></div>
             <span id="gauge-summary-text" class="text-amber-200 font-medium"></span>
+            <button id="btn-download-active-gauge" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/40 font-semibold transition">Download STL</button>
+            <button id="btn-download-all-gauges" class="hidden px-2 py-0.5 rounded-lg bg-sky-600/25 hover:bg-sky-600/40 text-sky-200 border border-sky-500/40 font-semibold transition">All Boards (.zip)</button>
           </div>
 
           <!-- Global Camera & Wireframe Pills -->
@@ -275,6 +279,7 @@
             <span id="info-banner-dims" class="font-mono text-cyan-300 shrink-0"></span>
           </div>
           <p id="info-banner-note" class="text-[10px] text-slate-400 mt-0.5 leading-snug"></p>
+          <div id="info-banner-links" class="hidden mt-2 pt-2 border-t border-slate-700/70 space-y-1.5"></div>
         </div>
 
         <!-- Warnings Banner -->

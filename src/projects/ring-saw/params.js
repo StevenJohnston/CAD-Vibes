@@ -7,22 +7,60 @@
 
 export const BLADE_PRESETS = {
   taurus3: {
-    label: 'Taurus 3 Standard (5.75" / 146 mm)',
-    bladeOD: 146.0,
-    bladeThickness: 1.8,
-    bladeRadialHeight: 2.0
+    label: 'Taurus 3 Standard / Separating #1042–43 (5.75" / Round .072")',
+    bladeOD: 146.05,
+    bladeThickness: 1.83,
+    bladeRadialHeight: 1.83,
+    bladeProfile: 'round'
+  },
+  'taurus3-slim': {
+    label: 'Taurus 3 Slim #1044 (5.75" / Oval .062"×.072")',
+    bladeOD: 146.05,
+    bladeThickness: 1.57,
+    bladeRadialHeight: 1.83,
+    bladeProfile: 'oval'
+  },
+  'taurus3-dichroic': {
+    label: 'Taurus 3 Dichroic #1049 (5.75" / Fine Oval .047"×.062")',
+    bladeOD: 146.05,
+    bladeThickness: 1.19,
+    bladeRadialHeight: 1.57,
+    bladeProfile: 'oval'
+  },
+  'taurus3-mega': {
+    label: 'Taurus 3 Mega #1045 (5.75" / Teardrop .072"×.125")',
+    bladeOD: 146.05,
+    bladeThickness: 1.83,
+    bladeRadialHeight: 3.18,
+    bladeProfile: 'teardrop'
+  },
+  'taurus3-slicer': {
+    label: 'Taurus 3 Slicer #1046 (5.75" / Flat .037"×.125")',
+    bladeOD: 146.05,
+    bladeThickness: 0.94,
+    bladeRadialHeight: 3.18,
+    bladeProfile: 'flat'
+  },
+  'taurus3-speed': {
+    label: 'Taurus 3 Speed #1052 (5.75" / Inv. Teardrop .045"×.125")',
+    bladeOD: 146.05,
+    bladeThickness: 1.14,
+    bladeRadialHeight: 3.18,
+    bladeProfile: 'inv-teardrop'
   },
   revolution: {
     label: 'Gemini Revolution (6.5" / 165 mm)',
     bladeOD: 165.0,
     bladeThickness: 2.0,
-    bladeRadialHeight: 2.2
+    bladeRadialHeight: 2.2,
+    bladeProfile: 'round'
   },
   compact5: {
     label: 'Compact 5" Mini (125 mm)',
     bladeOD: 125.0,
     bladeThickness: 1.6,
-    bladeRadialHeight: 1.8
+    bladeRadialHeight: 1.8,
+    bladeProfile: 'round'
   }
 };
 
@@ -162,9 +200,10 @@ export const DEFAULT_PARAMS = {
   printerPreset: 'bambu-h2s',
 
   // Diamond Ring Blade (open center — rides on the outer grooved drive belt!)
-  bladeOD: 146.0,
-  bladeThickness: 1.8,
-  bladeRadialHeight: 2.0,
+  bladeOD: 146.05,
+  bladeThickness: 1.83,
+  bladeRadialHeight: 1.83,
+  bladeProfile: 'round',
 
   // Primary C-Loop Drive Belt (carries the diamond ring blade around ~290 deg!)
   primaryBeltWidth: 6.5,      // Belt width along X (matches standard 6mm GT2 / Taurus grommet belt)
@@ -230,8 +269,11 @@ export function validateParams(raw = {}) {
   const p = { ...DEFAULT_PARAMS, ...raw };
 
   p.bladeOD = clamp(p.bladeOD, 110, 195, DEFAULT_PARAMS.bladeOD);
-  p.bladeThickness = clamp(p.bladeThickness, 1.0, 3.4, DEFAULT_PARAMS.bladeThickness);
+  p.bladeThickness = clamp(p.bladeThickness, 0.85, 3.4, DEFAULT_PARAMS.bladeThickness);
   p.bladeRadialHeight = clamp(p.bladeRadialHeight, 1.2, 4.2, DEFAULT_PARAMS.bladeRadialHeight);
+  p.bladeProfile = ['round', 'oval', 'flat', 'teardrop', 'inv-teardrop'].includes(p.bladeProfile)
+    ? p.bladeProfile
+    : 'round';
 
   p.primaryBeltWidth = clamp(p.primaryBeltWidth, 5.0, 10.0, DEFAULT_PARAMS.primaryBeltWidth);
   p.primaryBeltThick = clamp(p.primaryBeltThick, 2.2, 5.0, DEFAULT_PARAMS.primaryBeltThick);

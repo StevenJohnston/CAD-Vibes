@@ -120,6 +120,9 @@ export function buildStencilTextLoops(text, cx, cy, charW, charH, stroke, charGa
       pushPoly([[0, 0], [t, 0], [t, yM0], [w - t, yM0], [w - t, 0], [w, 0], [w, h], [w - t, h], [w - t, yM1], [t, yM1], [t, h], [0, h]]);
     } else if (ch === 'I') {
       pushPoly([[xMidL, 0], [xMidR, 0], [xMidR, h], [xMidL, h]]);
+    } else if (ch === 'K') {
+      const xJoin = Math.min(w - t * 0.65, t * 1.3);
+      pushPoly([[0, 0], [t, 0], [t, yM0], [w - t, 0], [w, 0], [w, t], [xJoin, 0.5 * h], [w, h - t], [w, h], [w - t, h], [t, yM1], [t, h], [0, h]]);
     } else if (ch === 'L') {
       pushPoly([[0, 0], [w, 0], [w, yB1], [t, yB1], [t, h], [0, h]]);
     } else if (ch === 'M') {
@@ -138,8 +141,17 @@ export function buildStencilTextLoops(text, cx, cy, charW, charH, stroke, charGa
       pushPoly([[xMidL, 0], [xMidR, 0], [xMidR, yT0], [w, yT0], [w, h], [0, h], [0, yT0], [xMidL, yT0]]);
     } else if (ch === 'U') {
       pushPoly([[0, 0], [w, 0], [w, h], [w - t, h], [w - t, yB1], [t, yB1], [t, h], [0, h]]);
+    } else if (ch === 'V') {
+      pushPoly([[xMidL, 0], [xMidR, 0], [w, h], [w - t, h], [0.5 * w, yB1], [t, h], [0, h]]);
+    } else if (ch === 'W') {
+      pushPoly([[0, 0], [w, 0], [w, h], [w - t, h], [w - t, yB1], [xMidR, yB1], [xMidR, yM1], [xMidL, yM1], [xMidL, yB1], [t, yB1], [t, h], [0, h]]);
     } else if (ch === 'X') {
       pushPoly([[0, 0], [t, 0], [xMidL, yM0], [xMidR, yM0], [w - t, 0], [w, 0], [w, t], [xMidR + t * 0.25, 0.5 * h], [w, h - t], [w, h], [w - t, h], [xMidR, yM1], [xMidL, yM1], [t, h], [0, h], [0, h - t], [xMidL - t * 0.25, 0.5 * h], [0, t]]);
+    } else if (ch === 'Y') {
+      pushPoly([[xMidL, 0], [xMidR, 0], [xMidR, yM0], [w, yM0], [w, h], [w - t, h], [w - t, yM1], [t, yM1], [t, h], [0, h], [0, yM0], [xMidL, yM0]]);
+    } else if (ch === 'Z') {
+      const zOff = Math.min(t * 1.25, w * 0.42);
+      pushPoly([[0, 0], [w, 0], [w, yB1], [zOff, yB1], [w, yT0], [w, h], [0, h], [0, yT0], [w - zOff, yT0], [0, yB1]]);
     } else if (ch === '-') {
       pushPoly([[0, yM0], [w, yM0], [w, yM1], [0, yM1]]);
     } else if (ch === '+') {

@@ -37,23 +37,72 @@ export function buildBladeAndRollers(params, kin) {
 
   // =========================================================================
   // 1. NON-PRINTED REFERENCE: Diamond Ring Blade (100% open center, X = 0)
+  //    Supports Taurus 3 "Magnificent 7" cross-sections: round, oval, flat,
+  //    teardrop (Mega #1045), and inverted-teardrop (Speed #1052).
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
-    addTorus(
-      mb,
-      0, 0, 0,
-      kin.bladePitchR,
-      kin.bladeRadialHeight * 0.5,
-      kin.bladeThickness * 0.5,
-      96,
-      16
-    );
+    const rOut = kin.bladeR;
+    const rIn = Math.max(10, kin.bladeInnerR);
+    const halfW = kin.bladeThickness * 0.5;
+    const profType = params.bladeProfile || 'round';
+
+    if (profType === 'flat') {
+      const ch = Math.min(0.12, halfW * 0.25, kin.bladeRadialHeight * 0.15);
+      addRevolveProfile(mb, [
+        { r: rIn + ch, z: -halfW },
+        { r: rOut - ch, z: -halfW },
+        { r: rOut, z: -halfW + ch },
+        { r: rOut, z: halfW - ch },
+        { r: rOut - ch, z: halfW },
+        { r: rIn + ch, z: halfW },
+        { r: rIn, z: halfW - ch },
+        { r: rIn, z: -halfW + ch }
+      ], { segments: 112, closedLoop: true });
+    } else if (profType === 'teardrop' || profType === 'inv-teardrop') {
+      // Teardrop (Mega #1045): round bulb OUT, pointed IN
+      // Inverted Teardrop (Speed #1052): round bulb IN, pointed OUT
+      const bulbR = halfW;
+      const tipHalfW = Math.max(0.14, halfW * 0.22);
+      const isInv = profType === 'inv-teardrop';
+      const rBulbCenter = isInv ? (rIn + bulbR) : (rOut - bulbR);
+      const rTip = isInv ? rOut : rIn;
+      const prof = [];
+      // 9-point semicircle on the bulb side
+      for (let i = 0; i <= 8; i++) {
+        const a = isInv
+          ? (Math.PI * 0.5 + (i / 8) * Math.PI)
+          : (-Math.PI * 0.5 + (i / 8) * Math.PI);
+        prof.push({
+          r: rBulbCenter + Math.cos(a) * bulbR,
+          z: Math.sin(a) * halfW
+        });
+      }
+      // Smooth taper to narrow tip
+      if (isInv) {
+        prof.push({ r: rTip, z: -tipHalfW });
+        prof.push({ r: rTip, z: tipHalfW });
+      } else {
+        prof.push({ r: rTip, z: tipHalfW });
+        prof.push({ r: rTip, z: -tipHalfW });
+      }
+      addRevolveProfile(mb, prof, { segments: 112, closedLoop: true });
+    } else {
+      addTorus(
+        mb,
+        0, 0, 0,
+        kin.bladePitchR,
+        kin.bladeRadialHeight * 0.5,
+        halfW,
+        112,
+        16
+      );
+    }
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
       id: 'ref_diamond_blade',
-      name: `Diamond Ring Blade (Ø${params.bladeOD.toFixed(0)} × ${params.bladeThickness.toFixed(1)} mm — Open Center)`,
+      name: `Diamond Ring Blade (Ø${params.bladeOD.toFixed(1)} × ${params.bladeThickness.toFixed(2)}×${params.bladeRadialHeight.toFixed(2)} mm ${profType})`,
       category: 'hardware',
       filename: 'ref_diamond_blade.stl',
       mesh: mb,
@@ -76,29 +125,28 @@ export function buildBladeAndRollers(params, kin) {
   }
 
   // =========================================================================
-  // 2. NON-PRINTED REFERENCE: Primary C-Loop U-Grooved Drive Belt (X = 0)
-  //    Starts beneath under-table pinch bridge (P1) -> bottom sump (P2) -> rear (P3 -> P_drive)
-  //    -> over top arch (P5) -> curved front splash guard (P6) -> outer return loop!
-  //    Built as a true 3-layer U-grooved profile cradling the diamond ring blade OD!
+  // 2. NON-PRINTED REFERENCE: Toothed Primary C-Loop U-Grooved Drive Belt (X = 0)
+  //    Inner face carries GT2 timing teeth meshing with P_drive (~186° omega-wrap!),
+  //    while outer face carries the 3-layer U-groove cradling the diamond ring blade OD!
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
     const outerGrooved = ensureCCW2D(cleanPoly2D(kin.primaryBelt.outerGroovedLoop, 1e-3));
     const outerFlat = ensureCCW2D(cleanPoly2D(kin.primaryBelt.outerLoop, 1e-3));
-    const inner = ensureCCW2D(cleanPoly2D(kin.primaryBelt.innerLoop, 1e-3));
+    const innerToothed = ensureCCW2D(cleanPoly2D(kin.primaryBelt.toothedInnerLoop || kin.primaryBelt.innerLoop, 1e-3));
     const grooveW = Math.min(kin.primaryBeltW - 2.2, kin.bladeThickness + 0.35);
     const cheekW = Math.max(1.0, (kin.primaryBeltW - grooveW) * 0.5);
 
     addStackedZLayers(mb, [
-      { zLow: 0, zHigh: cheekW, outer: outerGrooved, holes: [inner] },
-      { zLow: cheekW, zHigh: kin.primaryBeltW - cheekW, outer: outerFlat, holes: [inner] },
-      { zLow: kin.primaryBeltW - cheekW, zHigh: kin.primaryBeltW, outer: outerGrooved, holes: [inner] }
+      { zLow: 0, zHigh: cheekW, outer: outerGrooved, holes: [innerToothed] },
+      { zLow: cheekW, zHigh: kin.primaryBeltW - cheekW, outer: outerFlat, holes: [innerToothed] },
+      { zLow: kin.primaryBeltW - cheekW, zHigh: kin.primaryBeltW, outer: outerGrooved, holes: [innerToothed] }
     ]);
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
       id: 'ref_primary_c_belt',
-      name: `Primary C-Loop U-Grooved Drive Belt (~${Math.round(kin.primaryBelt.perimeterMm)} mm, ${kin.primaryBelt.wrapDeg.toFixed(0)}° wrap)`,
+      name: `Toothed Primary C-Loop Drive Belt (~${Math.round(kin.primaryBelt.perimeterMm)} mm, ${kin.primaryBelt.driveWrapDeg.toFixed(0)}° drive wrap)`,
       category: 'hardware',
       filename: 'ref_primary_c_belt.stl',
       mesh: mb,
@@ -116,47 +164,48 @@ export function buildBladeAndRollers(params, kin) {
   }
 
   // =========================================================================
-  // 3. PRINTABLE: Rear High-and-Dry Primary Belt Drive Pulley (P_drive at X = 0)
-  //    Keyed to drive shaft, drives the inner toothed/ribbed face of the C-belt!
-  //    Integrated inner-race standoff hub reaches straight to the inner drive bearing at spineInnerX,
-  //    eliminating any separate drive-pulley spacer sleeve!
+  // 3. PRINTABLE: High-and-Dry Rear TOOTHED Main Drive Gear (P_drive at X = 0)
+  //    Meshes directly with the toothed inner face of the Primary C-Belt across
+  //    ~185-200 deg of omega-wrap (~26 teeth engaged simultaneously for maximum torque!).
+  //    Integrated inner-race standoff hub reaches straight to spineInnerX!
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
     const w = kin.beltPulleyWidth;
-    const hubExtend = Math.max(1.8, (kin.spineInnerX + 0.15) - w * 0.5);
-    const totalW = w + hubExtend;
     const fl = 2.0;
-    const ch = 0.5;
-    const rFlange = kin.driveBeltFlangeR;
-    const rPitch = kin.driveBeltPulleyR;
+    const beltSlotW = Math.max(kin.primaryBeltW + 0.6, w - fl * 2);
+    const pulleyBodyW = beltSlotW + fl * 2;
+    const hubExtend = Math.max(1.8, (kin.spineInnerX + 0.15) - pulleyBodyW * 0.5);
     const boreR = kin.shaftSnugR;
+    const outerToothR = kin.driveBeltPulleyR - 0.254;
+    const flangeMargin = Math.max(1.8, kin.driveBeltFlangeR - outerToothR);
     const hubR = Math.max(
       boreR + 1.35,
-      Math.min(params.bearingID * 0.5 + 2.0, params.bearingOD * 0.5 - 1.8, rPitch - 1.5)
+      Math.min(params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.6, outerToothR - 2.2)
     );
 
-    addRevolveProfile(mb, [
-      { r: boreR, z: 0 },
-      { r: rFlange - ch, z: 0 },
-      { r: rFlange, z: ch },
-      { r: rFlange, z: fl },
-      { r: rPitch, z: fl + 0.6 },
-      { r: rPitch, z: w - fl - 0.6 },
-      { r: rFlange, z: w - fl },
-      { r: rFlange, z: w - ch },
-      { r: rFlange - ch, z: w },
-      { r: hubR, z: w },
-      { r: hubR, z: totalW - 0.35 },
-      { r: hubR - 0.35, z: totalW },
-      { r: boreR, z: totalW }
-    ], { segments: 64, closedLoop: true });
+    addToothedPulley(mb, {
+      cx: 0,
+      cy: 0,
+      zBase: 0,
+      teeth: kin.driveBeltTeeth,
+      pitch: kin.primaryBeltPitch,
+      toothDepth: 0.75,
+      beltWidth: beltSlotW,
+      flangeThick: fl,
+      flangeMargin,
+      boreR,
+      hubR,
+      hubHeight: hubExtend,
+      flangeSegs: 64,
+      boreSegs: 36
+    });
     mb.ensureOutwardWinding();
     mb.shiftToBedOrigin(true);
 
     parts.push(createPart({
       id: 'primary_belt_drive_pulley',
-      name: `Primary C-Belt Drive Pulley (Ø${params.driveWheelOD.toFixed(0)} mm, Rear Dry Drive)`,
+      name: `Toothed Primary C-Belt Drive Gear (${kin.driveBeltTeeth}T GT2, Ø${(kin.driveBeltPulleyR * 2).toFixed(1)} mm)`,
       category: 'drive',
       filename: '07_primary_belt_drive_pulley.stl',
       mesh: mb,
@@ -166,16 +215,16 @@ export function buildBladeAndRollers(params, kin) {
       roughness: 0.36,
       metalness: 0.14,
       assemblyTransform: {
-        position: [-w * 0.5, kin.pDrive.y, kin.pDrive.z],
+        position: [-pulleyBodyW * 0.5, kin.pDrive.y, kin.pDrive.z],
         rotation: [0, Math.PI * 0.5, 0]
       },
-      explodedOffset: [-24, 8, 0],
+      explodedOffset: [-24, 16, 0],
       animation: {
         axis: 'z',
-        pivot: [0, 0, w * 0.5],
+        pivot: [0, 0, pulleyBodyW * 0.5],
         speedMultiplier: -1.0
       },
-      printOrientationNote: 'Print flat on Z=0 (PETG/ASA, 5 walls, 40% infill). Integral +X inner-race boss centers P_drive on X=0 directly against the inner drive bearing — no separate drive spacer needed.'
+      printOrientationNote: `Print flat on Z=0 (PETG/ASA, 0.16 mm layers, 5 walls, 40% infill, ZERO supports). ${kin.driveBeltTeeth}T GT2 toothed drive gear engages ~${kin.primaryDriveEngagedTeeth} belt teeth via the rear omega-wrap loop; integral +X hub centers it against the inner drive bearing.`
     }));
   }
 
@@ -257,11 +306,12 @@ export function buildBladeAndRollers(params, kin) {
   };
 
   const idlerStations = [
-    { st: kin.p1, code: '09a', exp: [-30, -18, -8],  color: 0x14b8a6 },
-    { st: kin.p2, code: '09b', exp: [-30, 0, -24],   color: 0x14b8a6 },
-    { st: kin.p3, code: '09c', exp: [-30, 14, -12],  color: 0x14b8a6 },
-    { st: kin.p5, code: '09d', exp: [-30, 8, 36],    color: 0x06b6d4 },
-    { st: kin.p6, code: '09e', exp: [-30, -22, 26],  color: 0x06b6d4 }
+    { st: kin.p1, code: '09a', pNum: 1, exp: [-30, -18, -8],  color: 0x14b8a6 },
+    { st: kin.p2, code: '09b', pNum: 2, exp: [-30, 0, -24],   color: 0x14b8a6 },
+    { st: kin.p3, code: '09c', pNum: 3, exp: [-30, 14, -12],  color: 0x14b8a6 },
+    { st: kin.p4, code: '09d', pNum: 4, exp: [-30, 16, 4],    color: 0x14b8a6 },
+    { st: kin.p5, code: '09e', pNum: 5, exp: [-30, 8, 36],    color: 0x06b6d4 },
+    { st: kin.p6, code: '09f', pNum: 6, exp: [-30, -22, 26],  color: 0x06b6d4 }
   ];
 
   idlerStations.forEach(({ st, code, exp, color }) => {
@@ -315,8 +365,7 @@ export function buildBladeAndRollers(params, kin) {
     const rCapOut = Math.max(rBore + 1.3, Math.min(rFlange, kin.idlerPulleyBoreR - 0.45));
     const barrelLen = Math.max(2.0, params.bearingWidth - 0.25);
 
-    idlerStations.forEach(({ st, exp }, idx) => {
-      const pNum = idx < 3 ? idx + 1 : idx + 2;
+    idlerStations.forEach(({ st, pNum, exp }, idx) => {
       const targetWallX = st.role === 'tensioner' ? (kin.spineInnerX - 0.35) : kin.spineInnerX;
       const wallFaceX = targetWallX - 0.05;
       const flangeH = Math.max(1.4, wallFaceX - bearingRightX);
@@ -392,8 +441,7 @@ export function buildBladeAndRollers(params, kin) {
       Math.min(params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.5)
     );
 
-    idlerStations.forEach(({ st, exp }, idx) => {
-      const pNum = idx < 3 ? idx + 1 : idx + 2;
+    idlerStations.forEach(({ st, pNum, exp }, idx) => {
       const targetWallX = st.role === 'tensioner' ? (kin.spineInnerX - 0.35) : kin.spineInnerX;
       const spacerLen = Math.max(1.4, targetWallX - startX - 0.15);
       const mb = new ManifoldMeshBuilder();
@@ -424,7 +472,116 @@ export function buildBladeAndRollers(params, kin) {
   }
 
   // =========================================================================
-  // 7. NON-PRINTED REFERENCE: 7x Sealed Bearings & Stainless Drive Shaft / Axle Bolts
+  // 6b. PRINTABLE: 2x Omega-Wrap Backside Pinch Rollers (W_top, W_bot over 624ZZ!)
+  //     + 2x Inner-Race M4 Standoff Spacers + 2x Reference 624ZZ Bearings.
+  //     Deflect the outer return of the primary C-belt inward behind P4 so the
+  //     toothed belt wraps ~185-200 deg around P_drive for massive torque!
+  // =========================================================================
+  {
+    const wrapSpinRatio = kin.driveBeltPulleyR / kin.wrapRollerR;
+    const wrapW = kin.beltPulleyWidth;
+    const pocketD = Math.min(kin.wrapBearingW + 0.3, wrapW - 1.8);
+    const wrapStations = [
+      { st: kin.wTop, code: '19a', spCode: '19c', tag: 'top', exp: [-26, 20, 22] },
+      { st: kin.wBot, code: '19b', spCode: '19d', tag: 'bot', exp: [-26, 20, -18] }
+    ];
+
+    wrapStations.forEach(({ st, code, spCode, tag, exp }) => {
+      // Printable flanged smooth polymer roller over 624ZZ (4×13×5 mm)
+      const rmb = new ManifoldMeshBuilder();
+      addGroovedPulley(rmb, {
+        outerR: kin.wrapRollerFlangeR,
+        grooveR: kin.wrapRollerR,
+        width: wrapW,
+        flangeThick: 1.8,
+        grooveType: 'flat',
+        boreR: 4.1, // Clears M4 Nyloc nut / socket head while inner race clamps cleanly!
+        bearingPocketR: kin.wrapBearingPocketR,
+        bearingPocketDepth: pocketD,
+        doubleBearingPocket: false,
+        lipChamfer: 0.35,
+        segments: 48
+      });
+      rmb.ensureOutwardWinding();
+      rmb.shiftToBedOrigin(true);
+
+      parts.push(createPart({
+        id: st.id,
+        name: st.name,
+        category: 'drive',
+        filename: `${code}_${st.id}.stl`,
+        mesh: rmb,
+        printable: true,
+        qty: 1,
+        color: 0x38bdf8,
+        roughness: 0.36,
+        metalness: 0.14,
+        assemblyTransform: {
+          position: [-wrapW * 0.5, st.y, st.z],
+          rotation: [0, Math.PI * 0.5, 0]
+        },
+        explodedOffset: exp,
+        animation: {
+          axis: 'z',
+          pivot: [0, 0, wrapW * 0.5],
+          speedMultiplier: +wrapSpinRatio // Outside the belt -> spins opposite P_drive!
+        },
+        printOrientationNote: 'Print flat on Z=0 (bearing pocket faces UP — zero supports). Press one on-hand 624ZZ (4×13×5 mm) bearing in from the +X side.'
+      }));
+
+      // Printable M4 inner-race standoff sleeve centering roller on X = 0
+      const bearingRightX = wrapW * 0.5 - 0.1;
+      const spacerLen = Math.max(1.5, kin.spineInnerX - bearingRightX - 0.1);
+      const smb = new ManifoldMeshBuilder();
+      addTube(smb, 0, 0, 0, spacerLen, 3.45, kin.m4HoleR, 28, 0.25, 0.15);
+      smb.ensureOutwardWinding();
+      smb.shiftToBedOrigin(true);
+
+      parts.push(createPart({
+        id: `omega_wrap_spacer_${tag}`,
+        name: `Omega-Wrap Roller 624ZZ Standoff (${tag === 'top' ? 'Upper' : 'Lower'})`,
+        category: 'drive',
+        filename: `${spCode}_omega_wrap_spacer_${tag}.stl`,
+        mesh: smb,
+        printable: true,
+        qty: 1,
+        color: 0x0ea5e9,
+        roughness: 0.4,
+        metalness: 0.12,
+        assemblyTransform: {
+          position: [bearingRightX + 0.05, st.y, st.z],
+          rotation: [0, Math.PI * 0.5, 0]
+        },
+        explodedOffset: [exp[0] * 0.45, exp[1], exp[2]],
+        printOrientationNote: 'Print flat on Z=0. Presses strictly against the 624ZZ inner race to keep the omega-wrap roller spinning friction-free.'
+      }));
+
+      // Reference 624ZZ bearing
+      const bmb = new ManifoldMeshBuilder();
+      addTube(bmb, 0, 0, 0, kin.wrapBearingW, kin.wrapBearingOD * 0.5, kin.wrapBearingID * 0.5, 28, 0.25, 0.2);
+      bmb.ensureOutwardWinding();
+      parts.push(createPart({
+        id: `ref_bearing_wrap_${tag}`,
+        name: `Omega-Wrap Bearing 624ZZ (${tag === 'top' ? 'Upper' : 'Lower'})`,
+        category: 'hardware',
+        filename: `ref_bearing_wrap_${tag}.stl`,
+        mesh: bmb,
+        printable: false,
+        qty: 1,
+        color: 0x94a3b8,
+        roughness: 0.25,
+        metalness: 0.85,
+        assemblyTransform: {
+          position: [wrapW * 0.5 - kin.wrapBearingW - 0.1, st.y, st.z],
+          rotation: [0, Math.PI * 0.5, 0]
+        },
+        explodedOffset: [exp[0] * 0.75, exp[1], exp[2]]
+      }));
+    });
+  }
+
+  // =========================================================================
+  // 7. NON-PRINTED REFERENCE: 8x Sealed Bearings & Stainless Drive Shaft / Axle Bolts
   // =========================================================================
   const makeBearingRef = (id, name, xPos, yPos, zPos, expOffset) => {
     const mb = new ManifoldMeshBuilder();

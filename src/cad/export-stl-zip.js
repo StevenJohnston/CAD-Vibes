@@ -242,3 +242,45 @@ export function exportAssemblyZip(parts, opts = {}) {
   triggerBlobDownload(blob, zipFilename);
   return { zipFilename, fileCount: files.length, printableCount: printable.length };
 }
+
+/**
+ * Exports a suite of standalone calibration gauge boards into a lightweight ZIP archive.
+ */
+export function exportGaugeBoardsZip(gaugeParts, opts = {}) {
+  const {
+    zipFilename = `calibration_boards_${Date.now()}.zip`,
+    headerPrefix = 'Calibration Board',
+    readmeText = ''
+  } = opts;
+
+  const valid = (gaugeParts || []).filter(gp => gp && gp.mesh && gp.mesh.indices.length > 0);
+  const files = valid.map((gp, idx) => ({
+    name: gp.filename || `calibration_board_${String(idx + 1).padStart(2, '0')}.stl`,
+    data: gp.mesh.toBinarySTL(`${headerPrefix} - ${gp.name || `Board ${idx + 1}`} (mm)`)
+  }));
+
+  if (readmeText) {
+    files.push({ name: 'CALIBRATION_GUIDE.txt', data: readmeText });
+  } else if (valid.length > 0) {
+    const lines = [
+      'MODULAR 3D-PRINTER TOLERANCE CALIBRATION BOARDS',
+      '===============================================',
+      'All STLs are 100% watertight and pre-oriented flat on Z=0 (ZERO supports).',
+      'Print any individual board with your target nozzle, filament, and wall settings.',
+      '',
+      ...valid.map((gp, i) => {
+        const b = gp.bounds;
+        const related = (gp.meta?.relatedParts || [])
+          .map(rp => `     - ${rp.label}: ${rp.why}`)
+          .join('\n');
+        const relBlock = related ? `\n   Calibrates Parts:\n${related}` : '';
+        return `${i + 1}. ${gp.filename} (${b.sizeX.toFixed(1)} x ${b.sizeY.toFixed(1)} x ${b.sizeZ.toFixed(1)} mm)\n   ${gp.name}\n   ${gp.printOrientationNote || ''}${relBlock}\n`;
+      })
+    ];
+    files.push({ name: 'CALIBRATION_GUIDE.txt', data: lines.join('\n') });
+  }
+
+  const blob = createZipBlob(files);
+  triggerBlobDownload(blob, zipFilename);
+  return { zipFilename, fileCount: files.length, boardCount: valid.length };
+}

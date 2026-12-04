@@ -408,13 +408,18 @@ export class CADViewport {
         }
       }
     } else if (mode === 'gauge') {
+      const singleBoard = gaugeParts.length === 1;
       for (let i = 0; i < gaugeParts.length; i++) {
         const gp = gaugeParts[i];
         const geo = gp.mesh.toThreeBufferGeometry(false);
         const mat = this._createMaterial(gp, true);
         const holder = new THREE.Group();
         const at = gp.assemblyTransform;
-        holder.position.set(at.position[0], at.position[1], at.position[2]);
+        if (singleBoard) {
+          holder.position.set(0, 0, 0);
+        } else {
+          holder.position.set(at.position[0], at.position[1], at.position[2]);
+        }
         this._addPartVisual(gp, geo, mat, holder);
         this.partsGroup.add(holder);
       }

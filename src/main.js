@@ -10,6 +10,7 @@ import {
   exportSinglePartStl,
   exportPackedPlateStl,
   exportAssemblyZip,
+  exportGaugeBoardsZip,
   triggerBlobDownload
 } from './cad/export-stl-zip.js';
 
@@ -74,6 +75,9 @@ let stateParams = null;
 let assembly = null;
 let currentMode = 'assembled';
 let activePlateIndex = 0;
+let activeGaugeBoardIndex = -1; // -1 = All Boards gallery when multiple boards exist
+let selectedGaugePartId = null;
+let returnToGaugeBoardIndex = null;
 let inspectPartId = null;
 let showExtraOverlay = true;
 let rebuildTimer = null;
@@ -159,16 +163,21 @@ const els = {
   sliderExplode: document.getElementById('slider-explode'),
   valExplode: document.getElementById('val-explode'),
   selectInspectPart: document.getElementById('select-inspect-part'),
+  btnBackToGauge: document.getElementById('btn-back-to-gauge'),
   btnDownloadInspectStl: document.getElementById('btn-download-inspect-stl'),
   plateButtons: document.getElementById('plate-buttons'),
   bedFitPill: document.getElementById('bed-fit-pill'),
+  gaugeBoardButtons: document.getElementById('gauge-board-buttons'),
   gaugeSummaryText: document.getElementById('gauge-summary-text'),
+  btnDownloadActiveGauge: document.getElementById('btn-download-active-gauge'),
+  btnDownloadAllGauges: document.getElementById('btn-download-all-gauges'),
   btnWireframe: document.getElementById('btn-wireframe'),
 
   infoBanner: document.getElementById('info-banner'),
   infoBannerTitle: document.getElementById('info-banner-title'),
   infoBannerDims: document.getElementById('info-banner-dims'),
   infoBannerNote: document.getElementById('info-banner-note'),
+  infoBannerLinks: document.getElementById('info-banner-links'),
   warningsBanner: document.getElementById('warnings-banner'),
   hudMetricsBar: document.getElementById('hud-metrics-bar'),
 
@@ -222,6 +231,14 @@ const viewport = new CADViewport(els.viewportWrap, {
       if (part) {
         if (part.printable) inspectPartId = part.id;
         updateInfoBanner(part);
+        renderCurrentView(false);
+      }
+    } else if (currentMode === 'gauge') {
+      const gPart = assembly?.gauge?.parts?.find(p => p.id === partId);
+      if (gPart) {
+        selectedGaugePartId = gPart.id;
+        updateGaugeControls();
+        updateInfoBanner(gPart);
         renderCurrentView(false);
       }
     }
@@ -612,6 +629,9 @@ function selectProject(projectId, initialRawParams = null) {
   projectParamsCache.set(project.id, stateParams);
 
   activePlateIndex = 0;
+  activeGaugeBoardIndex = -1;
+  selectedGaugePartId = null;
+  returnToGaugeBoardIndex = null;
   inspectPartId = feats.defaultInspectPartId || null;
 
   mountProjectControls(project);
@@ -648,6 +668,7 @@ function rebuildAssembly(refitCamera = false) {
   updateHudAndBadges();
   updatePartDropdownAndBom();
   updatePlateButtons();
+  updateGaugeControls();
   renderCurrentView(refitCamera);
 }
 
@@ -716,6 +737,93 @@ function updatePlateButtons() {
     els.bedFitPill.className = fits
       ? 'px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-emerald-950/90 text-emerald-300 border border-emerald-500/40'
       : 'px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-rose-950/90 text-rose-300 border border-rose-500/50';
+  }
+}
+
+function getActiveGaugePart() {
+  const gParts = assembly?.gauge?.parts || [];
+  if (gParts.length === 0) return assembly?.gauge?.primaryPart || null;
+  if (activeGaugeBoardIndex >= 0 && activeGaugeBoardIndex < gParts.length) {
+    return gParts[activeGaugeBoardIndex];
+  }
+  if (selectedGaugePartId) {
+    const hit = gParts.find(p => p.id === selectedGaugePartId);
+    if (hit) return hit;
+  }
+  return assembly?.gauge?.primaryPart || gParts[0];
+}
+
+function updateGaugeControls() {
+  const gParts = assembly?.gauge?.parts || [];
+  const multi = gParts.length > 1;
+
+  if (activeGaugeBoardIndex >= gParts.length) {
+    activeGaugeBoardIndex = -1;
+  }
+  if (selectedGaugePartId && !gParts.some(p => p.id === selectedGaugePartId)) {
+    selectedGaugePartId = null;
+  }
+
+  els.gaugeBoardButtons.classList.toggle('hidden', !multi);
+  els.btnDownloadAllGauges.classList.toggle('hidden', !multi);
+
+  if (multi) {
+    els.gaugeBoardButtons.innerHTML = '';
+
+    const makeBtn = (label, title, isActive, onClick) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.title = title;
+      btn.className = isActive
+        ? 'px-2 py-0.5 rounded-lg bg-amber-600 text-white font-semibold text-[11px] transition'
+        : 'px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] transition';
+      btn.textContent = label;
+      btn.addEventListener('click', onClick);
+      return btn;
+    };
+
+    els.gaugeBoardButtons.appendChild(
+      makeBtn(`All (${gParts.length})`, 'Show all calibration boards in gallery layout', activeGaugeBoardIndex === -1, () => {
+        activeGaugeBoardIndex = -1;
+        selectedGaugePartId = null;
+        viewport.selectedPartId = null;
+        updateGaugeControls();
+        renderCurrentView(true);
+      })
+    );
+
+    gParts.forEach((gp, idx) => {
+      const shortLabel = gp.meta?.boardLabel || `B${idx + 1}`;
+      els.gaugeBoardButtons.appendChild(
+        makeBtn(shortLabel, gp.name, activeGaugeBoardIndex === idx, () => {
+          activeGaugeBoardIndex = idx;
+          selectedGaugePartId = gp.id;
+          viewport.selectedPartId = gp.id;
+          updateGaugeControls();
+          renderCurrentView(true);
+        })
+      );
+    });
+  }
+
+  const activeG = getActiveGaugePart();
+  const isSpecificBoard = multi && (activeGaugeBoardIndex >= 0 || Boolean(selectedGaugePartId));
+
+  if (isSpecificBoard && activeG) {
+    els.gaugeSummaryText.textContent = activeG.meta?.boardSummary || activeG.name;
+    const bNum = activeG.meta?.boardNumber ? `Board ${activeG.meta.boardNumber}` : 'Selected';
+    els.btnDownloadActiveGauge.textContent = `Download ${bNum} STL`;
+    els.btnDownloadActiveGauge.classList.remove('hidden');
+    els.btnExportGauge.textContent = `${bNum} STL`;
+  } else if (multi) {
+    els.gaugeSummaryText.textContent = assembly?.gauge?.summary || `${gParts.length} calibration boards`;
+    els.btnDownloadActiveGauge.classList.add('hidden');
+    els.btnExportGauge.textContent = `Gauges (${gParts.length} ZIP)`;
+  } else {
+    els.gaugeSummaryText.textContent = assembly?.gauge?.summary || '';
+    els.btnDownloadActiveGauge.textContent = 'Download Gauge STL';
+    els.btnDownloadActiveGauge.classList.toggle('hidden', !activeG);
+    els.btnExportGauge.textContent = 'Gauge STL';
   }
 }
 
@@ -811,12 +919,66 @@ function updatePartDropdownAndBom() {
 function updateInfoBanner(part) {
   if (!part) {
     els.infoBanner.classList.add('hidden');
+    els.infoBannerLinks.classList.add('hidden');
+    els.infoBannerLinks.innerHTML = '';
     return;
   }
   const b = part.bounds;
   els.infoBannerTitle.textContent = `${part.name}${part.printable ? '' : ' (Reference Hardware — Not Printed)'}`;
   els.infoBannerDims.textContent = `${b.sizeX.toFixed(1)} × ${b.sizeY.toFixed(1)} × ${b.sizeZ.toFixed(1)} mm`;
   els.infoBannerNote.textContent = part.printOrientationNote || (part.printable ? 'Print flat on Z=0.' : 'Excluded automatically from Print Bed & STL/ZIP exports.');
+
+  // Optional clickable Part Inspector links for calibration gauge boards
+  const related = part.meta?.relatedParts;
+  if (Array.isArray(related) && related.length > 0 && assembly?.parts) {
+    const validLinks = related.filter(rp => assembly.parts.some(p => p.id === rp.id && p.printable));
+    if (validLinks.length > 0) {
+      els.infoBannerLinks.innerHTML = '';
+      const hdr = document.createElement('div');
+      hdr.className = 'text-[10px] text-amber-300/95 font-semibold';
+      hdr.textContent = part.meta.calibratesDesc
+        ? `Useful for — ${part.meta.calibratesDesc}`
+        : 'Useful for these parts (click to inspect):';
+      els.infoBannerLinks.appendChild(hdr);
+
+      const grid = document.createElement('div');
+      grid.className = 'flex flex-wrap gap-1.5';
+      validLinks.forEach(rp => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.title = `${rp.why} — Click to open in Part Inspector`;
+        btn.className = 'group inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-sky-600/30 border border-slate-700 hover:border-sky-400/60 text-left transition';
+        const lbl = document.createElement('span');
+        lbl.className = 'text-[10px] font-semibold text-sky-300 group-hover:text-white';
+        lbl.textContent = rp.label;
+        const why = document.createElement('span');
+        why.className = 'text-[9px] text-slate-400 group-hover:text-slate-200 hidden sm:inline';
+        why.textContent = `· ${rp.why}`;
+        const arrow = document.createElement('span');
+        arrow.className = 'text-[10px] text-sky-400 group-hover:text-white ml-0.5';
+        arrow.textContent = '↗';
+        btn.append(lbl, why, arrow);
+        btn.addEventListener('click', () => {
+          const gParts = assembly?.gauge?.parts || [];
+          const idx = gParts.findIndex(gp => gp.id === part.id);
+          returnToGaugeBoardIndex = idx >= 0 ? idx : activeGaugeBoardIndex;
+          inspectPartId = rp.id;
+          els.selectInspectPart.value = rp.id;
+          setMode('part', true);
+        });
+        grid.appendChild(btn);
+      });
+      els.infoBannerLinks.appendChild(grid);
+      els.infoBannerLinks.classList.remove('hidden');
+    } else {
+      els.infoBannerLinks.classList.add('hidden');
+      els.infoBannerLinks.innerHTML = '';
+    }
+  } else {
+    els.infoBannerLinks.classList.add('hidden');
+    els.infoBannerLinks.innerHTML = '';
+  }
+
   els.infoBanner.classList.remove('hidden');
 }
 
@@ -833,11 +995,17 @@ function renderCurrentView(refitCamera = false) {
       ? assembly.createExtraOverlays()
       : [];
 
+  const allGaugeParts = assembly.gauge?.parts || [];
+  const visibleGaugeParts =
+    (activeGaugeBoardIndex >= 0 && activeGaugeBoardIndex < allGaugeParts.length)
+      ? [allGaugeParts[activeGaugeBoardIndex]]
+      : allGaugeParts;
+
   viewport.renderScene({
     mode: currentMode,
     parts: assembly.parts,
     packedBed: activePlate,
-    gaugeParts: assembly.gauge?.parts || [],
+    gaugeParts: visibleGaugeParts,
     inspectPartId,
     bedSize,
     refitCamera,
@@ -848,7 +1016,18 @@ function renderCurrentView(refitCamera = false) {
     const p = assembly.parts.find(x => x.id === inspectPartId);
     updateInfoBanner(p);
   } else if (currentMode === 'gauge') {
-    updateInfoBanner(assembly.gauge?.primaryPart || null);
+    const multi = allGaugeParts.length > 1;
+    const activeG = getActiveGaugePart();
+    if (!multi || activeGaugeBoardIndex >= 0 || selectedGaugePartId) {
+      updateInfoBanner(activeG);
+    } else {
+      els.infoBannerTitle.textContent = `${allGaugeParts.length} Standalone Multi-Step Calibration Boards`;
+      els.infoBannerDims.textContent = 'Click any board or use tabs above';
+      els.infoBannerNote.textContent = 'Each board is an independent, reusable Z=0 print-ready tolerance gauge STL. Select any board to see which Ring Saw parts it calibrates (with direct Part Inspector links) and download individually.';
+      els.infoBannerLinks.classList.add('hidden');
+      els.infoBannerLinks.innerHTML = '';
+      els.infoBanner.classList.remove('hidden');
+    }
   } else if (!viewport.selectedPartId) {
     els.infoBanner.classList.add('hidden');
   }
@@ -872,7 +1051,22 @@ function setMode(mode, refitCamera = true) {
   els.ctxBed.classList.toggle('hidden', mode !== 'bed');
   els.ctxGauge.classList.toggle('hidden', mode !== 'gauge');
 
+  if (mode !== 'part') {
+    returnToGaugeBoardIndex = null;
+  }
+  const showBack = mode === 'part' && returnToGaugeBoardIndex !== null && (assembly?.gauge?.parts?.length || 0) > 0;
+  els.btnBackToGauge.classList.toggle('hidden', !showBack);
+  if (showBack) {
+    const gPart = assembly.gauge.parts[returnToGaugeBoardIndex];
+    const bNum = gPart?.meta?.boardNumber;
+    els.btnBackToGauge.textContent = bNum ? `← Back to Board ${bNum}` : '← Back to Gauge';
+  }
+
   renderCurrentView(refitCamera);
+
+  if (mode === 'part') {
+    els.selectInspectPart.focus({ preventScroll: true });
+  }
 }
 
 // =========================================================================
@@ -969,10 +1163,55 @@ els.sliderExplode.addEventListener('input', () => {
   renderCurrentView(false);
 });
 
+els.btnBackToGauge.addEventListener('click', () => {
+  if (returnToGaugeBoardIndex !== null) {
+    activeGaugeBoardIndex = returnToGaugeBoardIndex;
+    const gPart = assembly?.gauge?.parts?.[activeGaugeBoardIndex];
+    selectedGaugePartId = gPart ? gPart.id : null;
+  }
+  returnToGaugeBoardIndex = null;
+  updateGaugeControls();
+  setMode('gauge', true);
+});
+
+function stepInspectPart(delta) {
+  const opts = els.selectInspectPart.options;
+  if (!opts || opts.length === 0) return;
+  const curIdx = Math.max(0, els.selectInspectPart.selectedIndex);
+  const nextIdx = (curIdx + delta + opts.length) % opts.length;
+  els.selectInspectPart.selectedIndex = nextIdx;
+  inspectPartId = els.selectInspectPart.value;
+  viewport.selectedPartId = inspectPartId;
+  renderCurrentView(true);
+}
+
 els.selectInspectPart.addEventListener('change', () => {
   inspectPartId = els.selectInspectPart.value;
   viewport.selectedPartId = inspectPartId;
   renderCurrentView(true);
+});
+
+els.selectInspectPart.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    stepInspectPart(+1);
+  } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+    e.preventDefault();
+    stepInspectPart(-1);
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (currentMode !== 'part') return;
+  const tag = (document.activeElement?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    stepInspectPart(+1);
+  } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+    e.preventDefault();
+    stepInspectPart(-1);
+  }
 });
 
 els.btnDownloadInspectStl.addEventListener('click', () => {
@@ -1051,13 +1290,40 @@ els.inputImportJson.addEventListener('change', async (e) => {
 });
 
 // Export Buttons
-els.btnExportGauge.addEventListener('click', () => {
-  if (!activeProject || !assembly?.gauge?.primaryPart) return;
+function downloadAllGaugeBoardsZip() {
+  if (!activeProject || !assembly?.gauge?.parts?.length) return;
+  const gParts = assembly.gauge.parts;
+  const res = exportGaugeBoardsZip(gParts, {
+    zipFilename: `${activeProject.id}_calibration_boards.zip`,
+    headerPrefix: activeProject.exportConfig?.gaugeHeaderPrefix || `${activeProject.shortName} Calibration`
+  });
+  showToast(`Downloaded ${res.zipFilename} (${res.boardCount} boards + guide)!`);
+}
+
+function downloadActiveGaugeBoardStl() {
+  if (!activeProject || !assembly?.gauge) return;
+  const target = getActiveGaugePart();
+  if (!target) return;
   const res = exportSinglePartStl(
-    assembly.gauge.primaryPart,
+    target,
     activeProject.exportConfig?.gaugeHeaderPrefix || `${activeProject.shortName} Calibration`
   );
   showToast(`Downloaded ${res.filename} (${(res.bytes / 1024).toFixed(1)} KB)`);
+}
+
+els.btnDownloadActiveGauge.addEventListener('click', downloadActiveGaugeBoardStl);
+els.btnDownloadAllGauges.addEventListener('click', downloadAllGaugeBoardsZip);
+
+els.btnExportGauge.addEventListener('click', () => {
+  if (!activeProject || !assembly?.gauge) return;
+  const gParts = assembly.gauge.parts || [];
+  const multi = gParts.length > 1;
+  const isSpecificBoard = multi && (activeGaugeBoardIndex >= 0 || Boolean(selectedGaugePartId));
+  if (multi && !isSpecificBoard) {
+    downloadAllGaugeBoardsZip();
+  } else {
+    downloadActiveGaugeBoardStl();
+  }
 });
 
 els.btnExportPlate.addEventListener('click', () => {
