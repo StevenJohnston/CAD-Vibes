@@ -52,6 +52,25 @@
     input[type=range] {
       accent-color: #38bdf8;
     }
+    input[type=color].cad-color-input {
+      -webkit-appearance: none;
+      appearance: none;
+      padding: 0;
+      border: 1px solid rgba(148, 163, 184, 0.5);
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type=color].cad-color-input::-webkit-color-swatch-wrapper {
+      padding: 0;
+    }
+    input[type=color].cad-color-input::-webkit-color-swatch {
+      border: none;
+      border-radius: 5px;
+    }
+    input[type=color].cad-color-input::-moz-color-swatch {
+      border: none;
+      border-radius: 5px;
+    }
     /* Compact collapsed left rail styling */
     #project-sidebar.is-collapsed {
       width: 3.75rem;
@@ -158,47 +177,49 @@
         </div>
       </div>
 
-      <!-- Top-Left Header & View Mode Switcher -->
-      <header class="absolute top-3.5 left-3.5 right-3.5 z-20 pointer-events-none flex flex-wrap items-start justify-between gap-2.5">
-        <div class="flex items-center gap-2 pointer-events-auto">
-          <!-- Mobile Projects Sidebar Toggle -->
-          <button id="mobile-projects-btn" class="lg:hidden bg-slate-900/90 hover:bg-slate-800 text-slate-200 px-2.5 py-2 rounded-xl text-xs font-semibold shadow-lg border border-slate-700/70 flex items-center gap-1.5">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"></path>
-            </svg>
-            <span>Projects</span>
-          </button>
+      <!-- Top Overlay Stack: Header + Context Toolbar + Info & Warnings Banners (never overlap on wrap) -->
+      <div class="absolute top-3.5 left-3.5 right-3.5 z-20 pointer-events-none flex flex-col gap-2">
+        <!-- Top Header & View Mode Switcher -->
+        <header class="flex flex-wrap items-start justify-between gap-2">
+          <div class="flex items-center gap-2 pointer-events-auto">
+            <!-- Mobile Projects Sidebar Toggle -->
+            <button id="mobile-projects-btn" class="lg:hidden bg-slate-900/90 hover:bg-slate-800 text-slate-200 px-2.5 py-2 rounded-xl text-xs font-semibold shadow-lg border border-slate-700/70 flex items-center gap-1.5">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"></path>
+              </svg>
+              <span>Projects</span>
+            </button>
 
-          <!-- Active Project Brand Card -->
-          <div class="bg-slate-900/85 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-slate-700/60 shadow-xl flex items-center gap-3">
-            <div id="project-icon-wrap" class="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-300 flex items-center justify-center text-slate-950 shadow-md shrink-0"></div>
-            <div>
-              <div class="flex items-center gap-2">
-                <h1 id="project-title" class="text-xs sm:text-sm font-bold tracking-wide text-white leading-tight">Parametric 3D CAD Studio</h1>
-                <span id="manifold-badge" class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-emerald-950/90 text-emerald-300 border border-emerald-500/40">Watertight</span>
+            <!-- Active Project Brand Card -->
+            <div class="bg-slate-900/85 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-slate-700/60 shadow-xl flex items-center gap-3">
+              <div id="project-icon-wrap" class="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-300 flex items-center justify-center text-slate-950 shadow-md shrink-0"></div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <h1 id="project-title" class="text-xs sm:text-sm font-bold tracking-wide text-white leading-tight">Parametric 3D CAD Studio</h1>
+                  <span id="manifold-badge" class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-emerald-950/90 text-emerald-300 border border-emerald-500/40">Watertight</span>
+                </div>
+                <p id="project-subtitle" class="text-[10px] text-slate-400">Parametric 3D-Printable Mechanical Assembly (Z-up mm)</p>
               </div>
-              <p id="project-subtitle" class="text-[10px] text-slate-400">Parametric 3D-Printable Mechanical Assembly (Z-up mm)</p>
             </div>
           </div>
-        </div>
 
-        <!-- View Mode Tabs -->
-        <nav class="pointer-events-auto bg-slate-900/85 backdrop-blur-md p-1 rounded-2xl border border-slate-700/60 shadow-xl flex items-center gap-1 flex-wrap">
-          <button data-mode="assembled" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Assembled</button>
-          <button data-mode="exploded" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Exploded</button>
-          <button data-mode="part" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Part Inspector</button>
-          <button data-mode="bed" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Print Bed</button>
-          <button data-mode="gauge" id="tab-mode-gauge" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Tolerance Gauge</button>
-        </nav>
+          <!-- View Mode Tabs -->
+          <nav class="pointer-events-auto bg-slate-900/85 backdrop-blur-md p-1 rounded-2xl border border-slate-700/60 shadow-xl flex items-center gap-1 flex-wrap">
+            <button data-mode="assembled" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Assembled</button>
+            <button data-mode="exploded" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Exploded</button>
+            <button data-mode="part" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Part Inspector</button>
+            <button data-mode="bed" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Print Bed</button>
+            <button data-mode="gauge" id="tab-mode-gauge" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Tolerance Gauge</button>
+          </nav>
 
-        <!-- Mobile Right Controls Sidebar Toggle -->
-        <button id="mobile-sidebar-btn" class="lg:hidden pointer-events-auto bg-sky-600 hover:bg-sky-500 text-white px-3 py-2 rounded-xl text-xs font-semibold shadow-lg border border-sky-400/50">
-          Controls
-        </button>
-      </header>
+          <!-- Mobile Right Controls Sidebar Toggle -->
+          <button id="mobile-sidebar-btn" class="lg:hidden pointer-events-auto bg-sky-600 hover:bg-sky-500 text-white px-3 py-2 rounded-xl text-xs font-semibold shadow-lg border border-sky-400/50">
+            Controls
+          </button>
+        </header>
 
-      <!-- Context Toolbar (Below top bar) -->
-      <div class="absolute top-20 left-3.5 z-20 pointer-events-none flex flex-col gap-2 max-w-[calc(100%-1.75rem)]">
+        <!-- Context Toolbar & Info Banner Column -->
+        <div class="flex flex-col items-start gap-2">
         <div class="pointer-events-auto bg-slate-900/80 backdrop-blur-md px-2.5 py-1.5 rounded-xl border border-slate-700/60 shadow-lg flex flex-wrap items-center gap-2 text-[11px]">
           <!-- Assembled / Exploded Controls -->
           <div id="ctx-assembled" class="flex flex-wrap items-center gap-2">
@@ -270,25 +291,106 @@
             <button data-cam="top" class="cam-btn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-mono">Top</button>
             <button id="btn-wireframe" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-mono border border-slate-700">Wire</button>
           </div>
+
+          <!-- Piece Visibility & Color History Controls -->
+          <div id="ctx-piece-tools" class="flex items-center gap-1 pl-1.5 border-l border-slate-700">
+            <button id="btn-toggle-hidden-parts" type="button" title="Toggle Hidden Pieces list" class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-semibold transition inline-flex items-center gap-1">
+              <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                <line x1="1" y1="1" x2="23" y2="23"></line>
+              </svg>
+              <span>Hidden</span>
+              <span id="hidden-parts-badge" class="px-1 rounded bg-slate-700/90 text-slate-300 font-mono text-[9px]">0</span>
+            </button>
+            <button id="btn-undo-part-action" type="button" disabled title="Undo last hide/color action (Ctrl+Z)" class="px-1.5 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 border border-slate-700 text-[10px] font-semibold transition inline-flex items-center gap-1">
+              <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5"></path>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M20 20v-7a4 4 0 0 0-4-4H4"></path>
+              </svg>
+              <span>Undo</span>
+            </button>
+            <button id="btn-reset-part-overrides" type="button" disabled title="Reset all hidden pieces and custom colors" class="px-1.5 py-0.5 rounded-lg bg-slate-800 hover:bg-rose-950/70 hover:text-rose-200 hover:border-rose-500/40 disabled:opacity-40 disabled:cursor-not-allowed text-slate-300 border border-slate-700 text-[10px] font-semibold transition">
+              Reset All
+            </button>
+          </div>
         </div>
 
         <!-- Selected Part / Mode Info Banner -->
-        <div id="info-banner" class="hidden pointer-events-auto bg-slate-900/85 backdrop-blur-md px-3 py-2 rounded-xl border border-slate-700/60 shadow-lg max-w-xl text-[11px]">
+        <div id="info-banner" class="hidden pointer-events-auto bg-slate-900/85 backdrop-blur-md px-3 py-2 rounded-xl border border-slate-700/60 shadow-lg max-w-[min(36rem,100%)] text-[11px]">
           <div class="flex items-center justify-between gap-3">
-            <span id="info-banner-title" class="font-bold text-white"></span>
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span id="info-banner-title" class="font-bold text-white truncate"></span>
+              <span id="info-banner-layer" title="Click again without moving camera to select the next piece behind" class="hidden px-1.5 py-0.5 rounded-md bg-sky-500/20 text-sky-300 border border-sky-400/40 font-mono text-[9px] font-semibold shrink-0"></span>
+            </div>
             <span id="info-banner-dims" class="font-mono text-cyan-300 shrink-0"></span>
           </div>
           <p id="info-banner-note" class="text-[10px] text-slate-400 mt-0.5 leading-snug"></p>
+
+          <!-- Selected Piece Hide & Color Controls -->
+          <div id="info-banner-actions" class="hidden mt-2 pt-2 border-t border-slate-700/70 flex flex-wrap items-center gap-2">
+            <button id="btn-hide-selected" type="button" title="Hide selected piece (H)" class="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 text-[10px] font-semibold transition inline-flex items-center gap-1">
+              <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                <line x1="1" y1="1" x2="23" y2="23"></line>
+              </svg>
+              <span>Hide Piece</span>
+            </button>
+
+            <div class="inline-flex items-center gap-1.5 bg-slate-950/70 border border-slate-700/70 rounded-lg px-2 py-0.5">
+              <label for="input-part-color" class="text-[10px] text-slate-300 font-medium cursor-pointer">Color:</label>
+              <input id="input-part-color" type="color" value="#64748b" title="Pick custom color for selected piece" class="cad-color-input w-5 h-5 rounded">
+              <div id="part-color-swatches" class="inline-flex items-center gap-1 pl-1 border-l border-slate-700/80"></div>
+              <button id="btn-reset-part-color" type="button" title="Restore this piece's default color" class="hidden ml-0.5 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[9px] font-medium transition">Default</button>
+            </div>
+          </div>
+
           <div id="info-banner-links" class="hidden mt-2 pt-2 border-t border-slate-700/70 space-y-1.5"></div>
         </div>
 
         <!-- Warnings Banner -->
         <div id="warnings-banner" class="hidden pointer-events-auto bg-amber-950/90 border border-amber-500/50 text-amber-200 px-3 py-1.5 rounded-xl text-[11px] max-w-lg shadow-lg"></div>
+        </div>
       </div>
 
-      <!-- Bottom Telemetry HUD (rendered dynamically per project) -->
-      <footer class="absolute bottom-3.5 left-3.5 right-3.5 z-20 pointer-events-none flex items-end justify-between gap-2">
-        <div id="hud-metrics-bar" class="pointer-events-auto bg-slate-900/85 backdrop-blur-md px-3 py-2 rounded-2xl border border-slate-700/60 shadow-xl flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]"></div>
+      <!-- Bottom Overlay Stack: Hidden Pieces Panel + Telemetry HUD (stacked so they never overlap) -->
+      <footer class="absolute bottom-3.5 left-3.5 right-3.5 z-20 pointer-events-none flex flex-col items-end gap-2">
+        <!-- Floating Hidden Pieces Panel -->
+        <section id="hidden-parts-panel" aria-label="Hidden Pieces List" class="hidden pointer-events-auto w-64 max-w-full bg-slate-900/92 backdrop-blur-md border border-slate-700/70 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-[11px]">
+          <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-950/60">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                <line x1="1" y1="1" x2="23" y2="23"></line>
+              </svg>
+              <span class="font-bold text-slate-100 truncate">Hidden List</span>
+              <span id="hidden-panel-count" class="px-1.5 py-0.25 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono text-[10px]">0</span>
+            </div>
+            <button id="btn-close-hidden-panel" type="button" title="Close hidden list" class="w-5 h-5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">✕</button>
+          </div>
+
+          <div id="hidden-parts-list" class="p-2 space-y-1.5 max-h-40 overflow-y-auto"></div>
+
+          <div class="px-2.5 py-2 border-t border-slate-800 bg-slate-950/60 flex items-center gap-1.5">
+            <button id="btn-panel-undo" type="button" disabled title="Undo last hide, unhide, color, or reset action (Ctrl+Z)" class="flex-1 py-1 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 border border-slate-700 text-[10px] font-semibold transition inline-flex items-center justify-center gap-1">
+              <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5"></path>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M20 20v-7a4 4 0 0 0-4-4H4"></path>
+              </svg>
+              <span>Undo Last</span>
+            </button>
+            <button id="btn-panel-reset-all" type="button" disabled title="Unhide all hidden pieces and restore all default colors" class="flex-1 py-1 px-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-rose-200 border border-rose-500/40 text-[10px] font-semibold transition">
+              Reset All
+            </button>
+          </div>
+        </section>
+
+        <!-- Bottom Telemetry HUD (rendered dynamically per project) -->
+        <div class="w-full flex items-end justify-between gap-2">
+          <div id="hud-metrics-bar" class="pointer-events-auto bg-slate-900/85 backdrop-blur-md px-3 py-2 rounded-2xl border border-slate-700/60 shadow-xl flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]"></div>
+        </div>
       </footer>
 
       <!-- Toast Notification -->

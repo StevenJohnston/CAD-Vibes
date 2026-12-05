@@ -25,14 +25,21 @@ export class CADViewport {
     this.explodeFactor = 1.0;
     this.animationSpeed = 3.2; // rad/s base drive speed
     this.selectedPartId = null;
+    this.hiddenPartIds = new Set();
+    this.colorOverrides = new Map();
 
     this._animatedEntries = [];
     this._pickableMeshes = [];
+    this._partMeshesById = new Map();
+    this._passedThroughIds = new Set();
+    this._cameraMovedSincePick = true;
     this._clock = new THREE.Clock();
     this._animId = null;
     this._bedGridGroup = null;
     this._lastBedConfig = { width: 340, depth: 320, height: 340 };
     this._pointerDownPos = null;
+    this._boundWindowPointerMove = null;
+    this._boundWindowPointerUp = null;
 
     this._initScene();
     this._bindEvents();
@@ -101,16 +108,88 @@ export class CADViewport {
     }
   }
 
+  resetClickThrough() {
+    this._passedThroughIds.clear();
+    this._cameraMovedSincePick = true;
+  }
+
+  _getResolvedColor(part) {
+    if (this.colorOverrides && this.colorOverrides.has(part.id)) {
+      return this.colorOverrides.get(part.id);
+    }
+    return part.color;
+  }
+
+  /**
+   * Immediately updates the rendered material color of a part in place (no geometry rebuild).
+   * @param {string} partId
+   * @param {number} colorHex
+   */
+  setPartColor(partId, colorHex) {
+    const meshes = this._partMeshesById.get(partId);
+    if (!meshes) return;
+    for (let i = 0; i < meshes.length; i++) {
+      const mat = meshes[i].material;
+      if (mat && mat.color) {
+        mat.color.setHex(colorHex);
+      }
+    }
+  }
+
   _bindEvents() {
     const dom = this.renderer.domElement;
+
     dom.addEventListener('pointerdown', (e) => {
-      this._pointerDownPos = { x: e.clientX, y: e.clientY };
+      this._pointerDownPos = {
+        x: e.clientX,
+        y: e.clientY,
+        button: e.button,
+        pointerType: e.pointerType
+      };
     });
+
+    this._boundWindowPointerMove = (e) => {
+      if (!this._pointerDownPos) return;
+      const dist = Math.hypot(e.clientX - this._pointerDownPos.x, e.clientY - this._pointerDownPos.y);
+      if (dist > 5) {
+        this._cameraMovedSincePick = true;
+        this._passedThroughIds.clear();
+      }
+    };
+    window.addEventListener('pointermove', this._boundWindowPointerMove);
+
+    this._boundWindowPointerUp = (e) => {
+      if (e.target !== dom) {
+        this._pointerDownPos = null;
+      }
+    };
+    window.addEventListener('pointerup', this._boundWindowPointerUp);
+
+    dom.addEventListener('wheel', () => {
+      this._cameraMovedSincePick = true;
+      this._passedThroughIds.clear();
+    }, { passive: true });
+
+    dom.addEventListener('touchstart', (e) => {
+      if (e.touches && e.touches.length > 1) {
+        this._cameraMovedSincePick = true;
+        this._passedThroughIds.clear();
+      }
+    }, { passive: true });
+
     dom.addEventListener('pointerup', (e) => {
       if (!this._pointerDownPos || !this.onSelectPart) return;
-      const dist = Math.hypot(e.clientX - this._pointerDownPos.x, e.clientY - this._pointerDownPos.y);
+      const down = this._pointerDownPos;
       this._pointerDownPos = null;
-      if (dist > 5 || this._pickableMeshes.length === 0) return;
+
+      const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+      if (dist > 5) {
+        this._cameraMovedSincePick = true;
+        this._passedThroughIds.clear();
+        return;
+      }
+      if (down.pointerType === 'mouse' && down.button !== 0) return;
+      if (this._pickableMeshes.length === 0) return;
 
       const rect = dom.getBoundingClientRect();
       const ndc = new THREE.Vector2(
@@ -120,9 +199,71 @@ export class CADViewport {
       const raycaster = new THREE.Raycaster();
       raycaster.setFromCamera(ndc, this.camera);
       const hits = raycaster.intersectObjects(this._pickableMeshes, false);
-      if (hits.length > 0 && hits[0].object.userData.partId) {
-        this.onSelectPart(hits[0].object.userData.partId);
+
+      // Deduplicate hit parts front-to-back along the click ray
+      const orderedPartIds = [];
+      const seen = new Set();
+      for (let i = 0; i < hits.length; i++) {
+        const pid = hits[i].object.userData.partId;
+        if (pid && !seen.has(pid)) {
+          seen.add(pid);
+          orderedPartIds.push(pid);
+        }
       }
+
+      if (orderedPartIds.length === 0) {
+        this._passedThroughIds.clear();
+        this._cameraMovedSincePick = false;
+        this.onSelectPart(null, { hitStack: [], layerIndex: -1 });
+        return;
+      }
+
+      // Layered click-through: if the camera hasn't moved, click through the already-selected piece
+      // (and any outer pieces already clicked through) to reach arbitrarily deep layers behind it.
+      let chosenId = orderedPartIds[0];
+      if (this._cameraMovedSincePick) {
+        this._passedThroughIds.clear();
+        this._cameraMovedSincePick = false;
+        chosenId = orderedPartIds[0];
+      } else {
+        const selIdx = this.selectedPartId ? orderedPartIds.indexOf(this.selectedPartId) : -1;
+        if (selIdx >= 0) {
+          for (let i = 0; i <= selIdx; i++) {
+            this._passedThroughIds.add(orderedPartIds[i]);
+          }
+          let nextId = null;
+          for (let i = selIdx + 1; i < orderedPartIds.length; i++) {
+            if (!this._passedThroughIds.has(orderedPartIds[i])) {
+              nextId = orderedPartIds[i];
+              break;
+            }
+          }
+          if (nextId) {
+            chosenId = nextId;
+          } else {
+            // Reached the deepest layer along this ray — wrap around to the frontmost piece
+            this._passedThroughIds.clear();
+            chosenId = orderedPartIds[0];
+          }
+        } else {
+          const hasPassedInRay = orderedPartIds.some(id => this._passedThroughIds.has(id));
+          if (hasPassedInRay) {
+            const nextUnpassed = orderedPartIds.find(id => !this._passedThroughIds.has(id));
+            if (nextUnpassed) {
+              chosenId = nextUnpassed;
+            } else {
+              this._passedThroughIds.clear();
+              chosenId = orderedPartIds[0];
+            }
+          } else {
+            this._passedThroughIds.clear();
+            chosenId = orderedPartIds[0];
+          }
+        }
+      }
+
+      const layerIndex = orderedPartIds.indexOf(chosenId);
+      this.onSelectPart(chosenId, { hitStack: orderedPartIds, layerIndex });
     });
   }
 
@@ -206,7 +347,7 @@ export class CADViewport {
     const transparent = baseOpacity < 0.99;
 
     return new THREE.MeshStandardMaterial({
-      color: part.color,
+      color: this._getResolvedColor(part),
       roughness: isCutawayGhost ? 0.25 : part.roughness,
       metalness: isCutawayGhost ? 0.05 : part.metalness,
       transparent,
@@ -223,13 +364,37 @@ export class CADViewport {
     parent.add(mesh);
     this._pickableMeshes.push(mesh);
 
+    let list = this._partMeshesById.get(part.id);
+    if (!list) {
+      list = [];
+      this._partMeshesById.set(part.id, list);
+    }
+    list.push(mesh);
+
     if (this.selectedPartId && part.id === this.selectedPartId && !this.showWireframe) {
       const edgeGeo = new THREE.EdgesGeometry(geo, 32);
       const edgeLine = new THREE.LineSegments(
         edgeGeo,
-        new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.65 })
+        new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85 })
       );
       parent.add(edgeLine);
+
+      // In assembly views, also add a faint see-through X-ray outline so pieces selected
+      // behind outer layers remain clearly visible through occluding geometry.
+      if (this.mode === 'assembled' || this.mode === 'exploded') {
+        const xrayLine = new THREE.LineSegments(
+          edgeGeo.clone(),
+          new THREE.LineBasicMaterial({
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0.28,
+            depthTest: false,
+            depthWrite: false
+          })
+        );
+        xrayLine.renderOrder = 999;
+        parent.add(xrayLine);
+      }
     }
     return mesh;
   }
@@ -246,6 +411,8 @@ export class CADViewport {
    * @param {object} [payload.bedSize]      - { width, depth, height }
    * @param {boolean} [payload.refitCamera=false]
    * @param {Array<THREE.Object3D>} [payload.extraCadObjects] - Optional CAD Z-up helper visuals (e.g. water level plane)
+   * @param {Set<string>} [payload.hiddenPartIds] - Optional set of part IDs hidden in assembled/exploded views
+   * @param {Map<string, number>} [payload.colorOverrides] - Optional map of partId -> hex color override
    */
   renderScene(payload) {
     const {
@@ -256,14 +423,24 @@ export class CADViewport {
       inspectPartId = null,
       bedSize = this._lastBedConfig,
       refitCamera = false,
-      extraCadObjects = []
+      extraCadObjects = [],
+      hiddenPartIds,
+      colorOverrides
     } = payload;
 
     this.mode = mode;
+    if (hiddenPartIds instanceof Set) {
+      this.hiddenPartIds = hiddenPartIds;
+    }
+    if (colorOverrides instanceof Map) {
+      this.colorOverrides = colorOverrides;
+    }
+
     this._disposeGroup(this.partsGroup);
     this._disposeGroup(this.overlayGroup);
     this._animatedEntries = [];
     this._pickableMeshes = [];
+    this._partMeshesById.clear();
 
     this._rebuildBedGrid(bedSize.width, bedSize.depth, bedSize.height, mode === 'bed');
 
@@ -273,6 +450,7 @@ export class CADViewport {
       for (let i = 0; i < parts.length; i++) {
         const part = parts[i];
         if (!part.printable && !this.showHardware) continue;
+        if (this.hiddenPartIds && this.hiddenPartIds.has(part.id)) continue;
         if (!part.mesh || part.mesh.indices.length === 0) continue;
 
         const at = part.assemblyTransform;
@@ -454,6 +632,7 @@ export class CADViewport {
   setCameraPreset(preset) {
     const box = new THREE.Box3().setFromObject(this.partsGroup);
     if (box.isEmpty()) return;
+    this.resetClickThrough();
     const dirs = {
       iso: new THREE.Vector3(0.92, 0.72, 1.15),
       front: new THREE.Vector3(0.0, 0.18, 1.0),
@@ -467,6 +646,7 @@ export class CADViewport {
 
   fitCameraToBox(box, rawViewDir, margin = 1.18, minDist = 50) {
     if (!this.camera || !this.controls || !box || box.isEmpty()) return;
+    this.resetClickThrough();
     this.resize();
     const center = new THREE.Vector3();
     box.getCenter(center);
@@ -538,6 +718,8 @@ export class CADViewport {
   dispose() {
     if (this._animId !== null) cancelAnimationFrame(this._animId);
     if (this._resizeObserver) this._resizeObserver.disconnect();
+    if (this._boundWindowPointerMove) window.removeEventListener('pointermove', this._boundWindowPointerMove);
+    if (this._boundWindowPointerUp) window.removeEventListener('pointerup', this._boundWindowPointerUp);
     this._disposeGroup(this.partsGroup);
     this._disposeGroup(this.overlayGroup);
     this._disposeGroup(this._bedGridGroup);

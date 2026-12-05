@@ -70,6 +70,7 @@ const hiddenOverrides = loadHiddenOverrides();
 let showHiddenProjects = false;
 
 const projectParamsCache = new Map();
+const projectDisplayStateCache = new Map();
 let activeProject = null;
 let stateParams = null;
 let assembly = null;
@@ -81,6 +82,52 @@ let returnToGaugeBoardIndex = null;
 let inspectPartId = null;
 let showExtraOverlay = true;
 let rebuildTimer = null;
+let lastPickMeta = null;
+let hiddenPanelOpen = false;
+let activeColorUndoSession = null;
+
+const QUICK_COLOR_SWATCHES = [
+  { name: 'Sky', hex: 0x38bdf8 },
+  { name: 'Emerald', hex: 0x34d399 },
+  { name: 'Amber', hex: 0xfbbf24 },
+  { name: 'Rose', hex: 0xf43f5e },
+  { name: 'Violet', hex: 0xa78bfa },
+  { name: 'Orange', hex: 0xfb923c },
+  { name: 'Silver', hex: 0xe2e8f0 },
+  { name: 'Slate', hex: 0x64748b }
+];
+
+function getActiveDisplayState() {
+  if (!activeProject) {
+    return { hiddenPartIds: new Set(), colorOverrides: new Map(), history: [] };
+  }
+  let st = projectDisplayStateCache.get(activeProject.id);
+  if (!st) {
+    st = {
+      hiddenPartIds: new Set(),
+      colorOverrides: new Map(),
+      history: []
+    };
+    projectDisplayStateCache.set(activeProject.id, st);
+  }
+  return st;
+}
+
+function hexIntToCss(hexInt) {
+  return `#${((Number(hexInt) || 0) >>> 0).toString(16).padStart(6, '0')}`;
+}
+
+function cssHexToInt(cssStr) {
+  const cleaned = String(cssStr || '').replace(/^#/, '').trim();
+  const parsed = parseInt(cleaned, 16);
+  return Number.isFinite(parsed) ? (parsed & 0xffffff) : 0x64748b;
+}
+
+function getResolvedPartColor(part) {
+  if (!part) return 0x64748b;
+  const st = getActiveDisplayState();
+  return st.colorOverrides.has(part.id) ? st.colorOverrides.get(part.id) : part.color;
+}
 
 // Active project dynamic control bindings (cleared & rebuilt on project switch)
 const presetSelectMap = new Map();
@@ -173,11 +220,31 @@ const els = {
   btnDownloadAllGauges: document.getElementById('btn-download-all-gauges'),
   btnWireframe: document.getElementById('btn-wireframe'),
 
+  ctxPieceTools: document.getElementById('ctx-piece-tools'),
+  btnToggleHiddenParts: document.getElementById('btn-toggle-hidden-parts'),
+  hiddenPartsBadge: document.getElementById('hidden-parts-badge'),
+  btnUndoPartAction: document.getElementById('btn-undo-part-action'),
+  btnResetPartOverrides: document.getElementById('btn-reset-part-overrides'),
+
   infoBanner: document.getElementById('info-banner'),
   infoBannerTitle: document.getElementById('info-banner-title'),
+  infoBannerLayer: document.getElementById('info-banner-layer'),
   infoBannerDims: document.getElementById('info-banner-dims'),
   infoBannerNote: document.getElementById('info-banner-note'),
+  infoBannerActions: document.getElementById('info-banner-actions'),
+  btnHideSelected: document.getElementById('btn-hide-selected'),
+  inputPartColor: document.getElementById('input-part-color'),
+  partColorSwatches: document.getElementById('part-color-swatches'),
+  btnResetPartColor: document.getElementById('btn-reset-part-color'),
   infoBannerLinks: document.getElementById('info-banner-links'),
+
+  hiddenPartsPanel: document.getElementById('hidden-parts-panel'),
+  hiddenPanelCount: document.getElementById('hidden-panel-count'),
+  btnCloseHiddenPanel: document.getElementById('btn-close-hidden-panel'),
+  hiddenPartsList: document.getElementById('hidden-parts-list'),
+  btnPanelUndo: document.getElementById('btn-panel-undo'),
+  btnPanelResetAll: document.getElementById('btn-panel-reset-all'),
+
   warningsBanner: document.getElementById('warnings-banner'),
   hudMetricsBar: document.getElementById('hud-metrics-bar'),
 
@@ -224,7 +291,28 @@ function showToast(msg, isError = false) {
 // Three.js Viewport Instance
 // =========================================================================
 const viewport = new CADViewport(els.viewportWrap, {
-  onSelectPart(partId) {
+  onSelectPart(partId, pickMeta = null) {
+    activeColorUndoSession = null;
+    lastPickMeta = pickMeta;
+
+    if (!partId) {
+      if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed') {
+        if (viewport.selectedPartId !== null) {
+          viewport.selectedPartId = null;
+          updateInfoBanner(null);
+          renderCurrentView(false);
+        }
+      } else if (currentMode === 'gauge') {
+        if (selectedGaugePartId !== null) {
+          selectedGaugePartId = null;
+          viewport.selectedPartId = null;
+          updateGaugeControls();
+          renderCurrentView(false);
+        }
+      }
+      return;
+    }
+
     viewport.selectedPartId = partId;
     if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed') {
       const part = assembly?.parts.find(p => p.id === partId);
@@ -244,6 +332,384 @@ const viewport = new CADViewport(els.viewportWrap, {
     }
   }
 });
+
+// =========================================================================
+// Piece Visibility, Custom Colors, Hidden List, Undo & Reset All
+// =========================================================================
+function getPartById(partId) {
+  if (!partId || !assembly?.parts) return null;
+  return assembly.parts.find(p => p.id === partId) || null;
+}
+
+function getActiveEditablePart() {
+  if (!assembly?.parts) return null;
+  if (currentMode === 'part') {
+    return getPartById(inspectPartId);
+  }
+  if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed') {
+    return getPartById(viewport.selectedPartId);
+  }
+  return null;
+}
+
+function formatHistoryEntryLabel(entry) {
+  if (!entry) return '';
+  if (entry.type === 'hide') return `Hide "${entry.partName}"`;
+  if (entry.type === 'unhide') return `Unhide "${entry.partName}"`;
+  if (entry.type === 'color') {
+    return entry.nextHasOverride
+      ? `Recolor "${entry.partName}"`
+      : `Reset color of "${entry.partName}"`;
+  }
+  if (entry.type === 'resetAll') return 'Reset all hidden & colors';
+  return 'Last action';
+}
+
+function syncPartColorSwatchesInDom(partId, hexInt) {
+  const css = hexIntToCss(hexInt);
+  document.querySelectorAll(`[data-part-swatch-id="${CSS.escape(partId)}"]`).forEach(el => {
+    el.style.backgroundColor = css;
+  });
+}
+
+function updateSelectedPartActionBar(part) {
+  const isAssemblyPart = Boolean(part && assembly?.parts?.some(p => p.id === part.id));
+  const showActions = isAssemblyPart && (
+    currentMode === 'assembled' ||
+    currentMode === 'exploded' ||
+    currentMode === 'part' ||
+    currentMode === 'bed'
+  );
+
+  els.infoBannerActions.classList.toggle('hidden', !showActions);
+  if (!showActions) return;
+
+  const canHide = currentMode === 'assembled' || currentMode === 'exploded';
+  els.btnHideSelected.classList.toggle('hidden', !canHide);
+
+  const st = getActiveDisplayState();
+  const hasOverride = st.colorOverrides.has(part.id);
+  const resolved = getResolvedPartColor(part);
+  els.inputPartColor.value = hexIntToCss(resolved);
+  els.btnResetPartColor.classList.toggle('hidden', !hasOverride);
+
+  // Highlight active quick swatch if it matches
+  els.partColorSwatches.querySelectorAll('button[data-swatch-hex]').forEach(btn => {
+    const swHex = parseInt(btn.dataset.swatchHex, 10);
+    const active = swHex === resolved;
+    btn.classList.toggle('ring-2', active);
+    btn.classList.toggle('ring-white', active);
+    btn.classList.toggle('scale-110', active);
+  });
+}
+
+function updatePieceOverridesUI() {
+  const st = getActiveDisplayState();
+  const allParts = assembly?.parts || [];
+  const hiddenParts = allParts.filter(p => st.hiddenPartIds.has(p.id));
+  const hiddenCount = hiddenParts.length;
+  const colorCount = st.colorOverrides.size;
+  const canUndo = st.history.length > 0;
+  const canReset = hiddenCount > 0 || colorCount > 0;
+  const isAsmOrExp = currentMode === 'assembled' || currentMode === 'exploded';
+
+  // Toolbar visibility & badge
+  const showTools = currentMode !== 'gauge';
+  els.ctxPieceTools.classList.toggle('hidden', !showTools);
+  els.btnToggleHiddenParts.classList.toggle('hidden', !isAsmOrExp);
+
+  els.hiddenPartsBadge.textContent = String(hiddenCount);
+  els.hiddenPartsBadge.className = hiddenCount > 0
+    ? 'px-1 rounded bg-amber-500/25 text-amber-300 font-mono text-[9px]'
+    : 'px-1 rounded bg-slate-700/90 text-slate-300 font-mono text-[9px]';
+  els.btnToggleHiddenParts.className = hiddenPanelOpen && isAsmOrExp
+    ? 'px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/50 text-[10px] font-semibold transition inline-flex items-center gap-1'
+    : hiddenCount > 0
+      ? 'px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-200 border border-amber-500/35 text-[10px] font-semibold transition inline-flex items-center gap-1'
+      : 'px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-semibold transition inline-flex items-center gap-1';
+
+  const lastEntry = canUndo ? st.history[st.history.length - 1] : null;
+  const undoTitle = lastEntry ? `Undo: ${formatHistoryEntryLabel(lastEntry)} (Ctrl+Z)` : 'Nothing to undo';
+
+  els.btnUndoPartAction.disabled = !canUndo;
+  els.btnUndoPartAction.title = undoTitle;
+  els.btnPanelUndo.disabled = !canUndo;
+  els.btnPanelUndo.title = undoTitle;
+
+  const resetTitle = canReset
+    ? `Reset ${hiddenCount} hidden piece(s) and ${colorCount} custom color(s)`
+    : 'No hidden pieces or custom colors to reset';
+  els.btnResetPartOverrides.disabled = !canReset;
+  els.btnResetPartOverrides.title = resetTitle;
+  els.btnPanelResetAll.disabled = !canReset;
+  els.btnPanelResetAll.title = resetTitle;
+
+  // Floating Hidden List panel
+  els.hiddenPanelCount.textContent = String(hiddenCount);
+  const showPanel = hiddenPanelOpen && isAsmOrExp;
+  els.hiddenPartsPanel.classList.toggle('hidden', !showPanel);
+
+  els.hiddenPartsList.innerHTML = '';
+  if (hiddenParts.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'px-2 py-4 text-center text-[10px] text-slate-500 leading-relaxed';
+    empty.textContent = 'No hidden pieces. Click a piece in the 3D view and press Hide Piece.';
+    els.hiddenPartsList.appendChild(empty);
+  } else {
+    hiddenParts.forEach(part => {
+      const row = document.createElement('div');
+      row.className = 'flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl bg-slate-950/75 border border-slate-800/90 hover:border-slate-700 transition';
+
+      const left = document.createElement('div');
+      left.className = 'flex items-center gap-2 min-w-0';
+
+      const swatch = document.createElement('span');
+      swatch.className = 'w-2.5 h-2.5 rounded-full shrink-0 border border-white/25';
+      swatch.dataset.partSwatchId = part.id;
+      swatch.style.backgroundColor = hexIntToCss(getResolvedPartColor(part));
+
+      const name = document.createElement('span');
+      name.className = 'text-[11px] text-slate-200 truncate';
+      name.title = part.name;
+      name.textContent = part.name;
+
+      left.append(swatch, name);
+      if (!part.printable) {
+        const refTag = document.createElement('span');
+        refTag.className = 'text-[9px] font-mono px-1 rounded bg-slate-800 text-slate-400 shrink-0';
+        refTag.textContent = 'Ref';
+        left.appendChild(refTag);
+      }
+
+      const unhideBtn = document.createElement('button');
+      unhideBtn.type = 'button';
+      unhideBtn.title = `Unhide ${part.name}`;
+      unhideBtn.className = 'px-2 py-0.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/40 text-sky-200 border border-sky-500/35 text-[10px] font-semibold transition inline-flex items-center gap-1 shrink-0';
+      unhideBtn.innerHTML = `<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+        <circle cx="12" cy="12" r="3"></circle>
+      </svg><span>Unhide</span>`;
+      unhideBtn.addEventListener('click', () => unhidePart(part.id));
+
+      row.append(left, unhideBtn);
+      els.hiddenPartsList.appendChild(row);
+    });
+  }
+}
+
+function hidePart(partId) {
+  const part = getPartById(partId);
+  if (!part) return;
+  const st = getActiveDisplayState();
+  if (st.hiddenPartIds.has(partId)) return;
+
+  activeColorUndoSession = null;
+  st.hiddenPartIds.add(partId);
+  st.history.push({ type: 'hide', partId, partName: part.name });
+
+  if (viewport.selectedPartId === partId) {
+    viewport.selectedPartId = null;
+    lastPickMeta = null;
+    updateInfoBanner(null);
+  }
+
+  hiddenPanelOpen = true;
+  renderCurrentView(false);
+  updatePieceOverridesUI();
+  updatePartDropdownAndBom();
+  showToast(`Hidden "${part.name}"`);
+}
+
+function unhidePart(partId) {
+  const part = getPartById(partId);
+  const st = getActiveDisplayState();
+  if (!st.hiddenPartIds.has(partId)) return;
+
+  activeColorUndoSession = null;
+  st.hiddenPartIds.delete(partId);
+  st.history.push({ type: 'unhide', partId, partName: part ? part.name : partId });
+
+  renderCurrentView(false);
+  updatePieceOverridesUI();
+  updatePartDropdownAndBom();
+  if (part) showToast(`Unhid "${part.name}"`);
+}
+
+function applyPartColor(partId, hexInt, { live = false } = {}) {
+  const part = getPartById(partId);
+  if (!part) return;
+  const st = getActiveDisplayState();
+
+  const normalizedHex = (Number(hexInt) || 0) & 0xffffff;
+  const prevHasOverride = st.colorOverrides.has(partId);
+  const prevColor = prevHasOverride ? st.colorOverrides.get(partId) : part.color;
+
+  if (live) {
+    if (activeColorUndoSession && activeColorUndoSession.partId === partId) {
+      activeColorUndoSession.entry.nextColor = normalizedHex;
+    } else {
+      const entry = {
+        type: 'color',
+        partId,
+        partName: part.name,
+        prevHasOverride,
+        prevColor,
+        nextHasOverride: true,
+        nextColor: normalizedHex
+      };
+      st.history.push(entry);
+      activeColorUndoSession = { partId, entry };
+    }
+  } else {
+    activeColorUndoSession = null;
+    if (prevHasOverride && prevColor === normalizedHex) return;
+    st.history.push({
+      type: 'color',
+      partId,
+      partName: part.name,
+      prevHasOverride,
+      prevColor,
+      nextHasOverride: true,
+      nextColor: normalizedHex
+    });
+  }
+
+  st.colorOverrides.set(partId, normalizedHex);
+  viewport.colorOverrides = st.colorOverrides;
+  viewport.setPartColor(partId, normalizedHex);
+  syncPartColorSwatchesInDom(partId, normalizedHex);
+  updateSelectedPartActionBar(part);
+  updatePieceOverridesUI();
+}
+
+function resetSinglePartColor(partId) {
+  const part = getPartById(partId);
+  if (!part) return;
+  const st = getActiveDisplayState();
+  if (!st.colorOverrides.has(partId)) return;
+
+  activeColorUndoSession = null;
+  const prevColor = st.colorOverrides.get(partId);
+  st.colorOverrides.delete(partId);
+  st.history.push({
+    type: 'color',
+    partId,
+    partName: part.name,
+    prevHasOverride: true,
+    prevColor,
+    nextHasOverride: false,
+    nextColor: part.color
+  });
+
+  viewport.colorOverrides = st.colorOverrides;
+  viewport.setPartColor(partId, part.color);
+  syncPartColorSwatchesInDom(partId, part.color);
+  updateSelectedPartActionBar(part);
+  updatePieceOverridesUI();
+  showToast(`Restored default color for "${part.name}"`);
+}
+
+function resetAllPartOverrides() {
+  const st = getActiveDisplayState();
+  if (st.hiddenPartIds.size === 0 && st.colorOverrides.size === 0) return;
+
+  activeColorUndoSession = null;
+  st.history.push({
+    type: 'resetAll',
+    prevHiddenIds: Array.from(st.hiddenPartIds),
+    prevColorOverrides: Array.from(st.colorOverrides.entries())
+  });
+
+  st.hiddenPartIds.clear();
+  st.colorOverrides.clear();
+  viewport.resetClickThrough();
+
+  renderCurrentView(false);
+  updatePieceOverridesUI();
+  updatePartDropdownAndBom();
+  const activePart = getActiveEditablePart();
+  if (activePart) updateSelectedPartActionBar(activePart);
+  showToast('Reset all hidden pieces and custom colors');
+}
+
+function undoLastPartAction() {
+  const st = getActiveDisplayState();
+  if (st.history.length === 0) return;
+
+  activeColorUndoSession = null;
+  const entry = st.history.pop();
+  const label = formatHistoryEntryLabel(entry);
+
+  if (entry.type === 'hide') {
+    st.hiddenPartIds.delete(entry.partId);
+    if (currentMode === 'assembled' || currentMode === 'exploded') {
+      const p = getPartById(entry.partId);
+      if (p) {
+        viewport.selectedPartId = p.id;
+        lastPickMeta = null;
+        updateInfoBanner(p);
+      }
+    }
+    renderCurrentView(false);
+    updatePartDropdownAndBom();
+  } else if (entry.type === 'unhide') {
+    st.hiddenPartIds.add(entry.partId);
+    if (viewport.selectedPartId === entry.partId) {
+      viewport.selectedPartId = null;
+      lastPickMeta = null;
+      updateInfoBanner(null);
+    }
+    renderCurrentView(false);
+    updatePartDropdownAndBom();
+  } else if (entry.type === 'color') {
+    const part = getPartById(entry.partId);
+    if (entry.prevHasOverride) {
+      st.colorOverrides.set(entry.partId, entry.prevColor);
+    } else {
+      st.colorOverrides.delete(entry.partId);
+    }
+    const restoredHex = entry.prevHasOverride ? entry.prevColor : (part ? part.color : 0x64748b);
+    viewport.colorOverrides = st.colorOverrides;
+    viewport.setPartColor(entry.partId, restoredHex);
+    syncPartColorSwatchesInDom(entry.partId, restoredHex);
+    const activePart = getActiveEditablePart();
+    if (activePart) updateSelectedPartActionBar(activePart);
+  } else if (entry.type === 'resetAll') {
+    st.hiddenPartIds = new Set(entry.prevHiddenIds || []);
+    st.colorOverrides = new Map(entry.prevColorOverrides || []);
+    if (viewport.selectedPartId && st.hiddenPartIds.has(viewport.selectedPartId)) {
+      viewport.selectedPartId = null;
+      lastPickMeta = null;
+      updateInfoBanner(null);
+    }
+    renderCurrentView(false);
+    updatePartDropdownAndBom();
+    const activePart = getActiveEditablePart();
+    if (activePart) updateSelectedPartActionBar(activePart);
+  }
+
+  updatePieceOverridesUI();
+  showToast(`Undid: ${label}`);
+}
+
+function mountQuickColorSwatches() {
+  els.partColorSwatches.innerHTML = '';
+  QUICK_COLOR_SWATCHES.forEach(sw => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.title = sw.name;
+    btn.dataset.swatchHex = String(sw.hex);
+    btn.className = 'w-3.5 h-3.5 rounded-full border border-white/30 hover:scale-110 transition cursor-pointer';
+    btn.style.backgroundColor = hexIntToCss(sw.hex);
+    btn.addEventListener('click', () => {
+      const part = getActiveEditablePart();
+      if (!part) return;
+      applyPartColor(part.id, sw.hex, { live: false });
+    });
+    els.partColorSwatches.appendChild(btn);
+  });
+}
+mountQuickColorSwatches();
 
 // =========================================================================
 // Left Project Sidebar & Hidden-Projects Controls
@@ -565,6 +1031,10 @@ function clearActiveProject() {
   activeProject = null;
   stateParams = null;
   assembly = null;
+  lastPickMeta = null;
+  activeColorUndoSession = null;
+  hiddenPanelOpen = false;
+  viewport.resetClickThrough();
   document.title = 'Parametric 3D CAD Studio';
   els.projectTitle.textContent = 'Parametric 3D CAD Studio';
   els.projectSubtitle.textContent = 'Select a project from the sidebar';
@@ -574,6 +1044,7 @@ function clearActiveProject() {
   els.printablePartsList.innerHTML = '';
   els.hardwareBomList.innerHTML = '';
   els.emptyWorkspace.classList.remove('hidden');
+  updatePieceOverridesUI();
   viewport.renderScene({ mode: 'assembled', parts: [], refitCamera: false });
 }
 
@@ -582,11 +1053,14 @@ function selectProject(projectId, initialRawParams = null) {
   if (!project) return;
 
   activeProject = project;
+  lastPickMeta = null;
+  activeColorUndoSession = null;
   els.emptyWorkspace.classList.add('hidden');
 
   // Stop live animation when switching projects so labels stay synced
   viewport.animateParts = false;
   viewport.selectedPartId = null;
+  viewport.resetClickThrough();
 
   // Header & document title (never leaks hidden projects when another is active)
   const accent = ACCENT_STYLES[project.accent] || ACCENT_STYLES.sky;
@@ -669,6 +1143,7 @@ function rebuildAssembly(refitCamera = false) {
   updatePartDropdownAndBom();
   updatePlateButtons();
   updateGaugeControls();
+  updatePieceOverridesUI();
   renderCurrentView(refitCamera);
 }
 
@@ -846,13 +1321,17 @@ function updatePartDropdownAndBom() {
   els.selectInspectPart.value = inspectPartId || '';
 
   // Parts & BOM sidebar list
+  const displayState = getActiveDisplayState();
   els.partsCountLabel.textContent = `${printableParts.length} printable STLs • ${assembly.packedPlates.plateCount} plate(s)`;
   els.printablePartsList.innerHTML = '';
 
   printableParts.forEach(part => {
     const v = valMap.get(part.id);
+    const isHidden = displayState.hiddenPartIds.has(part.id);
     const card = document.createElement('div');
-    card.className = 'bg-slate-950/75 hover:bg-slate-900 border border-slate-800 hover:border-sky-500/50 rounded-xl p-2.5 flex items-center justify-between gap-2 transition cursor-pointer';
+    card.className = isHidden
+      ? 'bg-slate-950/45 hover:bg-slate-900 border border-dashed border-amber-500/40 rounded-xl p-2.5 flex items-center justify-between gap-2 transition cursor-pointer opacity-75'
+      : 'bg-slate-950/75 hover:bg-slate-900 border border-slate-800 hover:border-sky-500/50 rounded-xl p-2.5 flex items-center justify-between gap-2 transition cursor-pointer';
 
     const left = document.createElement('div');
     left.className = 'min-w-0';
@@ -860,11 +1339,19 @@ function updatePartDropdownAndBom() {
     title.className = 'text-[11px] font-semibold text-slate-100 truncate flex items-center gap-1.5';
     const swatch = document.createElement('span');
     swatch.className = 'w-2.5 h-2.5 rounded-full shrink-0 border border-white/20';
-    swatch.style.backgroundColor = `#${part.color.toString(16).padStart(6, '0')}`;
+    swatch.dataset.partSwatchId = part.id;
+    swatch.style.backgroundColor = hexIntToCss(getResolvedPartColor(part));
     const nameSpan = document.createElement('span');
     nameSpan.className = 'truncate';
     nameSpan.textContent = part.name;
     title.append(swatch, nameSpan);
+
+    if (isHidden) {
+      const hiddenBadge = document.createElement('span');
+      hiddenBadge.className = 'text-[9px] font-mono uppercase px-1 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0';
+      hiddenBadge.textContent = 'Hidden';
+      title.appendChild(hiddenBadge);
+    }
 
     const sub = document.createElement('div');
     sub.className = 'text-[10px] font-mono text-slate-400 mt-0.5';
@@ -873,6 +1360,28 @@ function updatePartDropdownAndBom() {
 
     const actions = document.createElement('div');
     actions.className = 'flex items-center gap-1 shrink-0';
+
+    const visBtn = document.createElement('button');
+    visBtn.type = 'button';
+    visBtn.title = isHidden ? `Unhide ${part.name}` : `Hide ${part.name} in assembly`;
+    visBtn.className = isHidden
+      ? 'p-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40 transition'
+      : 'p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-100 transition';
+    visBtn.innerHTML = isHidden
+      ? `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+           <path stroke-linecap="round" stroke-linejoin="round" d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+           <path stroke-linecap="round" stroke-linejoin="round" d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+           <line x1="1" y1="1" x2="23" y2="23"></line>
+         </svg>`
+      : `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+           <path stroke-linecap="round" stroke-linejoin="round" d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+           <circle cx="12" cy="12" r="3"></circle>
+         </svg>`;
+    visBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (isHidden) unhidePart(part.id);
+      else hidePart(part.id);
+    });
 
     const inspectBtn = document.createElement('button');
     inspectBtn.className = 'px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-[10px] font-semibold';
@@ -893,7 +1402,7 @@ function updatePartDropdownAndBom() {
       showToast(`Downloaded ${res.filename} (${(res.bytes / 1024).toFixed(1)} KB)`);
     });
 
-    actions.append(inspectBtn, stlBtn);
+    actions.append(visBtn, inspectBtn, stlBtn);
     card.append(left, actions);
     card.addEventListener('click', () => {
       inspectPartId = part.id;
@@ -921,6 +1430,8 @@ function updatePartDropdownAndBom() {
 function updateInfoBanner(part) {
   if (!part) {
     els.infoBanner.classList.add('hidden');
+    els.infoBannerLayer.classList.add('hidden');
+    els.infoBannerActions.classList.add('hidden');
     els.infoBannerLinks.classList.add('hidden');
     els.infoBannerLinks.innerHTML = '';
     return;
@@ -929,6 +1440,24 @@ function updateInfoBanner(part) {
   els.infoBannerTitle.textContent = `${part.name}${part.printable ? '' : ' (Reference Hardware — Not Printed)'}`;
   els.infoBannerDims.textContent = `${b.sizeX.toFixed(1)} × ${b.sizeY.toFixed(1)} × ${b.sizeZ.toFixed(1)} mm`;
   els.infoBannerNote.textContent = part.printOrientationNote || (part.printable ? 'Print flat on Z=0.' : 'Excluded automatically from Print Bed & STL/ZIP exports.');
+
+  // Show layered click-through depth badge when multiple overlapping layers were under the click ray
+  const showLayerBadge =
+    (currentMode === 'assembled' || currentMode === 'exploded') &&
+    lastPickMeta &&
+    Array.isArray(lastPickMeta.hitStack) &&
+    lastPickMeta.hitStack.length > 1 &&
+    lastPickMeta.layerIndex >= 0 &&
+    lastPickMeta.hitStack[lastPickMeta.layerIndex] === part.id;
+
+  if (showLayerBadge) {
+    els.infoBannerLayer.textContent = `Layer ${lastPickMeta.layerIndex + 1}/${lastPickMeta.hitStack.length}`;
+    els.infoBannerLayer.classList.remove('hidden');
+  } else {
+    els.infoBannerLayer.classList.add('hidden');
+  }
+
+  updateSelectedPartActionBar(part);
 
   // Optional clickable Part Inspector links for calibration gauge boards
   const related = part.meta?.relatedParts;
@@ -1003,6 +1532,8 @@ function renderCurrentView(refitCamera = false) {
       ? [allGaugeParts[activeGaugeBoardIndex]]
       : allGaugeParts;
 
+  const displayState = getActiveDisplayState();
+
   viewport.renderScene({
     mode: currentMode,
     parts: assembly.parts,
@@ -1011,7 +1542,9 @@ function renderCurrentView(refitCamera = false) {
     inspectPartId,
     bedSize,
     refitCamera,
-    extraCadObjects
+    extraCadObjects,
+    hiddenPartIds: displayState.hiddenPartIds,
+    colorOverrides: displayState.colorOverrides
   });
 
   if (currentMode === 'part') {
@@ -1026,6 +1559,8 @@ function renderCurrentView(refitCamera = false) {
       els.infoBannerTitle.textContent = `${allGaugeParts.length} Standalone Multi-Step Calibration Boards`;
       els.infoBannerDims.textContent = 'Click any board or use tabs above';
       els.infoBannerNote.textContent = 'Each board is an independent, reusable Z=0 print-ready tolerance gauge STL. Select any board to see which Ring Saw parts it calibrates (with direct Part Inspector links) and download individually.';
+      els.infoBannerLayer.classList.add('hidden');
+      els.infoBannerActions.classList.add('hidden');
       els.infoBannerLinks.classList.add('hidden');
       els.infoBannerLinks.innerHTML = '';
       els.infoBanner.classList.remove('hidden');
@@ -1037,7 +1572,10 @@ function renderCurrentView(refitCamera = false) {
 
 function setMode(mode, refitCamera = true) {
   currentMode = mode;
+  lastPickMeta = null;
+  activeColorUndoSession = null;
   viewport.selectedPartId = mode === 'part' ? inspectPartId : null;
+  viewport.resetClickThrough();
 
   els.modeTabs.forEach(btn => {
     const active = btn.dataset.mode === mode;
@@ -1064,6 +1602,7 @@ function setMode(mode, refitCamera = true) {
     els.btnBackToGauge.textContent = bNum ? `← Back to Board ${bNum}` : '← Back to Gauge';
   }
 
+  updatePieceOverridesUI();
   renderCurrentView(refitCamera);
 
   if (mode === 'part') {
@@ -1156,6 +1695,81 @@ els.btnWireframe.addEventListener('click', () => {
     ? 'px-1.5 py-0.5 rounded bg-sky-600 text-white text-[10px] font-mono border border-sky-400'
     : 'px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-mono border border-slate-700';
   renderCurrentView(false);
+});
+
+// Piece Visibility, Custom Color, Hidden List, Undo & Reset All Wiring
+els.btnHideSelected.addEventListener('click', () => {
+  const part = getActiveEditablePart();
+  if (!part) return;
+  if (currentMode === 'assembled' || currentMode === 'exploded') {
+    hidePart(part.id);
+  }
+});
+
+els.inputPartColor.addEventListener('input', () => {
+  const part = getActiveEditablePart();
+  if (!part) return;
+  applyPartColor(part.id, cssHexToInt(els.inputPartColor.value), { live: true });
+});
+
+els.inputPartColor.addEventListener('change', () => {
+  activeColorUndoSession = null;
+});
+
+els.btnResetPartColor.addEventListener('click', () => {
+  const part = getActiveEditablePart();
+  if (!part) return;
+  resetSinglePartColor(part.id);
+});
+
+els.btnToggleHiddenParts.addEventListener('click', () => {
+  hiddenPanelOpen = !hiddenPanelOpen;
+  updatePieceOverridesUI();
+});
+
+els.btnCloseHiddenPanel.addEventListener('click', () => {
+  hiddenPanelOpen = false;
+  updatePieceOverridesUI();
+});
+
+els.btnUndoPartAction.addEventListener('click', undoLastPartAction);
+els.btnPanelUndo.addEventListener('click', undoLastPartAction);
+els.btnResetPartOverrides.addEventListener('click', resetAllPartOverrides);
+els.btnPanelResetAll.addEventListener('click', resetAllPartOverrides);
+
+window.addEventListener('keydown', (e) => {
+  const tag = (document.activeElement?.tagName || '').toLowerCase();
+  const isTextField = tag === 'input' || tag === 'textarea' || tag === 'select';
+
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
+    if (isTextField && document.activeElement?.type !== 'color' && document.activeElement?.type !== 'checkbox' && document.activeElement?.type !== 'range') {
+      return;
+    }
+    const st = getActiveDisplayState();
+    if (st.history.length > 0) {
+      e.preventDefault();
+      undoLastPartAction();
+    }
+    return;
+  }
+
+  if (isTextField) return;
+
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'h') {
+    if ((currentMode === 'assembled' || currentMode === 'exploded') && viewport.selectedPartId) {
+      e.preventDefault();
+      hidePart(viewport.selectedPartId);
+    }
+  } else if (e.key === 'Escape') {
+    if ((currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed') && viewport.selectedPartId) {
+      e.preventDefault();
+      viewport.selectedPartId = null;
+      lastPickMeta = null;
+      viewport.resetClickThrough();
+      updateInfoBanner(null);
+      renderCurrentView(false);
+    }
+  }
 });
 
 els.sliderExplode.addEventListener('input', () => {
