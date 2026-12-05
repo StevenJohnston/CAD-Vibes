@@ -12,13 +12,15 @@ import { windowDuctProject } from './window-duct/index.js';
 import { angleIzerProject } from './angle-izer/index.js';
 import { foilApplicatorProject } from './foil-applicator/index.js';
 import { ringSawProject } from './ring-saw/index.js';
+import { vacuumValveProject } from './vacuum-valve/index.js';
 
 export const PROJECTS = [
   inlayTrayProject,
   windowDuctProject,
   angleIzerProject,
   foilApplicatorProject,
-  ringSawProject
+  ringSawProject,
+  vacuumValveProject
 ];
 
 export function getProjectById(id) {

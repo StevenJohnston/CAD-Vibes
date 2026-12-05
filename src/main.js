@@ -720,7 +720,9 @@ function updatePlateButtons() {
     btn.className = active
       ? 'px-2 py-0.5 rounded-lg bg-sky-600 text-white font-semibold text-[11px] transition'
       : 'px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] transition';
-    btn.textContent = `P${idx + 1} (${pl.partCount})`;
+    btn.textContent = pl.plateLabel
+      ? `P${idx + 1}: ${pl.plateLabel} (${pl.partCount})`
+      : `P${idx + 1} (${pl.partCount})`;
     btn.addEventListener('click', () => {
       activePlateIndex = idx;
       updatePlateButtons();
@@ -1333,9 +1335,11 @@ els.btnExportPlate.addEventListener('click', () => {
   const exp = activeProject.exportConfig || {};
   const total = assembly.packedPlates.plateCount;
   const res = exportPackedPlateStl(plate, {
-    stlHeader: exp.plateStlHeader ? exp.plateStlHeader(activePlateIndex, total) : `${activeProject.name} Plate ${activePlateIndex + 1}/${total} (mm)`,
+    stlHeader: exp.plateStlHeader
+      ? exp.plateStlHeader(activePlateIndex, total, plate)
+      : `${activeProject.name} Plate ${activePlateIndex + 1}/${total} (mm)`,
     buildFilename: (bb) => exp.plateFilename
-      ? exp.plateFilename(activePlateIndex, total, bb)
+      ? exp.plateFilename(activePlateIndex, total, bb, plate)
       : `${activeProject.id}_plate_${activePlateIndex + 1}of${total}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`
   });
   showToast(`Downloaded ${res.filename} (${res.count} parts, ${(res.bytes / 1024).toFixed(0)} KB)`);
@@ -1350,6 +1354,7 @@ els.btnExportZip.addEventListener('click', () => {
     configJson: stateParams,
     gaugeParts: assembly.gauge?.parts || [],
     includePackedBed: true,
+    packedPlates: assembly.packedPlates,
     bedStlHeader: exp.bedStlHeader || `${activeProject.name} Print Plate`,
     packOptions: {
       bedWidth: stateParams.bedWidth,

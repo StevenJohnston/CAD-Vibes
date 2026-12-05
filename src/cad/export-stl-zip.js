@@ -185,6 +185,7 @@ export function exportAssemblyZip(parts, opts = {}) {
     configJson = null,
     gaugeParts = [],
     includePackedBed = true,
+    packedPlates = null,
     bedStlHeader = 'Packed Print Plate (mm)',
     packOptions = {},
     groupByCategory = true
@@ -204,17 +205,21 @@ export function exportAssemblyZip(parts, opts = {}) {
   }
 
   if (includePackedBed && printable.length > 0) {
-    const multi = packMultiBedLayout(printable, packOptions);
+    const multi = (packedPlates && Array.isArray(packedPlates.plates) && packedPlates.plates.length > 0)
+      ? packedPlates
+      : packMultiBedLayout(printable, packOptions);
     for (let i = 0; i < multi.plates.length; i++) {
       const pl = multi.plates[i];
       const bedMesh = buildPackedBedMesh(pl);
       const bb = pl.bounds;
+      const slug = pl.plateSlug ? `_${pl.plateSlug}` : '';
+      const label = pl.plateLabel ? ` (${pl.plateLabel})` : '';
       const plateName = multi.plates.length === 1
-        ? `plates/print_bed_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`
-        : `plates/plate_${String(i + 1).padStart(2, '0')}_of_${String(multi.plates.length).padStart(2, '0')}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`;
+        ? `plates/print_bed${slug}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`
+        : `plates/plate_${String(i + 1).padStart(2, '0')}_of_${String(multi.plates.length).padStart(2, '0')}${slug}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`;
       files.push({
         name: plateName,
-        data: bedMesh.toBinarySTL(`${bedStlHeader} P${i + 1}/${multi.plates.length} (mm)`)
+        data: bedMesh.toBinarySTL(`${bedStlHeader} P${i + 1}/${multi.plates.length}${label} (mm)`)
       });
     }
   }
