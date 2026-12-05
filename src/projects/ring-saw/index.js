@@ -83,7 +83,7 @@ export const ringSawProject = {
         { key: 'bladeRadialHeight', label: 'Blade Depth (Front-Back)', min: 1.4, max: 4.0, step: 0.1, unit: 'mm', decimals: 2 },
         { key: 'primaryBeltThick', label: 'Primary C-Belt Thickness', min: 2.2, max: 4.8, step: 0.2, unit: 'mm', decimals: 1 },
         { key: 'driveWheelOD', label: 'Toothed C-Belt Drive Gear Ø', min: 26, max: 42, step: 1, unit: 'mm', decimals: 0 },
-        { key: 'idlerWheelOD', label: 'Blade-Backing Idlers Ø (6×)', min: 20, max: 32, step: 0.5, unit: 'mm', decimals: 1 },
+        { key: 'idlerWheelOD', label: 'C-Belt Idlers Ø (5× Toothed + P4)', min: 20, max: 34, step: 0.5, unit: 'mm', decimals: 1 },
         { key: 'drivenPulleyTeeth', label: 'Motor GT2 Driven Teeth', min: 40, max: 76, step: 2, unit: 'T', decimals: 0 },
         { key: 'motorPulleyTeeth', label: 'Motor GT2 Pinion Teeth', min: 16, max: 30, step: 2, unit: 'T', decimals: 0 },
         { key: 'primaryTensionerPosMm', label: 'Primary C-Belt Tensioner (P5)', min: 0, max: 36, step: 1, unit: 'mm', decimals: 0 },

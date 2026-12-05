@@ -219,7 +219,7 @@ export const DEFAULT_PARAMS = {
 
   // Belt Pulleys, Dual Adjustable Tensioners & Secondary Motor GT2 Reduction (compatible with B07JKT5BZQ 20T 5mm-bore pulley)
   driveWheelOD: 32.0,         // Pitch diameter of upper-rear primary belt drive pulley (P_drive)
-  idlerWheelOD: 26.0,         // Pitch diameter of the 5 belt return/tensioner idlers (P1, P2, P3, P5, P6)
+  idlerWheelOD: 28.0,         // Pitch diameter of the 6 primary C-belt idlers (5× toothed GT2 + smooth P4 blade backer; ≥Ø28 mm keeps solid wall over 608-2RS teeth roots)
   motorPulleyTeeth: 20,       // 20T aluminum GT2 pulley on 5mm motor shaft
   drivenPulleyTeeth: 60,      // 60T printed GT2 pulley on high-and-dry P_drive shaft (3:1 reduction)
   beltWidth: 6.0,             // Secondary motor GT2 timing belt width
@@ -285,10 +285,11 @@ export function validateParams(raw = {}) {
   p.useM4IdlerBushings = Boolean(p.useM4IdlerBushings);
 
   const minDriveOD = Math.max(24, p.bearingID + 14);
-  const minIdlerOD = Math.max(20, p.bearingOD + 3.8);
+  // Keep ≥ 1.6 mm radial wall between bearing pocket and GT2 tooth root (~0.254 + 0.75 mm below pitchR)
+  const minIdlerOD = Math.max(20, Math.ceil((p.bearingOD + 5.6) * 2) / 2);
   const maxPulleyOD = Math.min(44, p.bladeOD * 0.28);
   p.driveWheelOD = clamp(p.driveWheelOD, minDriveOD, maxPulleyOD, DEFAULT_PARAMS.driveWheelOD);
-  p.idlerWheelOD = clamp(p.idlerWheelOD, minIdlerOD, maxPulleyOD * 0.85, Math.max(minIdlerOD, DEFAULT_PARAMS.idlerWheelOD));
+  p.idlerWheelOD = clamp(p.idlerWheelOD, minIdlerOD, Math.max(minIdlerOD, maxPulleyOD * 0.88), Math.max(minIdlerOD, DEFAULT_PARAMS.idlerWheelOD));
 
   p.motorPulleyTeeth = Math.round(clamp(p.motorPulleyTeeth, 16, 36, DEFAULT_PARAMS.motorPulleyTeeth));
   p.drivenPulleyTeeth = Math.round(clamp(p.drivenPulleyTeeth, 36, 80, DEFAULT_PARAMS.drivenPulleyTeeth));
@@ -340,7 +341,7 @@ export function applyPreset(currentParams, presetGroup, presetKey) {
   if (presetGroup === 'blade') next.bladePreset = presetKey;
   if (presetGroup === 'bearing') {
     next.bearingPreset = presetKey;
-    next.idlerWheelOD = Math.max(20, Math.round((preset.bearingOD + 4.0) * 2) / 2);
+    next.idlerWheelOD = Math.max(20, Math.ceil((preset.bearingOD + 5.6) * 2) / 2);
   }
   if (presetGroup === 'motor') next.motorPreset = presetKey;
   if (presetGroup === 'printer') next.printerPreset = presetKey;

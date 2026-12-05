@@ -323,6 +323,8 @@ export function addToothedPulley(mb, opts) {
     flangeThick = 1.6,
     flangeMargin = 2.2,
     boreR = 4.05,
+    bearingPocketR = 0,
+    bearingPocketDepth = 0,
     hubR = 0,
     hubHeight = 0,
     flangeSegs = 64,
@@ -342,15 +344,36 @@ export function addToothedPulley(mb, opts) {
   const z1 = z0 + flangeThick;
   const z2 = z1 + beltWidth;
   const z3 = z2 + flangeThick;
+  const totalBodyH = z3 - z0;
   const hasHub = hubR > boreR + 1.5 && hubHeight > 0.5 && hubR < flangeR - 0.5;
   const z4 = hasHub ? z3 + hubHeight : z3;
   const hubPoly = hasHub ? makeCircle2D(cx, cy, hubR, Math.min(48, flangeSegs)) : null;
 
-  const layers = [
-    { zLow: z0, zHigh: z1, outer: flangePoly, holes: [borePoly] },
-    { zLow: z1, zHigh: z2, outer: teethPoly, holes: [borePoly] },
-    { zLow: z2, zHigh: z3, outer: flangePoly, holes: [borePoly] }
-  ];
+  const hasPocket =
+    !hasHub &&
+    bearingPocketR > boreR + 0.2 &&
+    bearingPocketR < rootR - 0.45 &&
+    bearingPocketDepth > 0.2 &&
+    bearingPocketDepth < totalBodyH - 0.8;
+  const zPocket = hasPocket ? (z3 - bearingPocketDepth) : z3;
+  const pocketPoly = hasPocket ? makeCircle2D(cx, cy, bearingPocketR, Math.max(40, boreSegs)) : null;
+
+  const zBreaks = [z0, z1, z2, z3];
+  if (hasPocket && Math.abs(zPocket - z1) > 1e-3 && Math.abs(zPocket - z2) > 1e-3) {
+    zBreaks.push(zPocket);
+  }
+  zBreaks.sort((a, b) => a - b);
+
+  const layers = [];
+  for (let i = 0; i < zBreaks.length - 1; i++) {
+    const za = zBreaks[i];
+    const zb = zBreaks[i + 1];
+    if (zb - za <= 1e-4) continue;
+    const zMid = 0.5 * (za + zb);
+    const outer = (zMid > z1 && zMid < z2) ? teethPoly : flangePoly;
+    const hole = (hasPocket && zMid > zPocket) ? pocketPoly : borePoly;
+    layers.push({ zLow: za, zHigh: zb, outer, holes: [hole] });
+  }
   if (hasHub) {
     layers.push({ zLow: z3, zHigh: z4, outer: hubPoly, holes: [borePoly] });
   }

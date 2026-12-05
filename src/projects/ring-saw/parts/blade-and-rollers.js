@@ -224,8 +224,38 @@ export function buildBladeAndRollers(params, kin) {
         pivot: [0, 0, pulleyBodyW * 0.5],
         speedMultiplier: -1.0
       },
-      printOrientationNote: `Print flat on Z=0 (PETG/ASA, 0.16 mm layers, 5 walls, 40% infill, ZERO supports). ${kin.driveBeltTeeth}T GT2 toothed drive gear engages ~${kin.primaryDriveEngagedTeeth} belt teeth via the rear omega-wrap loop; integral +X hub centers it against the inner drive bearing.`
+      printOrientationNote: `Print flat on Z=0 (PETG/ASA, 0.16 mm layers, 5 walls, 40% infill, ZERO supports). ${kin.driveBeltTeeth}T GT2 toothed drive gear engages ~${kin.primaryDriveEngagedTeeth} belt teeth; integral +X hub centers it against the right spine bearing while 07b_drive_pulley_left_spacer bridges to the left outboard bearing.`
     }));
+
+    // 3b. Printable Left Inner-Race Spacer for P_drive (bridges -X face of drive gear through left bridge lip to outboard bearing inner race!)
+    {
+      const xOutboardBearFace = kin.leftBridgeInnerX - kin.leftBridgeWall;
+      const xPulleyLeftFace = -pulleyBodyW * 0.5;
+      const spacerLen = Math.max(1.8, xPulleyLeftFace - xOutboardBearFace - 0.1);
+      const spMb = new ManifoldMeshBuilder();
+      addTube(spMb, 0, 0, 0, spacerLen, hubR, kin.shaftSnugR, 32, 0.25, 0.15);
+      spMb.ensureOutwardWinding();
+      spMb.shiftToBedOrigin(true);
+
+      parts.push(createPart({
+        id: 'drive_pulley_left_spacer',
+        name: `Main Drive Gear Left Outboard Bearing Spacer (${spacerLen.toFixed(1)} mm)`,
+        category: 'drive',
+        filename: '07b_drive_pulley_left_spacer.stl',
+        mesh: spMb,
+        printable: true,
+        qty: 1,
+        color: 0x38bdf8,
+        roughness: 0.38,
+        metalness: 0.12,
+        assemblyTransform: {
+          position: [xOutboardBearFace + 0.05, kin.pDrive.y, kin.pDrive.z],
+          rotation: [0, Math.PI * 0.5, 0]
+        },
+        explodedOffset: [-48, 16, 0],
+        printOrientationNote: 'Print flat on Z=0 (zero supports). Passes cleanly through the left bridge retaining lip to press strictly against the outboard 608-2RS inner race.'
+      }));
+    }
   }
 
   // =========================================================================
@@ -280,42 +310,66 @@ export function buildBladeAndRollers(params, kin) {
   }
 
   // =========================================================================
-  // 5. PRINTABLE: 5x Flanged Belt Return & Tensioner Idler Pulleys (P1, P2, P3, P5, P6)
-  //    Each houses one sealed 608-2RS bearing and tracks the primary C-drive belt!
+  // 5. PRINTABLE: 6x Primary C-Belt Idler Pulleys (P1, P2, P3, P5, P6 = Toothed GT2;
+  //    P4 = Smooth Flanged Rear Blade-Support Roller).
+  //    Every pulley contacts the belt ONCE (zero double-riding!) and houses one sealed bearing!
   // =========================================================================
-  const buildBeltIdlerMesh = () => {
+  const buildBeltIdlerMesh = (st) => {
     const mb = new ManifoldMeshBuilder();
     const w = kin.beltPulleyWidth;
+    const fl = 1.9;
     const pocketDepth = Math.min(params.bearingWidth + 0.4, w - 1.8);
-    addGroovedPulley(mb, {
-      outerR: kin.idlerBeltFlangeR,
-      grooveR: kin.idlerBeltPulleyR,
-      width: w,
-      flangeThick: 1.9,
-      grooveType: 'flat',
-      boreR: kin.idlerPulleyBoreR,
-      bearingPocketR: kin.bearingPocketR,
-      bearingPocketDepth: pocketDepth,
-      doubleBearingPocket: false,
-      lipChamfer: 0.45,
-      segments: 56
-    });
+    if (st.toothed) {
+      const beltSlotW = Math.max(kin.primaryBeltW + 0.4, w - fl * 2);
+      const outerToothR = st.r - 0.254;
+      const flangeMargin = Math.max(1.8, st.rFlange - outerToothR);
+      addToothedPulley(mb, {
+        cx: 0,
+        cy: 0,
+        zBase: 0,
+        teeth: st.teeth,
+        pitch: st.pitch || kin.primaryBeltPitch,
+        toothDepth: 0.75,
+        beltWidth: beltSlotW,
+        flangeThick: fl,
+        flangeMargin,
+        boreR: kin.idlerPulleyBoreR,
+        bearingPocketR: kin.bearingPocketR,
+        bearingPocketDepth: pocketDepth,
+        flangeSegs: 60,
+        boreSegs: 36
+      });
+    } else {
+      addGroovedPulley(mb, {
+        outerR: st.rFlange,
+        grooveR: st.r,
+        width: w,
+        flangeThick: fl,
+        grooveType: 'flat',
+        boreR: kin.idlerPulleyBoreR,
+        bearingPocketR: kin.bearingPocketR,
+        bearingPocketDepth: pocketDepth,
+        doubleBearingPocket: false,
+        lipChamfer: 0.45,
+        segments: 56
+      });
+    }
     mb.ensureOutwardWinding();
     mb.shiftToBedOrigin(true);
     return mb;
   };
 
   const idlerStations = [
-    { st: kin.p1, code: '09a', pNum: 1, exp: [-30, -18, -8],  color: 0x14b8a6 },
-    { st: kin.p2, code: '09b', pNum: 2, exp: [-30, 0, -24],   color: 0x14b8a6 },
-    { st: kin.p3, code: '09c', pNum: 3, exp: [-30, 14, -12],  color: 0x14b8a6 },
+    { st: kin.p1, code: '09a', pNum: 1, exp: [-30, -18, -8],  color: 0x06b6d4 },
+    { st: kin.p2, code: '09b', pNum: 2, exp: [-30, 0, -24],   color: 0x06b6d4 },
+    { st: kin.p3, code: '09c', pNum: 3, exp: [-30, 14, -12],  color: 0x06b6d4 },
     { st: kin.p4, code: '09d', pNum: 4, exp: [-30, 16, 4],    color: 0x14b8a6 },
-    { st: kin.p5, code: '09e', pNum: 5, exp: [-30, 8, 36],    color: 0x06b6d4 },
+    { st: kin.p5, code: '09e', pNum: 5, exp: [-30, 8, 36],    color: 0x0ea5e9 },
     { st: kin.p6, code: '09f', pNum: 6, exp: [-30, -22, 26],  color: 0x06b6d4 }
   ];
 
   idlerStations.forEach(({ st, code, exp, color }) => {
-    const mesh = buildBeltIdlerMesh();
+    const mesh = buildBeltIdlerMesh(st);
     parts.push(createPart({
       id: st.id,
       name: `${st.name} (${params.bearingName})`,
@@ -337,7 +391,9 @@ export function buildBladeAndRollers(params, kin) {
         pivot: [0, 0, kin.beltPulleyWidth * 0.5],
         speedMultiplier: -idlerSpinRatio
       },
-      printOrientationNote: 'Print flat on Z=0 (bearing pocket faces UP — zero supports). Press one sealed stainless bearing in from the +X side.'
+      printOrientationNote: st.toothed
+        ? `Print flat on Z=0 at 0.16 mm layers for crisp ${st.teeth}T GT2 teeth (bearing pocket faces UP — zero supports). Press one sealed stainless bearing in from the +X side.`
+        : 'Print flat on Z=0 (bearing pocket faces UP — zero supports). Smooth rear blade-backing roller rolls silently across the reverse-bent belt tooth crests without tooth-tip chatter.'
     }));
   });
 
@@ -350,8 +406,8 @@ export function buildBladeAndRollers(params, kin) {
   if (kin.useIdlerBushing) {
     const bearingRightX = kin.beltPulleyWidth * 0.5 - 0.1;
     const bearingLeftX = bearingRightX - params.bearingWidth;
-    const xCapLeft = -kin.beltPulleyWidth * 0.5 + 1.0;
-    const capThick = Math.max(2.2, bearingLeftX - xCapLeft);
+    const xBridgeFace = kin.leftBridgeInnerX + 0.05;
+    const capThick = Math.max(2.2, bearingLeftX - xBridgeFace);
 
     const rBore = kin.idlerAxleClearanceR;
     const rBarrel = Math.max(
@@ -404,11 +460,11 @@ export function buildBladeAndRollers(params, kin) {
         },
         explodedOffset: [exp[0] * 0.4, exp[1], exp[2]],
         printOrientationNote: st.role === 'tensioner'
-          ? `Print flat on Z=0 (wide inner-race flange down, Ø${(rBarrel * 2).toFixed(1)} mm barrel UP — ZERO supports!). Centers ${params.bearingName} on a cheap M${Math.round(kin.idlerBoltDia)} bolt while keeping P5 free-sliding.`
-          : `Print flat on Z=0 (wide inner-race flange down, Ø${(rBarrel * 2).toFixed(1)} mm barrel UP — ZERO supports!). Eliminates expensive M${Math.round(params.bearingID)} bolts by adapting ${params.bearingName} to a standard M${Math.round(kin.idlerBoltDia)}×30 bolt.`
+          ? `Print flat on Z=0 (wide inner-race flange down, Ø${(rBarrel * 2).toFixed(1)} mm barrel UP — ZERO supports!). Centers ${params.bearingName} on a double-shear M${Math.round(kin.idlerBoltDia)}×30 bolt while keeping P5 free-sliding.`
+          : `Print flat on Z=0 (wide inner-race flange down, Ø${(rBarrel * 2).toFixed(1)} mm barrel UP — ZERO supports!). Adapts ${params.bearingName} to a double-shear M${Math.round(kin.idlerBoltDia)}×30 bolt.`
       }));
 
-      // 6b. Inner-Race Cap Washer (clamps -X face of bearing inner race under the M4 Nyloc nut!)
+      // 6b. Double-Shear Left Inner-Race Standoff Spacer (spans -X bearing inner race cleanly to Left Axle Bridge!)
       const cmb = new ManifoldMeshBuilder();
       addTube(cmb, 0, 0, 0, capThick, rCapOut, rBore, 32, 0.25, 0.2);
       cmb.ensureOutwardWinding();
@@ -416,7 +472,7 @@ export function buildBladeAndRollers(params, kin) {
 
       parts.push(createPart({
         id: `idler_cap_washer_${idx + 1}`,
-        name: `Idler M${Math.round(kin.idlerBoltDia)} Inner-Race Cap Washer (P${pNum})`,
+        name: `Idler M${Math.round(kin.idlerBoltDia)} Left Bridge Inner-Race Spacer (P${pNum}, ${capThick.toFixed(1)} mm)`,
         category: 'drive',
         filename: `10b_idler_cap_washer_p${pNum}.stl`,
         mesh: cmb,
@@ -426,20 +482,24 @@ export function buildBladeAndRollers(params, kin) {
         roughness: 0.38,
         metalness: 0.12,
         assemblyTransform: {
-          position: [bearingLeftX - capThick, st.y, st.z],
+          position: [xBridgeFace, st.y, st.z],
           rotation: [0, Math.PI * 0.5, 0]
         },
-        explodedOffset: [exp[0] - 12, exp[1], exp[2]],
-        printOrientationNote: `Print flat on Z=0 (zero supports). Sits inside the pulley front bore against the bearing inner race under the M${Math.round(kin.idlerBoltDia)} Nyloc nut.`
+        explodedOffset: [exp[0] - 18, exp[1], exp[2]],
+        printOrientationNote: `Print flat on Z=0 (zero supports). Passes cleanly inside the pulley front bore to clamp the bearing inner race against 03b_cframe_left_bridge.stl in double shear.`
       }));
     });
   } else {
     const startX = kin.beltPulleyWidth * 0.5;
+    const bearingLeftX = kin.beltPulleyWidth * 0.5 - params.bearingWidth - 0.1;
+    const xBridgeFace = kin.leftBridgeInnerX + 0.05;
+    const leftSpacerLen = Math.max(1.8, bearingLeftX - xBridgeFace);
     const innerR = kin.idlerAxleClearanceR;
     const outerR = Math.max(
       innerR + 1.25,
       Math.min(params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.5)
     );
+    const leftOuterR = Math.max(innerR + 1.2, Math.min(outerR, kin.idlerPulleyBoreR - 0.45));
 
     idlerStations.forEach(({ st, pNum, exp }, idx) => {
       const targetWallX = st.role === 'tensioner' ? (kin.spineInnerX - 0.35) : kin.spineInnerX;
@@ -450,7 +510,7 @@ export function buildBladeAndRollers(params, kin) {
       mb.shiftToBedOrigin(true);
       parts.push(createPart({
         id: `idler_spacer_${idx + 1}`,
-        name: `Belt Idler Inner-Race Standoff (P${pNum}, ${spacerLen.toFixed(1)} mm)`,
+        name: `Belt Idler Right Inner-Race Standoff (P${pNum}, ${spacerLen.toFixed(1)} mm)`,
         category: 'drive',
         filename: `10_idler_spacer_p${pNum}.stl`,
         mesh: mb,
@@ -465,28 +525,51 @@ export function buildBladeAndRollers(params, kin) {
         },
         explodedOffset: [exp[0] * 0.5, exp[1], exp[2]],
         printOrientationNote: st.role === 'tensioner'
-          ? 'Print flat on Z=0. Compact inner-race standoff against 04_upper_tensioner_block (-0.35 mm relief keeps the tensioner free-sliding).'
-          : 'Print flat on Z=0. Compact inner-race standoff keeping the spinning pulley flange clear of the C-frame spine.'
+          ? 'Print flat on Z=0. Right-side inner-race standoff against 04_upper_tensioner_block (-0.35 mm relief keeps the tensioner free-sliding).'
+          : 'Print flat on Z=0. Right-side inner-race standoff keeping the spinning pulley flange clear of the C-frame spine.'
+      }));
+
+      // Left-side inner-race standoff spanning to Left Axle Bridge
+      const lmb = new ManifoldMeshBuilder();
+      addTube(lmb, 0, 0, 0, leftSpacerLen, leftOuterR, innerR, 32, 0.25, 0.15);
+      lmb.ensureOutwardWinding();
+      lmb.shiftToBedOrigin(true);
+      parts.push(createPart({
+        id: `idler_left_spacer_${idx + 1}`,
+        name: `Belt Idler Left Bridge Spacer (P${pNum}, ${leftSpacerLen.toFixed(1)} mm)`,
+        category: 'drive',
+        filename: `10b_idler_left_spacer_p${pNum}.stl`,
+        mesh: lmb,
+        printable: true,
+        qty: 1,
+        color: 0x0ea5e9,
+        roughness: 0.4,
+        metalness: 0.12,
+        assemblyTransform: {
+          position: [xBridgeFace, st.y, st.z],
+          rotation: [0, Math.PI * 0.5, 0]
+        },
+        explodedOffset: [exp[0] - 18, exp[1], exp[2]],
+        printOrientationNote: 'Print flat on Z=0. Left-side inner-race standoff bridging cleanly to 03b_cframe_left_bridge.stl in double shear.'
       }));
     });
   }
 
   // =========================================================================
-  // 6b. PRINTABLE: 2x Omega-Wrap Backside Pinch Rollers (W_top, W_bot over 624ZZ!)
-  //     + 2x Inner-Race M4 Standoff Spacers + 2x Reference 624ZZ Bearings.
-  //     Deflect the outer return of the primary C-belt inward behind P4 so the
-  //     toothed belt wraps ~185-200 deg around P_drive for massive torque!
+  // 6b. PRINTABLE: Single Slack-Side Backside Wrap Roller (W_bot over 624ZZ!)
+  //     + Right & Left Double-Shear Inner-Race Standoff Spacers + Reference 624ZZ Bearing.
+  //     Sits strictly AFTER P_drive (on the lower-tension fed side) so the high-tension
+  //     incoming tight span runs long & straight from P5 -> P_drive while P_drive keeps ~165-170 deg wrap!
   // =========================================================================
   {
     const wrapSpinRatio = kin.driveBeltPulleyR / kin.wrapRollerR;
     const wrapW = kin.beltPulleyWidth;
     const pocketD = Math.min(kin.wrapBearingW + 0.3, wrapW - 1.8);
     const wrapStations = [
-      { st: kin.wTop, code: '19a', spCode: '19c', tag: 'top', exp: [-26, 20, 22] },
-      { st: kin.wBot, code: '19b', spCode: '19d', tag: 'bot', exp: [-26, 20, -18] }
+      { st: kin.wBot, code: '19b', spCodeR: '19c', spCodeL: '19d', tag: 'bot', exp: [-26, 20, -18] }
     ];
 
-    wrapStations.forEach(({ st, code, spCode, tag, exp }) => {
+    wrapStations.forEach(({ st, code, spCodeR, spCodeL, tag, exp }) => {
       // Printable flanged smooth polymer roller over 624ZZ (4×13×5 mm)
       const rmb = new ManifoldMeshBuilder();
       addGroovedPulley(rmb, {
@@ -495,7 +578,7 @@ export function buildBladeAndRollers(params, kin) {
         width: wrapW,
         flangeThick: 1.8,
         grooveType: 'flat',
-        boreR: 4.1, // Clears M4 Nyloc nut / socket head while inner race clamps cleanly!
+        boreR: 4.1, // Clears left inner-race spacer while inner race clamps cleanly!
         bearingPocketR: kin.wrapBearingPocketR,
         bearingPocketDepth: pocketD,
         doubleBearingPocket: false,
@@ -529,20 +612,21 @@ export function buildBladeAndRollers(params, kin) {
         printOrientationNote: 'Print flat on Z=0 (bearing pocket faces UP — zero supports). Press one on-hand 624ZZ (4×13×5 mm) bearing in from the +X side.'
       }));
 
-      // Printable M4 inner-race standoff sleeve centering roller on X = 0
+      // Right-side M4 inner-race standoff sleeve (+X spine side)
       const bearingRightX = wrapW * 0.5 - 0.1;
-      const spacerLen = Math.max(1.5, kin.spineInnerX - bearingRightX - 0.1);
-      const smb = new ManifoldMeshBuilder();
-      addTube(smb, 0, 0, 0, spacerLen, 3.45, kin.m4HoleR, 28, 0.25, 0.15);
-      smb.ensureOutwardWinding();
-      smb.shiftToBedOrigin(true);
+      const bearingLeftX = bearingRightX - kin.wrapBearingW;
+      const spacerLenR = Math.max(1.5, kin.spineInnerX - bearingRightX - 0.1);
+      const smbR = new ManifoldMeshBuilder();
+      addTube(smbR, 0, 0, 0, spacerLenR, 3.45, kin.m4HoleR, 28, 0.25, 0.15);
+      smbR.ensureOutwardWinding();
+      smbR.shiftToBedOrigin(true);
 
       parts.push(createPart({
         id: `omega_wrap_spacer_${tag}`,
-        name: `Omega-Wrap Roller 624ZZ Standoff (${tag === 'top' ? 'Upper' : 'Lower'})`,
+        name: `Slack-Side Wrap Roller Right Standoff (${spacerLenR.toFixed(1)} mm)`,
         category: 'drive',
-        filename: `${spCode}_omega_wrap_spacer_${tag}.stl`,
-        mesh: smb,
+        filename: `${spCodeR}_omega_wrap_spacer_right.stl`,
+        mesh: smbR,
         printable: true,
         qty: 1,
         color: 0x0ea5e9,
@@ -553,7 +637,34 @@ export function buildBladeAndRollers(params, kin) {
           rotation: [0, Math.PI * 0.5, 0]
         },
         explodedOffset: [exp[0] * 0.45, exp[1], exp[2]],
-        printOrientationNote: 'Print flat on Z=0. Presses strictly against the 624ZZ inner race to keep the omega-wrap roller spinning friction-free.'
+        printOrientationNote: 'Print flat on Z=0. Presses strictly against the +X face of the 624ZZ inner race against the right spine.'
+      }));
+
+      // Left-side M4 inner-race standoff sleeve (-X Left Axle Bridge side, double shear!)
+      const xBridgeFace = kin.leftBridgeInnerX + 0.05;
+      const spacerLenL = Math.max(1.8, bearingLeftX - xBridgeFace);
+      const smbL = new ManifoldMeshBuilder();
+      addTube(smbL, 0, 0, 0, spacerLenL, 3.4, kin.m4HoleR, 28, 0.25, 0.15);
+      smbL.ensureOutwardWinding();
+      smbL.shiftToBedOrigin(true);
+
+      parts.push(createPart({
+        id: `omega_wrap_left_spacer_${tag}`,
+        name: `Slack-Side Wrap Roller Left Bridge Standoff (${spacerLenL.toFixed(1)} mm)`,
+        category: 'drive',
+        filename: `${spCodeL}_omega_wrap_spacer_left.stl`,
+        mesh: smbL,
+        printable: true,
+        qty: 1,
+        color: 0x0ea5e9,
+        roughness: 0.4,
+        metalness: 0.12,
+        assemblyTransform: {
+          position: [xBridgeFace, st.y, st.z],
+          rotation: [0, Math.PI * 0.5, 0]
+        },
+        explodedOffset: [exp[0] - 18, exp[1], exp[2]],
+        printOrientationNote: 'Print flat on Z=0. Passes cleanly through the roller front bore to clamp the 624ZZ inner race against 03b_cframe_left_bridge.stl in double shear.'
       }));
 
       // Reference 624ZZ bearing
@@ -562,7 +673,7 @@ export function buildBladeAndRollers(params, kin) {
       bmb.ensureOutwardWinding();
       parts.push(createPart({
         id: `ref_bearing_wrap_${tag}`,
-        name: `Omega-Wrap Bearing 624ZZ (${tag === 'top' ? 'Upper' : 'Lower'})`,
+        name: 'Slack-Side Wrap Roller Bearing (624ZZ)',
         category: 'hardware',
         filename: `ref_bearing_wrap_${tag}.stl`,
         mesh: bmb,
@@ -572,7 +683,7 @@ export function buildBladeAndRollers(params, kin) {
         roughness: 0.25,
         metalness: 0.85,
         assemblyTransform: {
-          position: [wrapW * 0.5 - kin.wrapBearingW - 0.1, st.y, st.z],
+          position: [bearingLeftX, st.y, st.z],
           rotation: [0, Math.PI * 0.5, 0]
         },
         explodedOffset: [exp[0] * 0.75, exp[1], exp[2]]
@@ -581,7 +692,7 @@ export function buildBladeAndRollers(params, kin) {
   }
 
   // =========================================================================
-  // 7. NON-PRINTED REFERENCE: 8x Sealed Bearings & Stainless Drive Shaft / Axle Bolts
+  // 7. NON-PRINTED REFERENCE: 9x Sealed Bearings & Straddle-Mounted Stainless Drive Shaft
   // =========================================================================
   const makeBearingRef = (id, name, xPos, yPos, zPos, expOffset) => {
     const mb = new ManifoldMeshBuilder();
@@ -606,7 +717,12 @@ export function buildBladeAndRollers(params, kin) {
     });
   };
 
-  // Dual bearings inside high-and-dry P_drive spine housing
+  // Straddle-mounted P_drive bearings: 2× inside right spine + 1× outboard inside Left Axle Bridge!
+  parts.push(makeBearingRef(
+    'ref_bearing_drive_left',
+    `Drive Bearing Outboard Left (${params.bearingName})`,
+    kin.leftBridgeInnerX - kin.leftBridgeWall - params.bearingWidth - 0.1, kin.pDrive.y, kin.pDrive.z, [-62, 0, 0]
+  ));
   parts.push(makeBearingRef(
     'ref_bearing_drive_inner',
     `Drive Bearing Inner (${params.bearingName})`,
@@ -618,7 +734,7 @@ export function buildBladeAndRollers(params, kin) {
     kin.spineOuterX - params.bearingWidth - 0.2, kin.pDrive.y, kin.pDrive.z, [36, 0, 0]
   ));
 
-  // 5x bearings inside belt idlers P1, P2, P3, P5, P6 (axle bolts & Nyloc nuts built in fasteners.js)
+  // 6x bearings inside belt idlers P1–P6 (M4×30 double-shear axle bolts & Nyloc nuts built in fasteners.js)
   idlerStations.forEach(({ st, exp }, idx) => {
     parts.push(makeBearingRef(
       `ref_bearing_idler_${idx + 1}`,
@@ -628,9 +744,9 @@ export function buildBladeAndRollers(params, kin) {
     ));
   });
 
-  // High-and-dry main 8 mm stainless steel drive shaft
+  // Straddle-supported main stainless steel drive shaft (spans from Left Bridge outboard bearing to GT2 driven pulley!)
   {
-    const xStart = -kin.beltPulleyWidth * 0.5 - 2.0;
+    const xStart = kin.leftBridgeDriveOuterX - 1.5;
     const xEnd = kin.beltPlaneX + params.beltWidth * 0.5 + 8.5;
     const shaftLen = xEnd - xStart;
     const mb = new ManifoldMeshBuilder();

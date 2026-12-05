@@ -237,8 +237,10 @@ export function buildFasteners(params, kin) {
   const ROT_POS_Y = [-Math.PI * 0.5, 0, 0];
 
   // =========================================================================
-  // 1. 6x Belt Idler Axle Hex Bolts + 6x Nyloc Nuts (P1, P2, P3, P4, P5, P6)
-  //    + 2x M4 Omega-Wrap Backside Roller Hex Bolts & Nyloc Nuts (W_top, W_bot)
+  // 1. 6x Double-Shear Belt Idler Axle Hex Bolts + 6x Nyloc Nuts (P1–P6)
+  //    + 1x Double-Shear M4 Slack-Side Backside Roller Bolt & Nyloc Nut (W_bot)
+  //    All bolt heads seat in right spine at axleHeadSeatX (+11.7 mm), spanning through
+  //    pulleys & Left Axle Bridge to M4 Nyloc nuts at axleNutSeatX (-10.5 mm) -> exact M4×30!
   // =========================================================================
   {
     const idlerDia = kin.idlerBoltDia;
@@ -253,13 +255,10 @@ export function buildFasteners(params, kin) {
     ];
 
     const nutMesh = buildNutMesh(idlerDia, { nyloc: true, hexRot: Math.PI / 6 });
-    const bearingLeftX = kin.beltPulleyWidth * 0.5 - params.bearingWidth - 0.1;
-    const capThick = Math.max(2.2, bearingLeftX - (-kin.beltPulleyWidth * 0.5 + 1.0));
-    const xNutSeat = kin.useIdlerBushing ? (bearingLeftX - capThick) : (-kin.beltPulleyWidth * 0.5);
-    // ALL 5 belt idlers (fixed P1,P2,P3,P6 AND P5 tensioner block!) seat inside matching hex recesses
-    // at spineInnerX + wCore1 so all 5 use ONE unified short bolt length!
-    const xHeadSeat = kin.spineInnerX + kin.wCore1;
-    const shankLen = xHeadSeat - (xNutSeat - spec.nylocH - 1.2);
+    const xHeadSeat = kin.axleHeadSeatX;
+    const xNutSeat = kin.axleNutSeatX;
+    const rawShankLen = (xHeadSeat - xNutSeat) + spec.nylocH + 1.5;
+    const shankLen = Math.ceil(rawShankLen / 5) * 5; // Exact standard bolt length (M4×30 default!)
     const boltMesh = buildHexBoltMesh(idlerDia, shankLen, { hexRot: Math.PI / 6 });
 
     idlerStations.forEach(({ st, exp }, idx) => {
@@ -267,7 +266,7 @@ export function buildFasteners(params, kin) {
 
       parts.push(makeBoltPart(
         `ref_idler_bolt_${idx + 1}`,
-        `Idler Axle Hex Bolt M${Math.round(idlerDia)} (${st.name})`,
+        `Double-Shear Idler Axle Hex Bolt M${Math.round(idlerDia)}×${shankLen} (${st.name})`,
         boltMesh,
         [xHeadSeat, st.y, st.z],
         ROT_NEG_X,
@@ -276,28 +275,26 @@ export function buildFasteners(params, kin) {
 
       parts.push(makeNutPart(
         `ref_idler_nut_${idx + 1}`,
-        `Idler Axle Nyloc Nut M${Math.round(idlerDia)} (${st.name})`,
+        `Double-Shear Idler Axle Nyloc Nut M${Math.round(idlerDia)} (${st.name})`,
         nutMesh,
         [xNutSeat, st.y, st.z],
         ROT_NEG_X,
-        [exp[0] - 24, exp[1], exp[2]]
+        [-98, exp[1], exp[2]]
       ));
     });
 
-    // 2x M4 Omega-Wrap Backside Pinch Roller Hex Bolts & Nyloc Nuts (W_top, W_bot)
+    // 1x M4×30 Double-Shear Slack-Side Wrap Roller Hex Bolt & Nyloc Nut (W_bot)
     const m4Spec = getMetricSpec(4.0);
     const m4NutMesh = buildNutMesh(4.0, { nyloc: true, hexRot: Math.PI / 6 });
-    const wrapNutSeatX = kin.beltPulleyWidth * 0.5 - kin.wrapBearingW - 0.1;
-    const wrapShankLen = xHeadSeat - (wrapNutSeatX - m4Spec.nylocH - 1.2);
+    const wrapShankLen = Math.ceil(((xHeadSeat - xNutSeat) + m4Spec.nylocH + 1.5) / 5) * 5;
     const wrapBoltMesh = buildHexBoltMesh(4.0, wrapShankLen, { hexRot: Math.PI / 6 });
     const wrapStations = [
-      { st: kin.wTop, tag: 'top', exp: [-26, 20, 22] },
       { st: kin.wBot, tag: 'bot', exp: [-26, 20, -18] }
     ];
     wrapStations.forEach(({ st, tag, exp }) => {
       parts.push(makeBoltPart(
         `ref_wrap_bolt_${tag}`,
-        `Omega-Wrap Roller M4 Hex Bolt (${tag === 'top' ? 'Upper' : 'Lower'})`,
+        `Double-Shear Slack-Side Wrap Roller Hex Bolt (M4×${wrapShankLen})`,
         wrapBoltMesh,
         [xHeadSeat, st.y, st.z],
         ROT_NEG_X,
@@ -305,17 +302,17 @@ export function buildFasteners(params, kin) {
       ));
       parts.push(makeNutPart(
         `ref_wrap_nut_${tag}`,
-        `Omega-Wrap Roller M4 Nyloc Nut (${tag === 'top' ? 'Upper' : 'Lower'})`,
+        'Double-Shear Slack-Side Wrap Roller Nyloc Nut (M4)',
         m4NutMesh,
-        [wrapNutSeatX, st.y, st.z],
+        [xNutSeat, st.y, st.z],
         ROT_NEG_X,
-        [exp[0] - 22, exp[1], exp[2]]
+        [-98, exp[1], exp[2]]
       ));
     });
   }
 
   // =========================================================================
-  // 2. 3x Plastic V-Guide Roller M4 Socket Head Bolts + 3x M4 Nyloc Nuts (G1, G2, G3)
+  // 2. 3x Double-Shear Plastic V-Guide Roller M4×30 Hex Bolts + 3x M4 Nyloc Nuts (G1, G2, G3)
   // =========================================================================
   {
     const spec = getMetricSpec(4.0);
@@ -324,31 +321,29 @@ export function buildFasteners(params, kin) {
       [-20,  18,   6],
       [-20,  -6,  34]
     ];
-    const xNutSeat = kin.spineInnerX + kin.wCore1;
+    const xHeadSeat = kin.axleHeadSeatX;
+    const xNutSeat = kin.axleNutSeatX;
+    const shankLen = Math.ceil(((xHeadSeat - xNutSeat) + spec.nylocH + 1.5) / 5) * 5;
+    const boltMesh = buildHexBoltMesh(4.0, shankLen, { hexRot: Math.PI / 6 });
     const nutMesh = buildNutMesh(4.0, { nyloc: true, hexRot: Math.PI / 6 });
 
     kin.vGuideStations.forEach((st, idx) => {
-      // M4 socket head sits in roller's Ø8.2 mm bore clamping the 624ZZ inner race directly!
-      const xHeadSeat = st.width * 0.5 - kin.vGuideBearingW - 0.1;
-      const shankLen = (xNutSeat + spec.nylocH + 1.5) - xHeadSeat;
-      const boltMesh = buildSocketHeadBoltMesh(4.0, shankLen);
-
       parts.push(makeBoltPart(
         `ref_vguide_bolt_${idx + 1}`,
-        `V-Guide Axle Socket Head Bolt M4 (G${idx + 1})`,
+        `Double-Shear V-Guide Axle Hex Bolt M4×${shankLen} (G${idx + 1})`,
         boltMesh,
         [xHeadSeat, st.y, st.z],
-        ROT_POS_X,
-        [vExps[idx][0] - 26, vExps[idx][1], vExps[idx][2]]
+        ROT_NEG_X,
+        [54, vExps[idx][1], vExps[idx][2]]
       ));
 
       parts.push(makeNutPart(
         `ref_vguide_nut_${idx + 1}`,
-        `V-Guide Axle Nyloc Nut M4 (G${idx + 1})`,
+        `Double-Shear V-Guide Axle Nyloc Nut M4 (G${idx + 1})`,
         nutMesh,
         [xNutSeat, st.y, st.z],
-        ROT_POS_X,
-        [54, vExps[idx][1], vExps[idx][2]]
+        ROT_NEG_X,
+        [-98, vExps[idx][1], vExps[idx][2]]
       ));
     });
   }

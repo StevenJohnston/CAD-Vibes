@@ -549,20 +549,21 @@ export function buildBladeGuides(params, kin) {
         printOrientationNote: 'Print flat on Z=0 (PETG or TPU 95A, 0.16 mm layers, ZERO supports — bearing pocket faces UP). Press one 624ZZ (4×13×5 mm) bearing into the +X pocket.'
       }));
 
-      // 4b. Printable Standoff Sleeve spacing the 8 mm plastic roller dead-center on X = 0
-      const startX = st.width * 0.5;
-      const spacerLen = Math.max(1.8, kin.spineInnerX - startX - 0.15);
+      // 4b. Printable Right Standoff Sleeve spacing the 8 mm plastic roller dead-center on X = 0 (+X spine side)
+      const bearingRightX = st.width * 0.5 - 0.1;
+      const bearingLeftX = bearingRightX - kin.vGuideBearingW;
+      const spacerLenR = Math.max(1.8, kin.spineInnerX - bearingRightX - 0.1);
       const innerR = kin.m4HoleR;
-      const outerR = 3.5; // Presses strictly against 624ZZ inner race (Ø4 ID, ~Ø6.8 inner-race OD)
+      const outerR = 3.45; // Presses strictly against 624ZZ inner race (Ø4 ID, ~Ø6.8 inner-race OD)
 
       const smb = new ManifoldMeshBuilder();
-      addTube(smb, 0, 0, 0, spacerLen, outerR, innerR, 28, 0.25, 0.15);
+      addTube(smb, 0, 0, 0, spacerLenR, outerR, innerR, 28, 0.25, 0.15);
       smb.ensureOutwardWinding();
       smb.shiftToBedOrigin(true);
 
       parts.push(createPart({
         id: `vguide_spacer_${idx + 1}`,
-        name: `Plastic V-Guide Standoff Sleeve (G${idx + 1}, ${spacerLen.toFixed(1)} mm)`,
+        name: `Plastic V-Guide Right Standoff Sleeve (G${idx + 1}, ${spacerLenR.toFixed(1)} mm)`,
         category: 'guides',
         filename: `18${letter}_vguide_spacer_g${idx + 1}.stl`,
         mesh: smb,
@@ -572,11 +573,39 @@ export function buildBladeGuides(params, kin) {
         roughness: 0.4,
         metalness: 0.12,
         assemblyTransform: {
-          position: [startX + 0.08, st.y, st.z],
+          position: [bearingRightX + 0.05, st.y, st.z],
           rotation: [0, Math.PI * 0.5, 0]
         },
         explodedOffset: [vExps[idx][0] * 0.4, vExps[idx][1], vExps[idx][2]],
-        printOrientationNote: 'Print flat on Z=0. Presses strictly against the 624ZZ inner race to center the plastic V-groove roller on X=0.'
+        printOrientationNote: 'Print flat on Z=0. Presses strictly against the +X face of the 624ZZ inner race to center the plastic V-groove roller on X=0.'
+      }));
+
+      // 4c. Printable Left Bridge Standoff Sleeve (-X double-shear support against 03b_cframe_left_bridge.stl!)
+      const leftLetter = String.fromCharCode(100 + idx); // d, e, f
+      const xBridgeFace = kin.leftBridgeInnerX + 0.05;
+      const spacerLenL = Math.max(1.8, bearingLeftX - xBridgeFace);
+      const lmb = new ManifoldMeshBuilder();
+      addTube(lmb, 0, 0, 0, spacerLenL, 3.4, innerR, 28, 0.25, 0.15);
+      lmb.ensureOutwardWinding();
+      lmb.shiftToBedOrigin(true);
+
+      parts.push(createPart({
+        id: `vguide_left_spacer_${idx + 1}`,
+        name: `Plastic V-Guide Left Bridge Standoff (G${idx + 1}, ${spacerLenL.toFixed(1)} mm)`,
+        category: 'guides',
+        filename: `18${leftLetter}_vguide_left_spacer_g${idx + 1}.stl`,
+        mesh: lmb,
+        printable: true,
+        qty: 1,
+        color: 0x059669,
+        roughness: 0.4,
+        metalness: 0.12,
+        assemblyTransform: {
+          position: [xBridgeFace, st.y, st.z],
+          rotation: [0, Math.PI * 0.5, 0]
+        },
+        explodedOffset: [vExps[idx][0] - 20, vExps[idx][1], vExps[idx][2]],
+        printOrientationNote: 'Print flat on Z=0. Passes cleanly through the roller front bore to clamp the 624ZZ inner race against 03b_cframe_left_bridge.stl in double shear.'
       }));
     });
   }
