@@ -16,6 +16,7 @@ import { buildInlayTrayAssembly } from './assembly.js';
 
 export const inlayTrayProject = {
   id: 'inlay-tray',
+  version: '1.0.0',
   name: 'Tapered Inlay Tray',
   shortName: 'Inlay Tray',
   subtitle: 'Custom-Fit 5° Tapered Hollow Inlay Tray with Back Protrusion & Adjustable Corner Radii (Z-up mm)',

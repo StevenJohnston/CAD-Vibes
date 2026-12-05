@@ -18,6 +18,7 @@ import { buildWindowDuctAssembly } from './assembly.js';
 
 export const windowDuctProject = {
   id: 'window-duct',
+  version: '1.0.0',
   name: '100mm Window Exhaust Duct',
   shortName: 'Window Duct',
   subtitle: 'Constant-Area Corner & Sill-Offset 100 mm (4") Flex Duct to 2×2 Window Seal Adapter (Z-up mm)',

@@ -7,6 +7,7 @@
 import { ManifoldMeshBuilder } from './mesh-builder.js';
 import { packBedLayout, packMultiBedLayout } from './bed-packer.js';
 import { getPrintableParts } from './part-contract.js';
+import { appendSpecTagToMesh } from './spec-tag.js';
 
 const _crc32Table = (() => {
   const tbl = new Uint32Array(256);
@@ -116,13 +117,21 @@ export function triggerBlobDownload(blob, filename) {
 
 /**
  * Exports a single PrintablePart directly to a Binary STL file download.
+ * Supports optional verbose filename/header overrides and optional 3D Spec Tag Slab embedding.
  */
-export function exportSinglePartStl(part, headerPrefix = '') {
-  const header = headerPrefix ? `${headerPrefix} - ${part.name} (mm)` : `${part.name} (mm)`;
-  const stlBytes = part.mesh.toBinarySTL(header);
-  const filename = part.filename || `${part.id}.stl`;
+export function exportSinglePartStl(part, headerPrefix = '', opts = {}) {
+  const {
+    filenameOverride = null,
+    headerOverride = null,
+    specTagMesh = null,
+    specTagGap = 6.0
+  } = opts;
+  const header = headerOverride || (headerPrefix ? `${headerPrefix} - ${part.name} (mm)` : `${part.name} (mm)`);
+  const exportMesh = specTagMesh ? appendSpecTagToMesh(part.mesh, specTagMesh, specTagGap) : part.mesh;
+  const stlBytes = exportMesh.toBinarySTL(header);
+  const filename = filenameOverride || part.filename || `${part.id}.stl`;
   triggerBlobDownload(new Blob([stlBytes], { type: 'application/octet-stream' }), filename);
-  return { filename, bytes: stlBytes.byteLength, bounds: part.bounds };
+  return { filename, bytes: stlBytes.byteLength, bounds: exportMesh.getBounds(), hasSpecTag: Boolean(specTagMesh) };
 }
 
 /**
@@ -163,44 +172,60 @@ export function exportPackedBedStl(parts, opts = {}) {
 export function exportPackedPlateStl(packedPlate, opts = {}) {
   const {
     stlHeader = 'Packed Print Plate (mm)',
-    buildFilename = (bb, pl) => `print_plate_${(pl.plateIndex || 0) + 1}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`
+    buildFilename = (bb, pl) => `print_plate_${(pl.plateIndex || 0) + 1}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`,
+    specTagMesh = null,
+    specTagGap = 6.0
   } = opts;
-  const combined = buildPackedBedMesh(packedPlate);
+  const baseMesh = buildPackedBedMesh(packedPlate);
+  const combined = specTagMesh ? appendSpecTagToMesh(baseMesh, specTagMesh, specTagGap) : baseMesh;
   const stlBytes = combined.toBinarySTL(stlHeader);
   const bb = packedPlate.bounds;
   const filename = buildFilename(bb, packedPlate);
   triggerBlobDownload(new Blob([stlBytes], { type: 'application/octet-stream' }), filename);
-  return { filename, bounds: bb, count: packedPlate.partCount, fitsBed: packedPlate.fitsBed, bytes: stlBytes.byteLength };
+  return { filename, bounds: combined.getBounds(), count: packedPlate.partCount, fitsBed: packedPlate.fitsBed, bytes: stlBytes.byteLength, hasSpecTag: Boolean(specTagMesh) };
 }
 
 /**
  * Builds and downloads a ZIP archive containing all printable STL files (grouped by category),
  * multi-plate packed-bed STL files fitted to the configured printer volume, optional calibration
- * gauge STL, README/BOM text, and config JSON.
+ * gauge & structural test STLs, standalone 3D Spec Tag Slab STL, README/BOM text, and config JSON.
  */
 export function exportAssemblyZip(parts, opts = {}) {
   const {
     zipFilename = `cad_export_${Date.now()}.zip`,
     readmeText = '',
     configJson = null,
+    configFilename = 'params_config.json',
     gaugeParts = [],
     includePackedBed = true,
     packedPlates = null,
     bedStlHeader = 'Packed Print Plate (mm)',
     packOptions = {},
-    groupByCategory = true
+    groupByCategory = true,
+    filenameTransform = (name) => name,
+    headerTransform = (hdr) => hdr,
+    specTagPart = null,
+    embedSpecTagInPlates = false,
+    specTagGap = 6.0
   } = opts;
 
   const printable = getPrintableParts(parts);
   const files = [];
+
+  if (specTagPart && specTagPart.mesh) {
+    files.push({
+      name: specTagPart.filename || filenameTransform('00_spec_tag.stl'),
+      data: specTagPart.mesh.toBinarySTL(headerTransform(`${specTagPart.name} (mm)`))
+    });
+  }
 
   for (let i = 0; i < printable.length; i++) {
     const p = printable[i];
     const folder = groupByCategory && p.category ? `stl/${p.category}/` : 'stl/';
     const qtyTag = p.qty > 1 ? ` (print ${p.qty}x)` : '';
     files.push({
-      name: `${folder}${p.filename}`,
-      data: p.mesh.toBinarySTL(`${p.name}${qtyTag} (mm)`)
+      name: `${folder}${filenameTransform(p.filename)}`,
+      data: p.mesh.toBinarySTL(headerTransform(`${p.name}${qtyTag} (mm)`))
     });
   }
 
@@ -210,16 +235,19 @@ export function exportAssemblyZip(parts, opts = {}) {
       : packMultiBedLayout(printable, packOptions);
     for (let i = 0; i < multi.plates.length; i++) {
       const pl = multi.plates[i];
-      const bedMesh = buildPackedBedMesh(pl);
+      const rawBedMesh = buildPackedBedMesh(pl);
+      const bedMesh = (embedSpecTagInPlates && specTagPart?.mesh)
+        ? appendSpecTagToMesh(rawBedMesh, specTagPart.mesh, specTagGap)
+        : rawBedMesh;
       const bb = pl.bounds;
       const slug = pl.plateSlug ? `_${pl.plateSlug}` : '';
       const label = pl.plateLabel ? ` (${pl.plateLabel})` : '';
-      const plateName = multi.plates.length === 1
-        ? `plates/print_bed${slug}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`
-        : `plates/plate_${String(i + 1).padStart(2, '0')}_of_${String(multi.plates.length).padStart(2, '0')}${slug}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`;
+      const basePlateName = multi.plates.length === 1
+        ? `print_bed${slug}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`
+        : `plate_${String(i + 1).padStart(2, '0')}_of_${String(multi.plates.length).padStart(2, '0')}${slug}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`;
       files.push({
-        name: plateName,
-        data: bedMesh.toBinarySTL(`${bedStlHeader} P${i + 1}/${multi.plates.length}${label} (mm)`)
+        name: `plates/${filenameTransform(basePlateName)}`,
+        data: bedMesh.toBinarySTL(headerTransform(`${bedStlHeader} P${i + 1}/${multi.plates.length}${label} (mm)`))
       });
     }
   }
@@ -227,9 +255,11 @@ export function exportAssemblyZip(parts, opts = {}) {
   for (let i = 0; i < gaugeParts.length; i++) {
     const gp = gaugeParts[i];
     if (gp && gp.mesh) {
+      const subDir = gp.meta?.boardGroup === 'structural' ? 'test-sections/' : 'calibration/';
+      const rawName = gp.filename || `calibration_${i + 1}.stl`;
       files.push({
-        name: `calibration/${gp.filename || `calibration_${i + 1}.stl`}`,
-        data: gp.mesh.toBinarySTL(`${gp.name || 'Tolerance Gauge'} (mm)`)
+        name: `${subDir}${filenameTransform(rawName)}`,
+        data: gp.mesh.toBinarySTL(headerTransform(`${gp.name || 'Tolerance Gauge'} (mm)`))
       });
     }
   }
@@ -240,7 +270,7 @@ export function exportAssemblyZip(parts, opts = {}) {
 
   if (configJson) {
     const str = typeof configJson === 'string' ? configJson : JSON.stringify(configJson, null, 2);
-    files.push({ name: 'params_config.json', data: str });
+    files.push({ name: configFilename, data: str });
   }
 
   const blob = createZipBlob(files);
@@ -249,37 +279,56 @@ export function exportAssemblyZip(parts, opts = {}) {
 }
 
 /**
- * Exports a suite of standalone calibration gauge boards into a lightweight ZIP archive.
+ * Exports a suite of standalone calibration gauge boards & structural test sections into a ZIP archive.
  */
 export function exportGaugeBoardsZip(gaugeParts, opts = {}) {
   const {
     zipFilename = `calibration_boards_${Date.now()}.zip`,
     headerPrefix = 'Calibration Board',
-    readmeText = ''
+    readmeText = '',
+    filenameTransform = (name) => name,
+    headerTransform = (hdr) => hdr,
+    specTagPart = null,
+    embedSpecTagInStls = false,
+    specTagGap = 6.0
   } = opts;
 
   const valid = (gaugeParts || []).filter(gp => gp && gp.mesh && gp.mesh.indices.length > 0);
-  const files = valid.map((gp, idx) => ({
-    name: gp.filename || `calibration_board_${String(idx + 1).padStart(2, '0')}.stl`,
-    data: gp.mesh.toBinarySTL(`${headerPrefix} - ${gp.name || `Board ${idx + 1}`} (mm)`)
-  }));
+  const files = valid.map((gp, idx) => {
+    const rawName = gp.filename || `calibration_board_${String(idx + 1).padStart(2, '0')}.stl`;
+    const subDir = gp.meta?.boardGroup === 'structural' ? 'test-sections/' : 'calibration/';
+    const meshToWrite = (embedSpecTagInStls && specTagPart?.mesh)
+      ? appendSpecTagToMesh(gp.mesh, specTagPart.mesh, specTagGap)
+      : gp.mesh;
+    return {
+      name: `${subDir}${filenameTransform(rawName)}`,
+      data: meshToWrite.toBinarySTL(headerTransform(`${headerPrefix} - ${gp.name || `Board ${idx + 1}`} (mm)`))
+    };
+  });
+
+  if (specTagPart && specTagPart.mesh) {
+    files.unshift({
+      name: specTagPart.filename || filenameTransform('00_spec_tag.stl'),
+      data: specTagPart.mesh.toBinarySTL(headerTransform(`${specTagPart.name} (mm)`))
+    });
+  }
 
   if (readmeText) {
     files.push({ name: 'CALIBRATION_GUIDE.txt', data: readmeText });
   } else if (valid.length > 0) {
     const lines = [
-      'MODULAR 3D-PRINTER TOLERANCE CALIBRATION BOARDS',
-      '===============================================',
+      'MODULAR 3D-PRINTER TOLERANCE CALIBRATION BOARDS & STRUCTURAL TEST SECTIONS',
+      '==========================================================================',
       'All STLs are 100% watertight and pre-oriented flat on Z=0 (ZERO supports).',
-      'Print any individual board with your target nozzle, filament, and wall settings.',
+      'Print any individual board or structural test kit with your target nozzle & filament.',
       '',
       ...valid.map((gp, i) => {
         const b = gp.bounds;
         const related = (gp.meta?.relatedParts || [])
           .map(rp => `     - ${rp.label}: ${rp.why}`)
           .join('\n');
-        const relBlock = related ? `\n   Calibrates Parts:\n${related}` : '';
-        return `${i + 1}. ${gp.filename} (${b.sizeX.toFixed(1)} x ${b.sizeY.toFixed(1)} x ${b.sizeZ.toFixed(1)} mm)\n   ${gp.name}\n   ${gp.printOrientationNote || ''}${relBlock}\n`;
+        const relBlock = related ? `\n   Tests / Calibrates Parts:\n${related}` : '';
+        return `${i + 1}. ${filenameTransform(gp.filename)} (${b.sizeX.toFixed(1)} x ${b.sizeY.toFixed(1)} x ${b.sizeZ.toFixed(1)} mm)\n   ${gp.name}\n   ${gp.printOrientationNote || ''}${relBlock}\n`;
       })
     ];
     files.push({ name: 'CALIBRATION_GUIDE.txt', data: lines.join('\n') });

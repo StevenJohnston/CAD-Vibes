@@ -1,0 +1,2172 @@
+/**
+ * Ring Saw Structural Test Sections (Boards T1–T6) — with Full Interactive Mini-Assemblies!
+ *
+ * Each kit provides:
+ *   - `mesh`: Flat Z=0, support-free, 100% watertight print-ready STL plate (~20–45 min print)
+ *   - `meta.miniAssembly`: Complete 3D PrintablePart[] sub-assembly (every printed piece +
+ *     reference bearings, bolts, nuts, shaft & motor) with exact assembly transforms,
+ *     exploded offsets, X-Ray cutaway flags, and spin animations for interactive inspection!
+ *
+ *   T1 · Double-Shear Axle & Idler Sandwich Kit
+ *   T2 · Primary P5 Pull-Tensioner Tower Kit
+ *   T3 · Main Drive Shaft & D-Flat Torque-Lock Kit
+ *   T4 · Rear 775 Motor Flange & GT2 Tensioner Kit
+ *   T5 · Blade Guidance, Pinch Bridge & 45° Kerf Kit
+ *   T6 · Portal Base Saddle & Flush Drain Seal Kit
+ */
+
+import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
+import {
+  ensureCCW2D,
+  makeCircle2D,
+  makeRoundedRect2D,
+  makeHex2D,
+  makeSlot2D
+} from '../../../cad/geom2d.js';
+import {
+  addStackedZLayers,
+  addCylinder,
+  addTube,
+  addToothedPulley,
+  addGroovedPulley,
+  addRevolveProfile,
+  addKnurledKnob
+} from '../../../cad/primitives.js';
+import { createPart } from '../../../cad/part-contract.js';
+
+// Standard Three.js Euler XYZ transforms matching the main Ring Saw assembly
+const SIDE_PROFILE_POS = [Math.PI * 0.5, Math.PI * 0.5, 0];  // local (u, v, w) -> world (+w, +u, +v)
+const SIDE_PROFILE_NEG = [Math.PI * 0.5, -Math.PI * 0.5, 0]; // local (u, v, w) -> world (-w, -u, +v)
+
+/**
+ * Arranges an array of ManifoldMeshBuilder items cleanly on Z=0 in a compact
+ * non-overlapping grid and merges them into one watertight ManifoldMeshBuilder.
+ */
+function packTestKitPlate(items, gap = 6.0, maxRowWidth = 145.0) {
+  const normalized = items.map(m => {
+    const copy = new ManifoldMeshBuilder();
+    const b = m.getBounds();
+    copy.appendTransformed(m, -0.5 * (b.minX + b.maxX), -0.5 * (b.minY + b.maxY), -b.minZ);
+    const nb = copy.getBounds();
+    return { mesh: copy, w: nb.sizeX, d: nb.sizeY };
+  });
+
+  normalized.sort((a, b) => b.d - a.d);
+  const rows = [];
+  for (let i = 0; i < normalized.length; i++) {
+    const it = normalized[i];
+    let placed = false;
+    for (let r = 0; r < rows.length; r++) {
+      if (rows[r].width + gap + it.w <= maxRowWidth) {
+        rows[r].items.push(it);
+        rows[r].width += gap + it.w;
+        rows[r].depth = Math.max(rows[r].depth, it.d);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      rows.push({ items: [it], width: it.w, depth: it.d });
+    }
+  }
+
+  const totalDepth = rows.reduce((acc, r, idx) => acc + r.depth + (idx > 0 ? gap : 0), 0);
+  const combined = new ManifoldMeshBuilder();
+  let yCursor = totalDepth * 0.5;
+
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r];
+    const rowCY = yCursor - row.depth * 0.5;
+    let xCursor = -row.width * 0.5;
+    for (let i = 0; i < row.items.length; i++) {
+      const it = row.items[i];
+      const cx = xCursor + it.w * 0.5;
+      combined.appendTransformed(it.mesh, cx, rowCY, 0);
+      xCursor += it.w + gap;
+    }
+    yCursor -= row.depth + gap;
+  }
+
+  combined.ensureOutwardWinding();
+  combined.shiftToBedOrigin(true);
+  return combined;
+}
+
+/**
+ * Watertight quad loft between two matching-vertex CCW polygons.
+ */
+function addLoftWallLoop(mb, polyBot, polyTop, zBot, zTop, invert = false) {
+  const n = polyBot.length;
+  if (n !== polyTop.length || n < 3) return;
+  for (let i = 0; i < n; i++) {
+    const nxt = (i + 1) % n;
+    const v00 = mb.addVertex(polyBot[i].x, polyBot[i].y, zBot);
+    const v01 = mb.addVertex(polyBot[nxt].x, polyBot[nxt].y, zBot);
+    const v11 = mb.addVertex(polyTop[nxt].x, polyTop[nxt].y, zTop);
+    const v10 = mb.addVertex(polyTop[i].x, polyTop[i].y, zTop);
+    if (!invert) mb.addQuadIdx(v00, v01, v11, v10);
+    else mb.addQuadIdx(v01, v00, v10, v11);
+  }
+}
+
+// =========================================================================
+// Reference Hardware Visual Mesh Helpers (for Kit Assembled / Exploded Views)
+// =========================================================================
+function makeRefBearingMesh(od, id, width) {
+  const mb = new ManifoldMeshBuilder();
+  addTube(mb, 0, 0, 0, width, od * 0.5, id * 0.5, 28, 0.35, 0.2);
+  mb.ensureOutwardWinding();
+  return mb;
+}
+
+function makeRefHexBoltMesh(dia, shankLen, headAF, headH) {
+  const mb = new ManifoldMeshBuilder();
+  const hexPoly = makeHex2D(0, 0, headAF);
+  mb.addExtrudedPolygonWithHoles(hexPoly, [], -headH, 0);
+  addCylinder(mb, 0, 0, 0, shankLen, dia * 0.5, 20, 0, 0.35);
+  mb.ensureOutwardWinding();
+  return mb;
+}
+
+function makeRefHexNutMesh(dia, af, height) {
+  const mb = new ManifoldMeshBuilder();
+  const hexPoly = makeHex2D(0, 0, af);
+  const bore = makeCircle2D(0, 0, dia * 0.45, 18);
+  mb.addExtrudedPolygonWithHoles(hexPoly, [bore], 0, height);
+  mb.ensureOutwardWinding();
+  return mb;
+}
+
+function makeRefDFlatShaftMesh(dia, length, flatDepth) {
+  const mb = new ManifoldMeshBuilder();
+  const r = dia * 0.5;
+  const flatX = r - flatDepth;
+  const aFlat = Math.acos(Math.max(-0.98, Math.min(0.98, flatX / r)));
+  const pts = [];
+  for (let i = 0; i <= 28; i++) {
+    const a = aFlat + (i / 28) * (Math.PI * 2 - 2 * aFlat);
+    pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+  }
+  mb.addExtrudedPolygonWithHoles(ensureCCW2D(pts), [], 0, length);
+  mb.ensureOutwardWinding();
+  return mb;
+}
+
+/**
+ * Helper to create a concise sub-part inside a kit's `miniAssembly`.
+ */
+function makeKitSubPart(spec) {
+  return createPart({
+    category: spec.printable === false ? 'hardware' : 'test-sections',
+    filename: `${spec.id}.stl`,
+    printable: spec.printable !== undefined ? spec.printable : true,
+    qty: 1,
+    roughness: spec.printable === false ? 0.24 : 0.38,
+    metalness: spec.printable === false ? 0.85 : 0.14,
+    ...spec
+  });
+}
+
+// =========================================================================
+// T1 · Double-Shear Axle, Toothed Idler & V-Guide Kit
+// =========================================================================
+function buildTestSection1DoubleShear(params, kin) {
+  const items = [];
+  const subParts = [];
+  const plateW = 62.0;
+  const plateH = 34.0;
+  const idlerY = -15.0;
+  const vGuideY = +16.0;
+  const tieY = 0.0;
+  const tieZRel = -10.5;
+  const axleZRel = 3.5;
+  const zMid = plateH * 0.5 + 3.0;
+
+  // 1. Right Spine Stub (exact spineThick, wCore0 hex bolt-head seats + radial V-guide slot!)
+  {
+    const mb = new ManifoldMeshBuilder();
+    const outer = makeRoundedRect2D(0, 0, plateW, plateH, 4.0, 5);
+    const w0 = kin.wCore0;
+    const thick = kin.spineThick;
+
+    const idlerBore = makeCircle2D(idlerY, axleZRel, kin.idlerAxleClearanceR, 28);
+    const idlerHex = makeHex2D(idlerY, axleZRel, kin.idlerHexAF);
+    const vSlotBore = makeSlot2D(vGuideY - 2.0, axleZRel, vGuideY + 2.0, axleZRel, kin.m4HoleR * 2, 8);
+    const vSlotRec = makeSlot2D(vGuideY - 2.0, axleZRel, vGuideY + 2.0, axleZRel, 9.2, 10);
+    const tieBore = makeCircle2D(tieY, tieZRel, kin.boltHoleR, 24);
+    const tieHex = makeHex2D(tieY, tieZRel, kin.boltHexAF);
+
+    addStackedZLayers(mb, [
+      { zLow: 0, zHigh: w0, outer, holes: [idlerBore, vSlotBore, tieBore] },
+      { zLow: w0, zHigh: thick, outer, holes: [idlerHex, vSlotRec, tieHex] }
+    ]);
+    mb.rotateY(Math.PI);
+    mb.translate(0, 0, thick);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't1_right_spine_stub',
+      name: 'Right Spine Stub (18 mm w/ Hex Seats & V-Slot)',
+      mesh: mb,
+      color: 0x1e3a5f,
+      cutawayGroup: true,
+      assemblyTransform: { position: [kin.spineOuterX, 0, zMid], rotation: SIDE_PROFILE_NEG },
+      explodedOffset: [26, 0, 0],
+      printOrientationNote: 'Mirrors 03_cframe_drive_spine thickness, wCore0 bolt-head seats, and ±2 mm radial V-guide slot.'
+    }));
+  }
+
+  // 2. Left Axle Bridge Stub (exact leftBridgeWall + leftBridgeThick + recessed Nyloc pockets!)
+  {
+    const mb = new ManifoldMeshBuilder();
+    const outer = makeRoundedRect2D(0, 0, plateW, plateH, 4.0, 5);
+    const wWall = kin.leftBridgeWall;
+    const wPlate = kin.leftBridgeThick;
+
+    const idlerBore = makeCircle2D(idlerY, axleZRel, kin.idlerAxleClearanceR, 28);
+    const idlerHex = makeHex2D(idlerY, axleZRel, kin.idlerHexAF);
+    const vSlotBore = makeSlot2D(vGuideY - 2.0, axleZRel, vGuideY + 2.0, axleZRel, kin.m4HoleR * 2, 8);
+    const vSlotRec = makeSlot2D(vGuideY - 2.0, axleZRel, vGuideY + 2.0, axleZRel, 9.2, 10);
+    const tieBore = makeCircle2D(tieY, tieZRel, kin.boltHoleR, 24);
+    const tieHex = makeHex2D(tieY, tieZRel, kin.boltHexAF);
+
+    addStackedZLayers(mb, [
+      { zLow: 0, zHigh: wWall, outer, holes: [idlerBore, vSlotBore, tieBore] },
+      { zLow: wWall, zHigh: wPlate, outer, holes: [idlerHex, vSlotRec, tieHex] }
+    ]);
+    mb.transformInPlace((x, y, z) => [-x, y, z]);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't1_left_bridge_stub',
+      name: 'Left Axle Bridge Stub (7 mm Double-Shear Plate)',
+      mesh: mb,
+      color: 0x2563eb,
+      cutawayGroup: true,
+      assemblyTransform: { position: [kin.leftBridgeInnerX, 0, zMid], rotation: SIDE_PROFILE_NEG },
+      explodedOffset: [-34, 0, 0],
+      printOrientationNote: 'Mirrors 03b_cframe_left_bridge (3 mm inner wall + 4 mm recessed Nyloc pockets) for double-shear support.'
+    }));
+  }
+
+  // 3. Real Toothed Belt Idler Pulley + Ref Bearing
+  {
+    const mb = new ManifoldMeshBuilder();
+    const w = kin.beltPulleyWidth;
+    const fl = 1.9;
+    const pocketDepth = Math.min(params.bearingWidth + 0.4, w - 1.8);
+    const beltSlotW = Math.max(kin.primaryBeltW + 0.4, w - fl * 2);
+    const outerToothR = kin.idlerBeltPulleyR - 0.254;
+    const flangeMargin = Math.max(1.8, kin.idlerBeltFlangeR - outerToothR);
+    addToothedPulley(mb, {
+      teeth: kin.idlerBeltTeeth,
+      pitch: kin.primaryBeltPitch,
+      toothDepth: 0.75,
+      beltWidth: beltSlotW,
+      flangeThick: fl,
+      flangeMargin,
+      boreR: kin.idlerPulleyBoreR,
+      bearingPocketR: kin.bearingPocketR,
+      bearingPocketDepth: pocketDepth,
+      flangeSegs: 56,
+      boreSegs: 32
+    });
+    mb.ensureOutwardWinding();
+    mb.shiftToBedOrigin(true);
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't1_toothed_idler',
+      name: `Toothed C-Belt Idler Pulley (${kin.idlerBeltTeeth}T GT2)`,
+      mesh: mb,
+      color: 0x06b6d4,
+      assemblyTransform: { position: [-w * 0.5, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [0, -14, 0],
+      animation: { axis: 'z', pivot: [0, 0, w * 0.5], speedMultiplier: -1.4 },
+      printOrientationNote: `Press 1× ${params.bearingName} bearing into the +X pocket.`
+    }));
+
+    subParts.push(makeKitSubPart({
+      id: 't1_ref_main_bearing',
+      name: `Ref Bearing (${params.bearingName})`,
+      mesh: makeRefBearingMesh(params.bearingOD, params.bearingID, params.bearingWidth),
+      printable: false,
+      color: 0xcbd5e1,
+      assemblyTransform: { position: [w * 0.5 - params.bearingWidth - 0.1, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [8, -14, 0]
+    }));
+  }
+
+  // 4. Real Idler Bushing + Left Spacer (or Right + Left Spacers)
+  {
+    const bearingRightX = kin.beltPulleyWidth * 0.5 - 0.1;
+    const bearingLeftX = bearingRightX - params.bearingWidth;
+    const xBridgeFace = kin.leftBridgeInnerX + 0.05;
+    const capThick = Math.max(2.2, bearingLeftX - xBridgeFace);
+    const rBore = kin.idlerAxleClearanceR;
+
+    if (kin.useIdlerBushing) {
+      const rBarrel = Math.max(rBore + 0.9, params.bearingID * 0.5 - Math.min(0.10, params.bearingFitClearance * 0.65));
+      const rFlange = Math.max(rBarrel + 0.85, Math.min(params.bearingID * 0.5 + 2.0, params.bearingOD * 0.5 - 1.5));
+      const rCapOut = Math.max(rBore + 1.3, Math.min(rFlange, kin.idlerPulleyBoreR - 0.45));
+      const flangeH = Math.max(1.4, (kin.spineInnerX - 0.05) - bearingRightX);
+      const totalLen = flangeH + Math.max(2.0, params.bearingWidth - 0.25);
+
+      const bmb = new ManifoldMeshBuilder();
+      addRevolveProfile(bmb, [
+        { r: rBore, z: 0 }, { r: rFlange - 0.25, z: 0 }, { r: rFlange, z: 0.25 },
+        { r: rFlange, z: flangeH - 0.2 }, { r: rFlange - 0.2, z: flangeH },
+        { r: rBarrel, z: flangeH }, { r: rBarrel, z: totalLen - 0.3 },
+        { r: rBarrel - 0.3, z: totalLen }, { r: rBore, z: totalLen }
+      ], { segments: 32, closedLoop: true });
+      bmb.ensureOutwardWinding();
+      bmb.shiftToBedOrigin(true);
+      items.push(bmb);
+
+      subParts.push(makeKitSubPart({
+        id: 't1_idler_bushing',
+        name: `Stepped Ø${params.bearingID}→M${Math.round(kin.idlerBoltDia)} Idler Bushing`,
+        mesh: bmb,
+        color: 0x38bdf8,
+        assemblyTransform: { position: [kin.spineInnerX - 0.05, idlerY, zMid + axleZRel], rotation: [0, -Math.PI * 0.5, 0] },
+        explodedOffset: [16, -14, 0],
+        printOrientationNote: 'Adapts the steel bearing inner race to an M4 bolt while spacing the pulley cleanly off the spine.'
+      }));
+
+      const cmb = new ManifoldMeshBuilder();
+      addTube(cmb, 0, 0, 0, capThick, rCapOut, rBore, 28, 0.25, 0.2);
+      cmb.ensureOutwardWinding();
+      cmb.shiftToBedOrigin(true);
+      items.push(cmb);
+
+      subParts.push(makeKitSubPart({
+        id: 't1_idler_left_spacer',
+        name: `Idler Left Bridge Spacer (${capThick.toFixed(1)} mm)`,
+        mesh: cmb,
+        color: 0x0ea5e9,
+        assemblyTransform: { position: [xBridgeFace, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+        explodedOffset: [-16, -14, 0],
+        printOrientationNote: 'Passes inside pulley front bore to clamp bearing inner race against Left Bridge.'
+      }));
+    } else {
+      const rOut = Math.max(rBore + 1.25, Math.min(params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.5));
+      const rLeftOut = Math.max(rBore + 1.2, Math.min(rOut, kin.idlerPulleyBoreR - 0.45));
+      const spR = Math.max(1.4, kin.spineInnerX - kin.beltPulleyWidth * 0.5 - 0.15);
+
+      const mbR = new ManifoldMeshBuilder();
+      addTube(mbR, 0, 0, 0, spR, rOut, rBore, 28, 0.25, 0.15);
+      mbR.ensureOutwardWinding();
+      mbR.shiftToBedOrigin(true);
+      items.push(mbR);
+
+      subParts.push(makeKitSubPart({
+        id: 't1_idler_right_spacer',
+        name: `Idler Right Spacer (${spR.toFixed(1)} mm)`,
+        mesh: mbR,
+        color: 0x38bdf8,
+        assemblyTransform: { position: [kin.beltPulleyWidth * 0.5 + 0.08, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+        explodedOffset: [16, -14, 0]
+      }));
+
+      const mbL = new ManifoldMeshBuilder();
+      addTube(mbL, 0, 0, 0, capThick, rLeftOut, rBore, 28, 0.25, 0.15);
+      mbL.ensureOutwardWinding();
+      mbL.shiftToBedOrigin(true);
+      items.push(mbL);
+
+      subParts.push(makeKitSubPart({
+        id: 't1_idler_left_spacer',
+        name: `Idler Left Spacer (${capThick.toFixed(1)} mm)`,
+        mesh: mbL,
+        color: 0x0ea5e9,
+        assemblyTransform: { position: [xBridgeFace, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+        explodedOffset: [-16, -14, 0]
+      }));
+    }
+  }
+
+  // 5. Plastic V-Guide Roller (624ZZ) + Right & Left Spacers + Span Tie-Tube + Ref Bolts/Nuts!
+  {
+    const st = kin.g1;
+    const pocketDepth = Math.min(kin.vGuideBearingW + 0.25, kin.vGuideWidth - 2.2);
+    const grooveFlatW = Math.min(kin.vGuideWidth - 3.6, kin.bladeThickness + 0.35);
+    const rmb = new ManifoldMeshBuilder();
+    addGroovedPulley(rmb, {
+      outerR: st.rOut,
+      grooveR: st.rRoot,
+      width: st.width,
+      flangeThick: 1.5,
+      grooveType: 'U',
+      grooveFlatWidth: grooveFlatW,
+      boreR: 4.1,
+      bearingPocketR: kin.vGuideBearingPocketR,
+      bearingPocketDepth: pocketDepth,
+      doubleBearingPocket: false,
+      lipChamfer: 0.35,
+      segments: 44
+    });
+    rmb.ensureOutwardWinding();
+    rmb.shiftToBedOrigin(true);
+    items.push(rmb);
+
+    subParts.push(makeKitSubPart({
+      id: 't1_vguide_roller',
+      name: 'Plastic V-Groove Guide Roller (624ZZ)',
+      mesh: rmb,
+      color: 0x34d399,
+      assemblyTransform: { position: [-st.width * 0.5, vGuideY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [0, 14, 0],
+      animation: { axis: 'z', pivot: [0, 0, st.width * 0.5], speedMultiplier: 2.0 },
+      printOrientationNote: 'Houses one 624ZZ bearing; slides ±2 mm in the spine & bridge radial slots.'
+    }));
+
+    const bRightX = st.width * 0.5 - 0.1;
+    const bLeftX = bRightX - kin.vGuideBearingW;
+    const vSpR = Math.max(1.8, kin.spineInnerX - bRightX - 0.1);
+    const vSpL = Math.max(1.8, bLeftX - (kin.leftBridgeInnerX + 0.05));
+
+    subParts.push(makeKitSubPart({
+      id: 't1_ref_624_bearing',
+      name: 'Ref 624ZZ Bearing (4×13×5 mm)',
+      mesh: makeRefBearingMesh(13.0, 4.0, 5.0),
+      printable: false,
+      color: 0xcbd5e1,
+      assemblyTransform: { position: [bLeftX, vGuideY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [7, 14, 0]
+    }));
+
+    const smbR = new ManifoldMeshBuilder();
+    addTube(smbR, 0, 0, 0, vSpR, 3.45, kin.m4HoleR, 24, 0.2, 0.15);
+    smbR.ensureOutwardWinding();
+    smbR.shiftToBedOrigin(true);
+    items.push(smbR);
+
+    subParts.push(makeKitSubPart({
+      id: 't1_vguide_spacer_r',
+      name: `V-Guide Right Standoff (${vSpR.toFixed(1)} mm)`,
+      mesh: smbR,
+      color: 0x10b981,
+      assemblyTransform: { position: [bRightX + 0.05, vGuideY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [16, 14, 0]
+    }));
+
+    const smbL = new ManifoldMeshBuilder();
+    addTube(smbL, 0, 0, 0, vSpL, 3.4, kin.m4HoleR, 24, 0.2, 0.15);
+    smbL.ensureOutwardWinding();
+    smbL.shiftToBedOrigin(true);
+    items.push(smbL);
+
+    subParts.push(makeKitSubPart({
+      id: 't1_vguide_spacer_l',
+      name: `V-Guide Left Standoff (${vSpL.toFixed(1)} mm)`,
+      mesh: smbL,
+      color: 0x059669,
+      assemblyTransform: { position: [kin.leftBridgeInnerX + 0.05, vGuideY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [-16, 14, 0]
+    }));
+
+    const spanGap = kin.spineInnerX - kin.leftBridgeInnerX;
+    const tmb = new ManifoldMeshBuilder();
+    addTube(tmb, 0, 0, 0, spanGap, 5.0, kin.boltHoleR, 24, 0.3, 0.2);
+    tmb.ensureOutwardWinding();
+    tmb.shiftToBedOrigin(true);
+    items.push(tmb);
+
+    subParts.push(makeKitSubPart({
+      id: 't1_span_tie_tube',
+      name: `Double-Shear Span Tie-Tube (${spanGap.toFixed(1)} mm)`,
+      mesh: tmb,
+      color: 0xf59e0b,
+      assemblyTransform: { position: [kin.leftBridgeInnerX, tieY, zMid + tieZRel], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [0, 0, -14],
+      printOrientationNote: 'Maintains exact machine gap between Right Spine and Left Bridge when bolted.'
+    }));
+
+    // Reference double-shear M4×30 bolts + Nyloc nuts across all 3 stations!
+    const boltStations = [
+      { id: 'idler', y: idlerY, z: zMid + axleZRel, dia: kin.idlerBoltDia, af: kin.idlerHexAF - 0.3, expY: -14 },
+      { id: 'vguide', y: vGuideY, z: zMid + axleZRel, dia: 4.0, af: 7.0, expY: 14 },
+      { id: 'tie', y: tieY, z: zMid + tieZRel, dia: params.boltSize, af: kin.boltHexAF - 0.3, expY: 0 }
+    ];
+    const boltLen = Math.ceil(((kin.axleHeadSeatX - kin.axleNutSeatX) + 6.5) / 5) * 5;
+    boltStations.forEach(bs => {
+      subParts.push(makeKitSubPart({
+        id: `t1_ref_bolt_${bs.id}`,
+        name: `Ref M${Math.round(bs.dia)}×${boltLen} Hex Bolt (${bs.id})`,
+        mesh: makeRefHexBoltMesh(bs.dia, boltLen, bs.af, bs.dia * 0.72),
+        printable: false,
+        color: 0x94a3b8,
+        assemblyTransform: { position: [kin.axleHeadSeatX, bs.y, bs.z], rotation: [0, -Math.PI * 0.5, 0] },
+        explodedOffset: [42, bs.expY, 0]
+      }));
+      subParts.push(makeKitSubPart({
+        id: `t1_ref_nut_${bs.id}`,
+        name: `Ref M${Math.round(bs.dia)} Nyloc Nut (${bs.id})`,
+        mesh: makeRefHexNutMesh(bs.dia, bs.af, bs.dia * 1.15),
+        printable: false,
+        color: 0x64748b,
+        assemblyTransform: { position: [kin.axleNutSeatX, bs.y, bs.z], rotation: [0, -Math.PI * 0.5, 0] },
+        explodedOffset: [-52, bs.expY, 0]
+      }));
+    });
+  }
+
+  const plateMb = packTestKitPlate(items, 6.0, 140.0);
+
+  return createPart({
+    id: 'test_section_double_shear_idler',
+    name: `Test T1: Double-Shear Axle, Toothed Idler & V-Guide Kit (${params.bearingName})`,
+    category: 'test-sections',
+    filename: `test_01_double_shear_idler_kit.stl`,
+    mesh: plateMb,
+    printable: true,
+    qty: 1,
+    color: 0x38bdf8,
+    roughness: 0.38,
+    metalness: 0.14,
+    assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+    explodedOffset: [0, 0, 0],
+    printOrientationNote: `Structural test kit (flat on Z=0, zero supports, ~30 min). Bolt the Right Spine Stub & Left Bridge Stub together using the span tie-tube + 1× ${params.bearingName} + 1× 624ZZ + 3× M4×30 bolts to verify double-shear rigidity, printed Ø${params.bearingID}→M4 bushing concentricity, zero-bind pulley spin, and ±2 mm V-guide slot travel.`,
+    meta: {
+      boardGroup: 'structural',
+      boardNumber: 9,
+      boardLabel: 'T1 · Double-Shear',
+      boardSummary: `Spine & Left Bridge stubs + ${kin.idlerBeltTeeth}T idler + bushing/spacers + 624ZZ V-guide + span tie-post`,
+      calibratesDesc: 'Physically proves double-shear M4×30 clamping stiffness, zero-bind bearing spin, and V-guide radial adjustment.',
+      miniAssembly: subParts,
+      relatedParts: [
+        { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: '18 mm spine wall + wCore0 hex bolt-head seat' },
+        { id: 'cframe_left_bridge', label: '03b · Left Axle Bridge', why: '7 mm double-shear plate + recessed Nyloc pockets' },
+        { id: 'belt_idler_p1', label: '09a–f · Belt Idler Pulleys', why: 'Toothed idler pulley & bearing pocket fit' },
+        { id: 'vguide_roller_1', label: '17a–c · Plastic V-Groove Guides', why: '624ZZ V-guide & ±2 mm radial adjustment slot' }
+      ]
+    }
+  });
+}
+
+// =========================================================================
+// T2 · Primary C-Belt P5 Pull-Tensioner Tower Section Kit
+// =========================================================================
+function buildTestSection2PrimaryTensioner(params, kin) {
+  const items = [];
+  const subParts = [];
+  const pt = kin.primaryTensioner;
+  const tol = params.slidingClearance;
+  const testStroke = 20.0;
+  const slotW = pt.slotW;
+  const leadHW = 2.85;
+  const w0 = kin.wCore0;
+  const w1 = kin.wCore1;
+  const thick = kin.spineThick;
+
+  const zSlotBot = -pt.blockBotH - 0.5;
+  const zSlotTop = testStroke + pt.blockTopH + 0.5;
+  const zBot = zSlotBot - 9.0;
+  const zTop = zSlotTop + 8.0;
+  const zMid = -zBot + 2.0; // Seats tower bottom cleanly at Z = +2 mm!
+  const zBlockPos = zMid + testStroke * 0.45;
+
+  // 1. Truncated P5 Spine Tower (exact 5-layer bridged leadscrew sandwich!)
+  {
+    const halfOuterW = slotW * 0.5 + 11.5;
+    const makeTowerPoly = (withLead) => {
+      const pts = [
+        { x: -halfOuterW + 3.0, y: zBot }, { x:  halfOuterW - 3.0, y: zBot },
+        { x:  halfOuterW, y: zBot + 3.0 }, { x:  halfOuterW, y: zTop - 3.0 },
+        { x:  halfOuterW - 3.0, y: zTop }
+      ];
+      if (withLead) {
+        pts.push(
+          { x:  leadHW, y: zTop }, { x:  leadHW, y: zSlotTop },
+          { x:  slotW * 0.5, y: zSlotTop }, { x:  slotW * 0.5, y: zSlotBot },
+          { x: -slotW * 0.5, y: zSlotBot }, { x: -slotW * 0.5, y: zSlotTop },
+          { x: -leadHW, y: zSlotTop }, { x: -leadHW, y: zTop }
+        );
+      } else {
+        pts.push({ x: leadHW, y: zTop }, { x: -leadHW, y: zTop });
+      }
+      pts.push(
+        { x: -halfOuterW + 3.0, y: zTop },
+        { x: -halfOuterW, y: zTop - 3.0 },
+        { x: -halfOuterW, y: zBot + 3.0 }
+      );
+      return ensureCCW2D(pts);
+    };
+
+    const outerPoly = makeTowerPoly(false);
+    const midPoly = makeTowerPoly(true);
+    const slotRect = ensureCCW2D([
+      { x: -slotW * 0.5, y: zSlotBot }, { x: slotW * 0.5, y: zSlotBot },
+      { x: slotW * 0.5, y: zSlotTop }, { x: leadHW, y: zSlotTop },
+      { x: -leadHW, y: zSlotTop }, { x: -slotW * 0.5, y: zSlotTop }
+    ]);
+    const leadRect = ensureCCW2D([
+      { x: -leadHW, y: zSlotTop }, { x: leadHW, y: zSlotTop },
+      { x: leadHW, y: zTop }, { x: -leadHW, y: zTop }
+    ]);
+
+    const mb = new ManifoldMeshBuilder();
+    mb.addTriangulatedZ(outerPoly, [slotRect], 0, false);
+    mb.addWallLoop(outerPoly, 0, w0, false);
+    mb.addWallLoop(slotRect, 0, w0, true);
+    mb.addTriangulatedZ(leadRect, [], w0, true);
+    mb.addWallLoop(midPoly, w0, w1, false);
+    mb.addTriangulatedZ(leadRect, [], w1, false);
+    mb.addWallLoop(outerPoly, w1, thick, false);
+    mb.addWallLoop(slotRect, w1, thick, true);
+    mb.addTriangulatedZ(outerPoly, [slotRect], thick, true);
+    mb.rotateY(Math.PI);
+    mb.translate(0, 0, thick);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't2_p5_spine_tower',
+      name: 'Truncated P5 Spine Tower (Bridged M5 Channel)',
+      mesh: mb,
+      color: 0x1e3a5f,
+      cutawayGroup: true,
+      assemblyTransform: { position: [kin.spineOuterX, 0, zMid], rotation: SIDE_PROFILE_NEG },
+      explodedOffset: [0, 0, 0],
+      printOrientationNote: 'Toggle X-Ray to inspect the sandwiched wCore0..wCore1 M5 leadscrew passage inside the 18 mm tower.'
+    }));
+  }
+
+  // 2. Exact Primary C-Belt Sliding Tensioner Block (04_upper_tensioner_block)
+  {
+    const mb = new ManifoldMeshBuilder();
+    const hw = (pt.slotW - 2 * tol) * 0.5;
+    const vBot = -pt.blockBotH;
+    const vTop = +pt.blockTopH;
+    const vHeadBot = pt.headPocketBot;
+    const vHeadTop = pt.headPocketTop;
+    const neckHW = 2.85;
+    const headHW = 4.25;
+    const flangeT = 3.0;
+    const blockThick = kin.spineThick + 0.35;
+    const totalW = flangeT + blockThick;
+    const wLeadCenter = (kin.spineOuterX + flangeT) - kin.leadCenterX;
+    const wHexFloor = (kin.spineOuterX + flangeT) - kin.axleHeadSeatX;
+    const wPocketFloor = Math.max(flangeT + 2.0, Math.min(wHexFloor - 0.6, totalW - 6.0, wLeadCenter - 4.4));
+
+    const fhw = hw + 3.2;
+    const fvBot = vBot - 2.2;
+    const fvTop = vTop + 2.2;
+    const ch = 1.6;
+    const flangePoly = ensureCCW2D([
+      { x: -fhw + ch, y: fvBot }, { x: fhw - ch, y: fvBot },
+      { x: fhw, y: fvBot + ch }, { x: fhw, y: fvTop - ch },
+      { x: fhw - ch, y: fvTop }, { x: -fhw + ch, y: fvTop },
+      { x: -fhw, y: fvTop - ch }, { x: -fhw, y: fvBot + ch }
+    ]);
+    const bodySolid = ensureCCW2D([
+      { x: -hw, y: vBot }, { x: hw, y: vBot }, { x: hw, y: vTop },
+      { x: neckHW, y: vTop }, { x: -neckHW, y: vTop }, { x: -hw, y: vTop }
+    ]);
+    const bodyNotched = ensureCCW2D([
+      { x: -hw, y: vBot }, { x: hw, y: vBot }, { x: hw, y: vTop },
+      { x: neckHW, y: vTop }, { x: neckHW, y: vHeadTop }, { x: headHW, y: vHeadTop },
+      { x: headHW, y: vHeadBot }, { x: -headHW, y: vHeadBot }, { x: -headHW, y: vHeadTop },
+      { x: -neckHW, y: vHeadTop }, { x: -neckHW, y: vTop }, { x: -hw, y: vTop }
+    ]);
+    const headTNotch = ensureCCW2D([
+      { x: -neckHW, y: vTop }, { x: neckHW, y: vTop }, { x: neckHW, y: vHeadTop },
+      { x: headHW, y: vHeadTop }, { x: headHW, y: vHeadBot }, { x: -headHW, y: vHeadBot },
+      { x: -headHW, y: vHeadTop }, { x: -neckHW, y: vHeadTop }
+    ]);
+    const axleBore = makeCircle2D(0, 0, kin.idlerAxleClearanceR, 28);
+    const axleHex = makeHex2D(0, 0, kin.idlerHexAF);
+
+    mb.addTriangulatedZ(flangePoly, [axleHex], 0, false);
+    mb.addWallLoop(flangePoly, 0, flangeT, false);
+    mb.addWallLoop(axleHex, 0, flangeT, true);
+    mb.addTriangulatedZ(flangePoly, [bodySolid], flangeT, true);
+    mb.addWallLoop(bodySolid, flangeT, wPocketFloor, false);
+    mb.addWallLoop(axleHex, flangeT, wPocketFloor, true);
+    mb.addTriangulatedZ(headTNotch, [], wPocketFloor, true);
+    mb.addWallLoop(bodyNotched, wPocketFloor, wHexFloor, false);
+    mb.addWallLoop(axleHex, wPocketFloor, wHexFloor, true);
+    mb.addTriangulatedZ(axleHex, [axleBore], wHexFloor, false);
+    mb.addWallLoop(bodyNotched, wHexFloor, totalW, false);
+    mb.addWallLoop(axleBore, wHexFloor, totalW, true);
+    mb.addTriangulatedZ(bodyNotched, [axleBore], totalW, true);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't2_tensioner_block',
+      name: 'P5 Sliding Tensioner Block (Captive M5 T-Pocket)',
+      mesh: mb,
+      color: 0x0ea5e9,
+      assemblyTransform: { position: [kin.spineOuterX + flangeT, 0, zBlockPos], rotation: SIDE_PROFILE_NEG },
+      explodedOffset: [34, 0, 0],
+      printOrientationNote: 'Slides inside the tower from +X; side T-pocket traps the M5 pull-bolt head anti-rotation.'
+    }));
+  }
+
+  // 3. Knurled M5 Top Tensioner Nut-Knob (05_tensioner_knob)
+  {
+    const knobH = 9.5;
+    const stemH = 3.5;
+    const mb = new ManifoldMeshBuilder();
+    addKnurledKnob(mb, {
+      outerR: 13.5,
+      fluteDepth: 1.5,
+      flutes: 16,
+      height: knobH,
+      stemR: 6.8,
+      stemHeight: stemH,
+      boreR: 2.75,
+      hexAF: 8.35,
+      hexDepth: 4.4
+    });
+    mb.ensureOutwardWinding();
+    mb.shiftToBedOrigin(true);
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't2_tensioner_knob',
+      name: 'Knurled M5 Pull-Tensioner Nut-Knob',
+      mesh: mb,
+      color: 0xf59e0b,
+      assemblyTransform: { position: [kin.leadCenterX, 0, zMid + zTop + knobH + stemH], rotation: [Math.PI, 0, 0] },
+      explodedOffset: [0, 0, 30],
+      animation: { axis: 'z', pivot: [0, 0, 0], speedMultiplier: 1.2 },
+      printOrientationNote: 'Houses an M5 hex nut; turning CW pulls the M5 stud and P5 block upward.'
+    }));
+  }
+
+  // 4. Left Axle Bridge P5 Vertical Slot Strip
+  {
+    const mb = new ManifoldMeshBuilder();
+    const stripW = Math.max(24.0, kin.idlerHexCircumR * 2 + 12.0);
+    const stripH = testStroke + 26.0;
+    const outer = makeRoundedRect2D(0, 0, stripW, stripH, 3.5, 4);
+    const boreSlot = makeSlot2D(0, -testStroke * 0.5, 0, testStroke * 0.5, kin.idlerAxleClearanceR * 2, 10);
+    const nutTrack = makeSlot2D(0, -testStroke * 0.5 - 1.5, 0, testStroke * 0.5 + 1.5, kin.idlerHexAF + 0.5, 10);
+    addStackedZLayers(mb, [
+      { zLow: 0, zHigh: kin.leftBridgeWall, outer, holes: [boreSlot] },
+      { zLow: kin.leftBridgeWall, zHigh: kin.leftBridgeThick, outer, holes: [nutTrack] }
+    ]);
+    mb.transformInPlace((x, y, z) => [-x, y, z]);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't2_left_slot_strip',
+      name: 'Left Bridge P5 Vertical Slot Strip',
+      mesh: mb,
+      color: 0x2563eb,
+      cutawayGroup: true,
+      assemblyTransform: { position: [kin.leftBridgeInnerX, 0, zMid + testStroke * 0.5], rotation: SIDE_PROFILE_NEG },
+      explodedOffset: [-34, 0, 0],
+      printOrientationNote: 'Guides the -X end of P5 axle bolt with a recessed Nyloc nut slide track.'
+    }));
+  }
+
+  // 5. Reference Hardware: Vertical M5 Pull-Bolt + M5 Nut + Horizontal M4 Axle Bolt & Nyloc Nut!
+  {
+    const zBoltHeadBot = zBlockPos + pt.headPocketBot;
+    const m5Len = Math.max(45, Math.ceil(((zMid + zTop + 12.0) - (zBoltHeadBot + 3.5)) / 5) * 5);
+    subParts.push(makeKitSubPart({
+      id: 't2_ref_m5_stud',
+      name: `Ref M5×${m5Len} Hex Pull-Bolt`,
+      mesh: makeRefHexBoltMesh(5.0, m5Len, 8.0, 3.5),
+      printable: false,
+      color: 0xcbd5e1,
+      assemblyTransform: { position: [kin.leadCenterX, 0, zBoltHeadBot + 3.5], rotation: [0, 0, 0] },
+      explodedOffset: [34, 0, 14]
+    }));
+    subParts.push(makeKitSubPart({
+      id: 't2_ref_m5_nut',
+      name: 'Ref Captive M5 Hex Nut (inside Knob)',
+      mesh: makeRefHexNutMesh(5.0, 8.0, 4.0),
+      printable: false,
+      color: 0x64748b,
+      assemblyTransform: { position: [kin.leadCenterX, 0, zMid + zTop + 9.0], rotation: [0, 0, 0] },
+      explodedOffset: [0, 0, 44]
+    }));
+
+    const axLen = Math.ceil(((kin.axleHeadSeatX - kin.axleNutSeatX) + 6.5) / 5) * 5;
+    subParts.push(makeKitSubPart({
+      id: 't2_ref_axle_bolt',
+      name: `Ref M${Math.round(kin.idlerBoltDia)}×${axLen} P5 Axle Bolt`,
+      mesh: makeRefHexBoltMesh(kin.idlerBoltDia, axLen, kin.idlerHexAF - 0.3, kin.idlerBoltDia * 0.72),
+      printable: false,
+      color: 0x94a3b8,
+      assemblyTransform: { position: [kin.axleHeadSeatX, 0, zBlockPos], rotation: [0, -Math.PI * 0.5, 0] },
+      explodedOffset: [58, 0, 0]
+    }));
+    subParts.push(makeKitSubPart({
+      id: 't2_ref_axle_nut',
+      name: `Ref M${Math.round(kin.idlerBoltDia)} P5 Nyloc Nut`,
+      mesh: makeRefHexNutMesh(kin.idlerBoltDia, kin.idlerHexAF - 0.3, kin.idlerBoltDia * 1.15),
+      printable: false,
+      color: 0x64748b,
+      assemblyTransform: { position: [kin.axleNutSeatX, 0, zBlockPos], rotation: [0, -Math.PI * 0.5, 0] },
+      explodedOffset: [-52, 0, 0]
+    }));
+  }
+
+  const plateMb = packTestKitPlate(items, 6.0, 145.0);
+
+  return createPart({
+    id: 'test_section_p5_tensioner',
+    name: 'Test T2: Primary P5 Pull-Tensioner Tower & Slide Kit (M5)',
+    category: 'test-sections',
+    filename: 'test_02_p5_tensioner_tower_kit.stl',
+    mesh: plateMb,
+    printable: true,
+    qty: 1,
+    color: 0x0ea5e9,
+    roughness: 0.38,
+    metalness: 0.14,
+    assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+    explodedOffset: [0, 0, 0],
+    printOrientationNote: 'Structural test kit (flat on Z=0, zero supports, ~35 min). Drop an M5×50/65 hex bolt head into the sliding block T-pocket, press an M5 hex nut into the knurled knob, slide the block into the sandwiched tower, and crank tension to verify zero-bind linear slide & bridged leadscrew strength!',
+    meta: {
+      boardGroup: 'structural',
+      boardNumber: 10,
+      boardLabel: 'T2 · P5 Tensioner',
+      boardSummary: 'Truncated P5 spine tower + sliding tensioner block + knurled M5 knob + Left Bridge P5 slot strip',
+      calibratesDesc: 'Tests the full Primary C-Belt pull-screw tensioner assembly, captive M5 bolt-head trap, and sliding clearance under load.',
+      miniAssembly: subParts,
+      relatedParts: [
+        { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: 'Sandwiched M5 leadscrew passage & P5 guideway' },
+        { id: 'upper_tensioner_block', label: '04 · Primary Tensioner Block', why: 'Sliding carriage & side M5 hex-head T-pocket' },
+        { id: 'tensioner_knob', label: '05 · Primary Tensioner Knob', why: 'Knurled top M5 nut-knob pull action' },
+        { id: 'cframe_left_bridge', label: '03b · Left Axle Bridge', why: 'P5 vertical M4 slot & Nyloc nut slide track' }
+      ]
+    }
+  });
+}
+
+// =========================================================================
+// T3 · Main Drive Shaft, Dual-Bearing Spine Pocket & D-Flat Torque-Lock Kit
+// =========================================================================
+function buildTestSection3DriveShaft(params, kin) {
+  const items = [];
+  const subParts = [];
+  const bossHalf = Math.max(24.0, kin.bearingPocketR + 12.0);
+  const tieOff = bossHalf - 5.5;
+  const zMid = bossHalf + 3.0;
+  const driveBearingHole = makeCircle2D(0, 0, kin.bearingPocketR, 44);
+  const driveCenterBore = makeCircle2D(0, 0, Math.max(kin.shaftClearanceR + 1.4, params.bearingOD * 0.5 - 2.8), 32);
+  const tieHoles = [
+    makeCircle2D(-tieOff, -tieOff, kin.boltHoleR, 20),
+    makeCircle2D(+tieOff, +tieOff, kin.boltHoleR, 20)
+  ];
+
+  // 1. Right Spine Dual-Bearing Boss Coupon
+  {
+    const mb = new ManifoldMeshBuilder();
+    const outer = makeRoundedRect2D(0, 0, bossHalf * 2, bossHalf * 2, 5.0, 5);
+    const bD = kin.bPocketD;
+    const thick = kin.spineThick;
+    addStackedZLayers(mb, [
+      { zLow: 0, zHigh: bD, outer, holes: [driveBearingHole, ...tieHoles] },
+      { zLow: bD, zHigh: thick - bD, outer, holes: [driveCenterBore, ...tieHoles] },
+      { zLow: thick - bD, zHigh: thick, outer, holes: [driveBearingHole, ...tieHoles] }
+    ]);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't3_spine_dual_boss',
+      name: 'Right Spine Dual-Bearing Boss (18 mm)',
+      mesh: mb,
+      color: 0x1e3a5f,
+      cutawayGroup: true,
+      assemblyTransform: { position: [kin.spineInnerX, 0, zMid], rotation: SIDE_PROFILE_POS },
+      explodedOffset: [22, 0, 0],
+      printOrientationNote: 'Houses 2× opposing main bearings separated by the central retaining lip.'
+    }));
+  }
+
+  // 2. Left Bridge Outboard Bearing Collar Coupon
+  {
+    const mb = new ManifoldMeshBuilder();
+    const outer = makeRoundedRect2D(0, 0, bossHalf * 2, bossHalf * 2, 5.0, 5);
+    const wWall = kin.leftBridgeWall;
+    const wPlate = kin.leftBridgeThick;
+    const wDriveTop = wWall + kin.bPocketD;
+    const driveBossR = Math.min(bossHalf - 1.2, kin.bearingPocketR + 5.0);
+    const driveBossPoly = makeCircle2D(0, 0, driveBossR, 44);
+
+    mb.addTriangulatedZ(outer, [driveCenterBore, ...tieHoles], 0, false);
+    mb.addWallLoop(outer, 0, wWall, false);
+    mb.addWallLoop(driveCenterBore, 0, wWall, true);
+    tieHoles.forEach(h => mb.addWallLoop(h, 0, wWall, true));
+    mb.addTriangulatedZ(driveBearingHole, [driveCenterBore], wWall, true);
+
+    mb.addWallLoop(outer, wWall, wPlate, false);
+    mb.addWallLoop(driveBearingHole, wWall, wPlate, true);
+    tieHoles.forEach(h => mb.addWallLoop(h, wWall, wPlate, true));
+    mb.addTriangulatedZ(outer, [driveBossPoly, ...tieHoles], wPlate, true);
+
+    if (wDriveTop > wPlate + 0.2) {
+      mb.addWallLoop(driveBossPoly, wPlate, wDriveTop, false);
+      mb.addWallLoop(driveBearingHole, wPlate, wDriveTop, true);
+      mb.addTriangulatedZ(driveBossPoly, [driveBearingHole], wDriveTop, true);
+    } else {
+      mb.addTriangulatedZ(driveBossPoly, [driveBearingHole], wPlate, true);
+    }
+    mb.transformInPlace((x, y, z) => [-x, y, z]);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't3_left_bridge_collar',
+      name: 'Left Bridge Outboard Bearing Collar',
+      mesh: mb,
+      color: 0x2563eb,
+      cutawayGroup: true,
+      assemblyTransform: { position: [kin.leftBridgeInnerX, 0, zMid], rotation: SIDE_PROFILE_NEG },
+      explodedOffset: [-30, 0, 0],
+      printOrientationNote: 'Supports the 3rd outboard bearing on the -X side of the drive gear (zero shaft cantilever).'
+    }));
+  }
+
+  // 3. D-Flat Primary Drive Gear + Left Spacer + D-Flat End Collar + Tie-Tubes + 3× Bearings + D-Flat Shaft!
+  {
+    const mb = new ManifoldMeshBuilder();
+    const w = kin.beltPulleyWidth;
+    const fl = 2.0;
+    const beltSlotW = Math.max(kin.primaryBeltW + 0.6, w - fl * 2);
+    const pulleyBodyW = beltSlotW + fl * 2;
+    const hubExtend = Math.max(1.8, (kin.spineInnerX + 0.15) - pulleyBodyW * 0.5);
+    const outerToothR = kin.driveBeltPulleyR - 0.254;
+    const flangeMargin = Math.max(1.8, kin.driveBeltFlangeR - outerToothR);
+    const hubR = Math.max(kin.shaftSnugR + 1.35, Math.min(params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.6, outerToothR - 2.2));
+    addToothedPulley(mb, {
+      teeth: kin.driveBeltTeeth,
+      pitch: kin.primaryBeltPitch,
+      toothDepth: 0.75,
+      beltWidth: beltSlotW,
+      flangeThick: fl,
+      flangeMargin,
+      boreR: kin.shaftSnugR,
+      boreFlatDepth: kin.shaftFlatDepth,
+      hubR,
+      hubHeight: hubExtend,
+      flangeSegs: 60,
+      boreSegs: 36
+    });
+    mb.ensureOutwardWinding();
+    mb.shiftToBedOrigin(true);
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't3_drive_gear',
+      name: `D-Flat Primary Drive Gear (${kin.driveBeltTeeth}T GT2)`,
+      mesh: mb,
+      color: 0x0ea5e9,
+      assemblyTransform: { position: [-pulleyBodyW * 0.5, 0, zMid], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [-4, 0, 0],
+      animation: { axis: 'z', pivot: [0, 0, pulleyBodyW * 0.5], speedMultiplier: -1.0 },
+      printOrientationNote: 'D-flat bore locks motor torque positively onto the main shaft; integral +X hub seats against inner spine bearing.'
+    }));
+
+    const xOutboardBearFace = kin.leftBridgeInnerX - kin.leftBridgeWall;
+    const spacerLen = Math.max(1.8, -pulleyBodyW * 0.5 - xOutboardBearFace - 0.1);
+    const spMb = new ManifoldMeshBuilder();
+    addTube(spMb, 0, 0, 0, spacerLen, hubR, kin.shaftSnugR, 28, 0.25, 0.15);
+    spMb.ensureOutwardWinding();
+    spMb.shiftToBedOrigin(true);
+    items.push(spMb);
+
+    subParts.push(makeKitSubPart({
+      id: 't3_left_drive_spacer',
+      name: `Left Outboard Bearing Spacer (${spacerLen.toFixed(1)} mm)`,
+      mesh: spMb,
+      color: 0x38bdf8,
+      assemblyTransform: { position: [xOutboardBearFace, 0, zMid], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [-18, 0, 0]
+    }));
+
+    const colMb = new ManifoldMeshBuilder();
+    const colOuter = makeCircle2D(0, 0, Math.max(kin.shaftSnugR + 2.4, params.bearingID * 0.5 + 2.8), 32);
+    const r = kin.shaftSnugR;
+    const flatX = r - kin.shaftFlatDepth;
+    const aFlat = Math.acos(Math.max(-0.98, Math.min(0.98, flatX / r)));
+    const dPts = [];
+    for (let i = 0; i <= 28; i++) {
+      const a = aFlat + (i / 28) * (Math.PI * 2 - 2 * aFlat);
+      dPts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+    }
+    colMb.addExtrudedPolygonWithHoles(colOuter, [ensureCCW2D(dPts)], 0, 4.5);
+    colMb.ensureOutwardWinding();
+    colMb.shiftToBedOrigin(true);
+    items.push(colMb);
+
+    subParts.push(makeKitSubPart({
+      id: 't3_dflat_collar',
+      name: 'D-Flat Shaft End Collar (4.5 mm)',
+      mesh: colMb,
+      color: 0xf59e0b,
+      assemblyTransform: { position: [kin.spineOuterX + 1.0, 0, zMid], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [52, 0, 0],
+      animation: { axis: 'z', pivot: [0, 0, 2.25], speedMultiplier: -1.0 }
+    }));
+
+    const spanGap = kin.spineInnerX - kin.leftBridgeInnerX;
+    const tieCoords = [[-tieOff, -tieOff], [+tieOff, +tieOff]];
+    tieCoords.forEach(([ty, tz], k) => {
+      const tmb = new ManifoldMeshBuilder();
+      addTube(tmb, 0, 0, 0, spanGap, 4.6, kin.boltHoleR, 22, 0.25, 0.2);
+      tmb.ensureOutwardWinding();
+      tmb.shiftToBedOrigin(true);
+      items.push(tmb);
+
+      subParts.push(makeKitSubPart({
+        id: `t3_tie_tube_${k + 1}`,
+        name: `Corner Span Tie-Tube #${k + 1}`,
+        mesh: tmb,
+        color: 0x06b6d4,
+        assemblyTransform: { position: [kin.leftBridgeInnerX, ty, zMid + tz], rotation: [0, Math.PI * 0.5, 0] },
+        explodedOffset: [0, ty * 0.4, tz * 0.4]
+      }));
+    });
+
+    // Reference Hardware: 3× Main Bearings + D-Flat Main Drive Shaft!
+    const brgMesh = makeRefBearingMesh(params.bearingOD, params.bearingID, params.bearingWidth);
+    subParts.push(makeKitSubPart({
+      id: 't3_ref_bearing_outboard',
+      name: `Ref Outboard Bearing (${params.bearingName})`,
+      mesh: brgMesh,
+      printable: false,
+      color: 0xcbd5e1,
+      assemblyTransform: { position: [xOutboardBearFace - params.bearingWidth, 0, zMid], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [-46, 0, 0]
+    }));
+    subParts.push(makeKitSubPart({
+      id: 't3_ref_bearing_spine_in',
+      name: `Ref Spine Inner Bearing (${params.bearingName})`,
+      mesh: brgMesh,
+      printable: false,
+      color: 0xcbd5e1,
+      assemblyTransform: { position: [kin.spineInnerX + 0.1, 0, zMid], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [10, 0, 0]
+    }));
+    subParts.push(makeKitSubPart({
+      id: 't3_ref_bearing_spine_out',
+      name: `Ref Spine Outer Bearing (${params.bearingName})`,
+      mesh: brgMesh,
+      printable: false,
+      color: 0xcbd5e1,
+      assemblyTransform: { position: [kin.spineOuterX - params.bearingWidth - 0.1, 0, zMid], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [38, 0, 0]
+    }));
+
+    const shaftStartX = xOutboardBearFace - params.bearingWidth - 2.0;
+    const shaftEndX = kin.spineOuterX + 9.0;
+    subParts.push(makeKitSubPart({
+      id: 't3_ref_dflat_shaft',
+      name: `Ref Ø${params.bearingID} mm D-Flat Stainless Drive Shaft`,
+      mesh: makeRefDFlatShaftMesh(params.bearingID, shaftEndX - shaftStartX, kin.shaftFlatDepth),
+      printable: false,
+      color: 0xe2e8f0,
+      assemblyTransform: { position: [shaftStartX, 0, zMid], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [64, 0, 0],
+      animation: { axis: 'z', pivot: [0, 0, 0], speedMultiplier: -1.0 }
+    }));
+  }
+
+  const plateMb = packTestKitPlate(items, 6.0, 145.0);
+
+  return createPart({
+    id: 'test_section_drive_shaft_dflat',
+    name: `Test T3: 3-Bearing Drive Shaft & D-Flat Torque-Lock Kit (${params.bearingName})`,
+    category: 'test-sections',
+    filename: 'test_03_drive_shaft_dflat_kit.stl',
+    mesh: plateMb,
+    printable: true,
+    qty: 1,
+    color: 0x06b6d4,
+    roughness: 0.38,
+    metalness: 0.14,
+    assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+    explodedOffset: [0, 0, 0],
+    printOrientationNote: `Structural test kit (flat on Z=0, zero supports, ~35 min). Press 3× ${params.bearingName} bearings into the Spine & Bridge boss coupons, tie them with 2× M4×30 bolts + span tubes, slide your D-flat Ø${params.bearingID} mm shaft through the gear & collar, and torque-test the D-flat lock & axial stack!`,
+    meta: {
+      boardGroup: 'structural',
+      boardNumber: 11,
+      boardLabel: 'T3 · Drive/D-Flat',
+      boardSummary: `Dual-bearing spine boss + outboard bridge collar + ${kin.driveBeltTeeth}T D-flat drive gear + spacer & collar`,
+      calibratesDesc: 'Proves 3-bearing main drive shaft concentricity, bearing pocket seating, and high-torque D-flat hub engagement.',
+      miniAssembly: subParts,
+      relatedParts: [
+        { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: 'Dual back-to-back main drive bearing pockets' },
+        { id: 'cframe_left_bridge', label: '03b · Left Axle Bridge', why: 'Raised outboard drive bearing support collar' },
+        { id: 'primary_belt_drive_pulley', label: '07 · Primary Drive Pulley', why: 'D-flat shaft torque lock & integral +X hub' },
+        { id: 'drive_shaft_collar', label: '08c · Drive Shaft Collar', why: 'D-flat axial retention collar fit' }
+      ]
+    }
+  });
+}
+
+// =========================================================================
+// T4 · Rear 775 Motor Bulkhead & Secondary GT2 Push-Down Tensioner Test Kit
+// =========================================================================
+function buildTestSection4MotorAndGt2(params, kin) {
+  const items = [];
+  const subParts = [];
+  const gt = kin.gt2Tensioner;
+  const tol = params.slidingClearance;
+  const thick = kin.spineThick;
+  const w0 = kin.wCore0;
+  const w1 = kin.wCore1;
+  const zFlangeStart = kin.zFlangeStart;
+  const leadHW = 2.85;
+  const nutHW = 4.25;
+  const tensionTravel = gt.motorSlotTravel;
+
+  const gtRelY = gt.y - kin.motorY;
+  const testGtTravel = Math.min(14.0, gt.maxTravelMm);
+  const gtZMin = -gt.blockBotH - 0.5;
+  const gtZMax = testGtTravel + gt.blockTopH + 0.5;
+  const gtNutBot = gtZMax + 2.8;
+  const gtNutTop = gtNutBot + 4.6;
+  const zTop = Math.max(gtNutTop + 4.2, params.motorOD * 0.5 + 8.5);
+  const zBot = Math.min(gtZMin - 6.5, -(params.motorOD * 0.5 + 8.5));
+  const zMid = -zBot + 3.0;
+  const zGtBlock = zMid + testGtTravel * 0.4;
+
+  // 1. Compact Motor Bulkhead + GT2 Tensioner Spine Section
+  {
+    const xLeft = gtRelY - gt.slotW * 0.5 - 8.5;
+    const xRight = tensionTravel + params.motorOD * 0.5 + 8.0;
+
+    const makeBulkheadPoly = (withLead) => {
+      const pts = [
+        { x: xLeft + 3.0, y: zBot }, { x: xRight - 3.0, y: zBot },
+        { x: xRight, y: zBot + 3.0 }, { x: xRight, y: zTop - 3.0 },
+        { x: xRight - 3.0, y: zTop }
+      ];
+      if (withLead) {
+        pts.push(
+          { x: gtRelY + leadHW, y: zTop }, { x: gtRelY + leadHW, y: gtNutTop },
+          { x: gtRelY + nutHW, y: gtNutTop }, { x: gtRelY + nutHW, y: gtNutBot },
+          { x: gtRelY + leadHW, y: gtNutBot }, { x: gtRelY + leadHW, y: gtZMax },
+          { x: gtRelY + gt.slotW * 0.5, y: gtZMax }, { x: gtRelY + gt.slotW * 0.5, y: gtZMin },
+          { x: gtRelY - gt.slotW * 0.5, y: gtZMin }, { x: gtRelY - gt.slotW * 0.5, y: gtZMax },
+          { x: gtRelY - leadHW, y: gtZMax }, { x: gtRelY - leadHW, y: gtNutBot },
+          { x: gtRelY - nutHW, y: gtNutBot }, { x: gtRelY - nutHW, y: gtNutTop },
+          { x: gtRelY - leadHW, y: gtNutTop }, { x: gtRelY - leadHW, y: zTop }
+        );
+      } else {
+        pts.push({ x: gtRelY + leadHW, y: zTop }, { x: gtRelY - leadHW, y: zTop });
+      }
+      pts.push(
+        { x: xLeft + 3.0, y: zTop }, { x: xLeft, y: zTop - 3.0 }, { x: xLeft, y: zBot + 3.0 }
+      );
+      return ensureCCW2D(pts);
+    };
+
+    const outerPoly = makeBulkheadPoly(false);
+    const midPoly = makeBulkheadPoly(true);
+    const gtSlotRect = ensureCCW2D([
+      { x: gtRelY - gt.slotW * 0.5, y: gtZMin }, { x: gtRelY + gt.slotW * 0.5, y: gtZMin },
+      { x: gtRelY + gt.slotW * 0.5, y: gtZMax }, { x: gtRelY + leadHW, y: gtZMax },
+      { x: gtRelY - leadHW, y: gtZMax }, { x: gtRelY - gt.slotW * 0.5, y: gtZMax }
+    ]);
+    const gtNutWin = ensureCCW2D([
+      { x: gtRelY - nutHW, y: gtNutBot }, { x: gtRelY - leadHW, y: gtNutBot },
+      { x: gtRelY + leadHW, y: gtNutBot }, { x: gtRelY + nutHW, y: gtNutBot },
+      { x: gtRelY + nutHW, y: gtNutTop }, { x: gtRelY + leadHW, y: gtNutTop },
+      { x: gtRelY - leadHW, y: gtNutTop }, { x: gtRelY - nutHW, y: gtNutTop }
+    ]);
+    const leadUpper = ensureCCW2D([
+      { x: gtRelY - leadHW, y: gtNutTop }, { x: gtRelY + leadHW, y: gtNutTop },
+      { x: gtRelY + leadHW, y: zTop }, { x: gtRelY - leadHW, y: zTop }
+    ]);
+    const leadLower = ensureCCW2D([
+      { x: gtRelY - leadHW, y: gtZMax }, { x: gtRelY + leadHW, y: gtZMax },
+      { x: gtRelY + leadHW, y: gtNutBot }, { x: gtRelY - leadHW, y: gtNutBot }
+    ]);
+    const nutAndLead = ensureCCW2D([
+      { x: gtRelY - leadHW, y: gtZMax }, { x: gtRelY + leadHW, y: gtZMax },
+      { x: gtRelY + leadHW, y: gtNutBot }, { x: gtRelY + nutHW, y: gtNutBot },
+      { x: gtRelY + nutHW, y: gtNutTop }, { x: gtRelY + leadHW, y: gtNutTop },
+      { x: gtRelY + leadHW, y: zTop }, { x: gtRelY - leadHW, y: zTop },
+      { x: gtRelY - leadHW, y: gtNutTop }, { x: gtRelY - nutHW, y: gtNutTop },
+      { x: gtRelY - nutHW, y: gtNutBot }, { x: gtRelY - leadHW, y: gtNutBot }
+    ]);
+
+    const motorBodyRecess = makeSlot2D(-tensionTravel, 0, +tensionTravel, 0, params.motorOD + 2.4, 16);
+    const pilotSlot = makeSlot2D(-tensionTravel, 0, +tensionTravel, 0, params.motorBossOD + 0.8, 12);
+    const mBoltR = params.motorMountBolt * 0.5 + params.boltClearance;
+    const pitchHalf = params.motorMountPitch * 0.5;
+    const motorSlotTop = makeSlot2D(-tensionTravel, +pitchHalf, +tensionTravel, +pitchHalf, mBoltR * 2, 8);
+    const motorSlotBot = makeSlot2D(-tensionTravel, -pitchHalf, +tensionTravel, -pitchHalf, mBoltR * 2, 8);
+
+    const mb = new ManifoldMeshBuilder();
+    mb.addTriangulatedZ(outerPoly, [motorBodyRecess, gtSlotRect, gtNutWin], 0, false);
+    mb.addWallLoop(outerPoly, 0, w0, false);
+    mb.addWallLoop(motorBodyRecess, 0, w0, true);
+    mb.addWallLoop(gtSlotRect, 0, w0, true);
+    mb.addWallLoop(gtNutWin, 0, w0, true);
+
+    mb.addTriangulatedZ(leadUpper, [], w0, true);
+    mb.addTriangulatedZ(leadLower, [], w0, true);
+    mb.addWallLoop(midPoly, w0, w1, false);
+    mb.addWallLoop(motorBodyRecess, w0, w1, true);
+
+    mb.addTriangulatedZ(nutAndLead, [], w1, false);
+    mb.addWallLoop(outerPoly, w1, zFlangeStart, false);
+    mb.addWallLoop(motorBodyRecess, w1, zFlangeStart, true);
+    mb.addWallLoop(gtSlotRect, w1, zFlangeStart, true);
+
+    mb.addTriangulatedZ(motorBodyRecess, [pilotSlot, motorSlotTop, motorSlotBot], zFlangeStart, false);
+    mb.addWallLoop(outerPoly, zFlangeStart, thick, false);
+    mb.addWallLoop(pilotSlot, zFlangeStart, thick, true);
+    mb.addWallLoop(motorSlotTop, zFlangeStart, thick, true);
+    mb.addWallLoop(motorSlotBot, zFlangeStart, thick, true);
+    mb.addWallLoop(gtSlotRect, zFlangeStart, thick, true);
+    mb.addTriangulatedZ(outerPoly, [pilotSlot, motorSlotTop, motorSlotBot, gtSlotRect], thick, true);
+
+    mb.rotateY(Math.PI);
+    mb.translate(0, 0, thick);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't4_motor_bulkhead',
+      name: 'Rear Motor Bulkhead & GT2 Tensioner Spine Section',
+      mesh: mb,
+      color: 0x1e3a5f,
+      cutawayGroup: true,
+      assemblyTransform: { position: [kin.spineOuterX, 0, zMid], rotation: SIDE_PROFILE_NEG },
+      explodedOffset: [0, 0, 0],
+      printOrientationNote: 'Toggle X-Ray to inspect the 4.5 mm motor flange step, captive M5 nut pocket, and GT2 slide channel.'
+    }));
+  }
+
+  // 2. GT2 Sliding Tensioner Block (12a)
+  {
+    const mb = new ManifoldMeshBuilder();
+    const hw = (gt.slotW - 2 * tol) * 0.5;
+    const flangeT = 3.0;
+    const totalW = flangeT + kin.spineThick + 0.35;
+    const flangePoly = makeRoundedRect2D(0, 0, (hw + 2.8) * 2, (gt.blockBotH + gt.blockTopH + 4.0), 1.8, 4);
+    const bodyPoly = makeRoundedRect2D(0, 0, hw * 2, gt.blockBotH + gt.blockTopH, 1.0, 3);
+    const hexH = makeHex2D(0, 0, kin.m4HexAF);
+    const bore = makeCircle2D(0, 0, kin.m4HoleR, 24);
+    addStackedZLayers(mb, [
+      { zLow: 0, zHigh: flangeT, outer: flangePoly, holes: [hexH] },
+      { zLow: flangeT, zHigh: flangeT + 1.0, outer: bodyPoly, holes: [hexH] },
+      { zLow: flangeT + 1.0, zHigh: totalW, outer: bodyPoly, holes: [bore] }
+    ]);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't4_gt2_block',
+      name: 'GT2 Sliding Tensioner Block',
+      mesh: mb,
+      color: 0x0ea5e9,
+      assemblyTransform: { position: [kin.spineInnerX - flangeT, gtRelY, zGtBlock], rotation: SIDE_PROFILE_POS },
+      explodedOffset: [-28, 0, 0]
+    }));
+  }
+
+  // 3. GT2 Knurled M5 Tensioner Knob (12b)
+  {
+    const knobH = 9.0;
+    const stemH = 3.0;
+    const mb = new ManifoldMeshBuilder();
+    addKnurledKnob(mb, {
+      outerR: 11.5,
+      fluteDepth: 1.3,
+      flutes: 14,
+      height: knobH,
+      stemR: 5.8,
+      stemHeight: stemH,
+      boreR: 2.75,
+      hexAF: 8.35,
+      hexDepth: 4.2
+    });
+    mb.ensureOutwardWinding();
+    mb.shiftToBedOrigin(true);
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't4_gt2_knob',
+      name: 'Knurled M5 GT2 Tensioner Knob',
+      mesh: mb,
+      color: 0xf59e0b,
+      assemblyTransform: { position: [kin.leadCenterX, gtRelY, zMid + zTop + knobH + stemH + 4.0], rotation: [Math.PI, 0, 0] },
+      explodedOffset: [0, 0, 28],
+      animation: { axis: 'z', pivot: [0, 0, 0], speedMultiplier: 1.2 }
+    }));
+  }
+
+  // 4. GT2 624ZZ Backside Idler Roller (12c) + Stepped Retainer Spacer (12d) + Ref Hardware!
+  {
+    const imb = new ManifoldMeshBuilder();
+    addGroovedPulley(imb, {
+      outerR: gt.idlerFlangeR,
+      grooveR: gt.idlerR,
+      width: gt.idlerW,
+      flangeThick: 1.5,
+      grooveType: 'flat',
+      boreR: 4.1,
+      bearingPocketR: gt.bearingPocketR,
+      bearingPocketDepth: Math.min(gt.bearingW + 0.3, gt.idlerW - 2.0),
+      doubleBearingPocket: false,
+      lipChamfer: 0.35,
+      segments: 44
+    });
+    imb.ensureOutwardWinding();
+    imb.shiftToBedOrigin(true);
+    items.push(imb);
+
+    subParts.push(makeKitSubPart({
+      id: 't4_gt2_idler',
+      name: 'GT2 Backside Idler Roller (624ZZ)',
+      mesh: imb,
+      color: 0x06b6d4,
+      assemblyTransform: { position: [kin.beltPlaneX + gt.idlerW * 0.5, gtRelY, zGtBlock], rotation: [0, -Math.PI * 0.5, 0] },
+      explodedOffset: [42, 0, 0],
+      animation: { axis: 'z', pivot: [0, 0, gt.idlerW * 0.5], speedMultiplier: -2.0 }
+    }));
+
+    const smb = new ManifoldMeshBuilder();
+    const xStart = kin.spineOuterX + 0.35;
+    const xEnd = kin.beltPlaneX - gt.idlerW * 0.5 + 0.08;
+    const spacerLen = Math.max(1.6, xEnd - xStart);
+    const flangeH = Math.min(1.6, spacerLen * 0.52);
+    const rFlange = gt.slotW * 0.5 + 2.0;
+    const rHub = 3.5;
+    const rBore = kin.m4HoleR;
+    addRevolveProfile(smb, [
+      { r: rBore, z: 0 }, { r: rFlange - 0.25, z: 0 }, { r: rFlange, z: 0.25 },
+      { r: rFlange, z: flangeH - 0.2 }, { r: rFlange - 0.2, z: flangeH },
+      { r: rHub, z: flangeH }, { r: rHub, z: spacerLen - 0.2 },
+      { r: rHub - 0.2, z: spacerLen }, { r: rBore, z: spacerLen }
+    ], { segments: 32, closedLoop: true });
+    smb.ensureOutwardWinding();
+    smb.shiftToBedOrigin(true);
+    items.push(smb);
+
+    subParts.push(makeKitSubPart({
+      id: 't4_gt2_spacer',
+      name: 'GT2 Retainer Flange & 624ZZ Spacer',
+      mesh: smb,
+      color: 0x38bdf8,
+      assemblyTransform: { position: [xStart, gtRelY, zGtBlock], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [20, 0, 0]
+    }));
+
+    // Reference Hardware: 775 DC Motor + 20T Aluminum GT2 Pulley + 624ZZ Bearing + Captive M5 Nut & Bolt!
+    const motorMb = new ManifoldMeshBuilder();
+    addCylinder(motorMb, 0, 0, -params.motorLength, 0, params.motorOD * 0.5, 36, 1.5, 1.0);
+    addCylinder(motorMb, 0, 0, 0, 4.5, params.motorBossOD * 0.5, 24, 0, 0.4);
+    addCylinder(motorMb, 0, 0, 4.5, 4.5 + params.motorShaftLength, params.motorShaftOD * 0.5, 18, 0, 0.3);
+    motorMb.ensureOutwardWinding();
+    subParts.push(makeKitSubPart({
+      id: 't4_ref_motor',
+      name: `Ref ${params.motorName} Motor`,
+      mesh: motorMb,
+      printable: false,
+      color: 0x94a3b8,
+      assemblyTransform: { position: [kin.motorMountFaceX, 0, zMid], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [-34, 0, 0]
+    }));
+
+    const pinMb = new ManifoldMeshBuilder();
+    const pinSlotW = params.beltWidth + 1.0;
+    const pinFl = 1.4;
+    addToothedPulley(pinMb, {
+      teeth: params.motorPulleyTeeth,
+      pitch: 2.0,
+      toothDepth: 0.72,
+      beltWidth: pinSlotW,
+      flangeThick: pinFl,
+      flangeMargin: 1.8,
+      boreR: params.motorShaftOD * 0.5,
+      hubR: Math.max(params.motorShaftOD * 0.5 + 3.0, 6.2),
+      hubHeight: 4.5,
+      flangeSegs: 36,
+      boreSegs: 20
+    });
+    pinMb.ensureOutwardWinding();
+    pinMb.shiftToBedOrigin(true);
+    const pinCenterZ = pinFl + pinSlotW * 0.5;
+    subParts.push(makeKitSubPart({
+      id: 't4_ref_motor_pulley',
+      name: `Ref ${params.motorPulleyTeeth}T Aluminum GT2 Motor Pulley`,
+      mesh: pinMb,
+      printable: false,
+      color: 0xe2e8f0,
+      assemblyTransform: { position: [kin.beltPlaneX - pinCenterZ, 0, zMid], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [32, 0, 0],
+      animation: { axis: 'z', pivot: [0, 0, pinCenterZ], speedMultiplier: -2.6 }
+    }));
+
+    subParts.push(makeKitSubPart({
+      id: 't4_ref_624',
+      name: 'Ref 624ZZ GT2 Idler Bearing',
+      mesh: makeRefBearingMesh(13.0, 4.0, 5.0),
+      printable: false,
+      color: 0xcbd5e1,
+      assemblyTransform: { position: [kin.beltPlaneX - gt.idlerW * 0.5 + 0.1, gtRelY, zGtBlock], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [32, 0, 0]
+    }));
+
+    subParts.push(makeKitSubPart({
+      id: 't4_ref_m5_nut',
+      name: 'Ref Captive M5 Hex Nut (in Spine Window)',
+      mesh: makeRefHexNutMesh(5.0, 8.0, 4.0),
+      printable: false,
+      color: 0x64748b,
+      assemblyTransform: { position: [kin.leadCenterX, gtRelY, zMid + gtNutBot + 0.3], rotation: [0, 0, 0] },
+      explodedOffset: [-22, 0, 0]
+    }));
+
+    const gtLeadLen = Math.max(25, Math.ceil(((zMid + zTop + 12.0) - (zGtBlock + gt.blockTopH)) / 5) * 5);
+    subParts.push(makeKitSubPart({
+      id: 't4_ref_m5_push_bolt',
+      name: `Ref M5×${gtLeadLen} Push-Down Tensioner Bolt`,
+      mesh: makeRefHexBoltMesh(5.0, gtLeadLen, 8.0, 3.5),
+      printable: false,
+      color: 0xcbd5e1,
+      assemblyTransform: { position: [kin.leadCenterX, gtRelY, zMid + zTop + 12.0], rotation: [Math.PI, 0, 0] },
+      explodedOffset: [0, 0, 42]
+    }));
+  }
+
+  const plateMb = packTestKitPlate(items, 6.0, 148.0);
+
+  return createPart({
+    id: 'test_section_motor_gt2',
+    name: `Test T4: ${params.motorName} Bulkhead & GT2 Tensioner Kit`,
+    category: 'test-sections',
+    filename: 'test_04_motor_gt2_tensioner_kit.stl',
+    mesh: plateMb,
+    printable: true,
+    qty: 1,
+    color: 0x8b5cf6,
+    roughness: 0.38,
+    metalness: 0.14,
+    assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+    explodedOffset: [0, 0, 0],
+    printOrientationNote: `Structural test kit (flat on Z=0, zero supports, ~40 min). Bolt your ${params.motorName} motor + ${params.motorPulleyTeeth}T pulley into the 4.5 mm recessed flange, drop an M5 hex nut into the open GT2 window, assemble the sliding GT2 tensioner + 624ZZ roller, and confirm motor shaft alignment & belt tensioner clearance!`,
+    meta: {
+      boardGroup: 'structural',
+      boardNumber: 12,
+      boardLabel: 'T4 · Motor/GT2',
+      boardSummary: `${params.motorName} bulkhead flange (±${tensionTravel} mm slots) + GT2 captive-nut slot + block, knob, 624ZZ roller & spacer`,
+      calibratesDesc: 'Verifies motor recess clearance, shaft reach to beltPlaneX, and smooth top-knob GT2 backside tensioner action.',
+      miniAssembly: subParts,
+      relatedParts: [
+        { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: 'Motor pocket, 4.5 mm flange & GT2 captive M5 nut bridge' },
+        { id: 'gt2_tensioner_block', label: '12a · GT2 Tensioner Block', why: 'Sliding fit & M4 idler axle capture' },
+        { id: 'gt2_tensioner_knob', label: '12b · GT2 Tensioner Knob', why: 'M5 push-down tensioning action' },
+        { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: '624ZZ belt roller & stepped spacer alignment' }
+      ]
+    }
+  });
+}
+
+// =========================================================================
+// T5 · Blade Guidance Stack: Pinch Bridge, 45° Throat Insert & Blade Arc Kit
+// =========================================================================
+function buildTestSection5BladeGuides(params, kin) {
+  const items = [];
+  const subParts = [];
+  const tol = params.slidingClearance;
+  const pl = kin.pinchLow;
+  const ti = kin.throatInsert;
+
+  const innerSpanHalf = Math.max(24.0, kin.pinchAxisX + kin.pinchBearingR + 6.5);
+  const wallW = Math.max(4.5, kin.wallT || params.wallThickness || 4.0);
+  const outerSpanHalf = innerSpanHalf + wallW;
+  const standH = 19.0;
+  const bridgeH = 16.0;
+  const bearingCenterY = -(pl.bridgeThickY * 0.5 + pl.standoffY + kin.pinchBearingW * 0.5);
+  const bearingCenterZ = standH - bridgeH * 0.5;
+
+  // 1. Mini Worktable Deck Slice with EXACT 45° Beveled Top-Drop Throat Pocket!
+  {
+    const tH = kin.tableThickness;
+    const zBevelBot = tH - ti.bevelH;
+    const deckHW = Math.max(24.0, ti.outerHW + 10.0);
+    const ySpan = (ti.yMax - ti.yMin);
+    const inY0 = -ySpan * 0.5;
+    const inY1 = +ySpan * 0.5;
+    const outY0 = inY0 - ti.brimPadY;
+    const outY1 = inY1 + ti.brimPadY;
+    const deckY0 = outY0 - 8.0;
+    const deckY1 = outY1 + 10.0;
+    const slotHW = kin.tableSlotHalfW;
+    const inHW = ti.innerHW;
+    const outHW = ti.outerHW;
+    const c = 3.0;
+
+    const lowerOuter = ensureCCW2D([
+      { x: -deckHW + c, y: deckY0 }, { x: deckHW - c, y: deckY0 },
+      { x: deckHW, y: deckY0 + c }, { x: deckHW, y: deckY1 - c },
+      { x: deckHW - c, y: deckY1 }, { x: slotHW + 1.5, y: deckY1 },
+      { x: slotHW, y: deckY1 - 2.0 }, { x: slotHW, y: inY1 },
+      { x: inHW, y: inY1 }, { x: inHW, y: inY0 },
+      { x: -inHW, y: inY0 }, { x: -inHW, y: inY1 },
+      { x: -slotHW, y: inY1 }, { x: -slotHW, y: deckY1 - 2.0 },
+      { x: -slotHW - 1.5, y: deckY1 }, { x: -deckHW + c, y: deckY1 },
+      { x: -deckHW, y: deckY1 - c }, { x: -deckHW, y: deckY0 + c }
+    ]);
+    const topOuter = ensureCCW2D([
+      { x: -deckHW + c, y: deckY0 }, { x: deckHW - c, y: deckY0 },
+      { x: deckHW, y: deckY0 + c }, { x: deckHW, y: deckY1 - c },
+      { x: deckHW - c, y: deckY1 }, { x: slotHW + 1.5, y: deckY1 },
+      { x: slotHW, y: deckY1 - 2.0 }, { x: slotHW, y: outY1 },
+      { x: outHW, y: outY1 }, { x: outHW, y: outY0 },
+      { x: -outHW, y: outY0 }, { x: -outHW, y: outY1 },
+      { x: -slotHW, y: outY1 }, { x: -slotHW, y: deckY1 - 2.0 },
+      { x: -slotHW - 1.5, y: deckY1 }, { x: -deckHW + c, y: deckY1 },
+      { x: -deckHW, y: deckY1 - c }, { x: -deckHW, y: deckY0 + c }
+    ]);
+
+    const mb = new ManifoldMeshBuilder();
+    mb.addTriangulatedZ(lowerOuter, [], 0, false);
+    mb.addWallLoop(lowerOuter, 0, zBevelBot, false);
+    addLoftWallLoop(mb, lowerOuter, topOuter, zBevelBot, tH, false);
+    mb.addTriangulatedZ(topOuter, [], tH, true);
+    mb.rotateY(Math.PI);
+    mb.translate(0, 0, tH);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't5_mini_worktable_deck',
+      name: 'Mini Beveled Worktable Deck Slice',
+      mesh: mb,
+      color: 0x64748b,
+      cutawayGroup: true,
+      assemblyTransform: { position: [0, bearingCenterY, standH + tH], rotation: [0, Math.PI, 0] },
+      explodedOffset: [0, 0, 38],
+      printOrientationNote: 'Mirrors 02_removable_worktable 45° beveled throat pocket.'
+    }));
+  }
+
+  // 2. Exact 45° Top-Drop Zero-Clearance Throat Insert
+  {
+    const mb = new ManifoldMeshBuilder();
+    const kHW = ti.kerfHW;
+    const zBevel = ti.bevelH;
+    const zEnd = kin.tableThickness - 0.15;
+    const ySpan = ti.yMax - ti.yMin;
+    const y0Low = -ySpan * 0.5 + tol;
+    const y1Low = +ySpan * 0.5 - tol;
+    const y0Top = y0Low - ti.brimPadY;
+    const y1Top = y1Low + ti.brimPadY;
+    const xLow = ti.innerHW - tol;
+    const xTop = ti.outerHW - tol;
+    const ySlotEnd = 0;
+
+    const topPoly = ensureCCW2D([
+      { x: -xTop, y: y0Top }, { x: xTop, y: y0Top },
+      { x: xTop, y: y1Top }, { x: kHW, y: y1Top },
+      { x: kHW, y: ySlotEnd }, { x: -kHW, y: ySlotEnd },
+      { x: -kHW, y: y1Top }, { x: -xTop, y: y1Top }
+    ]);
+    const lowerPoly = ensureCCW2D([
+      { x: -xLow, y: y0Low }, { x: xLow, y: y0Low },
+      { x: xLow, y: y1Low }, { x: kHW, y: y1Low },
+      { x: kHW, y: ySlotEnd }, { x: -kHW, y: ySlotEnd },
+      { x: -kHW, y: y1Low }, { x: -xLow, y: y1Low }
+    ]);
+    mb.addTriangulatedZ(topPoly, [], 0, false);
+    addLoftWallLoop(mb, topPoly, lowerPoly, 0, zBevel, false);
+    mb.addWallLoop(lowerPoly, zBevel, zEnd, false);
+    mb.addTriangulatedZ(lowerPoly, [], zEnd, true);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't5_throat_insert',
+      name: `45° Top-Drop Throat Insert (${(kHW * 2).toFixed(1)} mm kerf)`,
+      mesh: mb,
+      color: 0xf59e0b,
+      assemblyTransform: { position: [0, bearingCenterY, standH + kin.tableThickness], rotation: [0, Math.PI, 0] },
+      explodedOffset: [0, 0, 66],
+      printOrientationNote: 'Drops from ABOVE into the 45° bevel seat so glass cutting pressure locks it tightly.'
+    }));
+  }
+
+  // 3. Compact Under-Table Twin Pinch-Bearing Bridge
+  {
+    const mb = new ManifoldMeshBuilder();
+    const xOuterL = -outerSpanHalf + 0.15;
+    const xInnerL = -innerSpanHalf + tol;
+    const xInnerR = +innerSpanHalf - tol;
+    const xOuterR = +outerSpanHalf - 0.15;
+    const saddleDrop = pl.saddleDepth;
+    const zTop = bridgeH * 0.5;
+    const zSaddle = zTop - saddleDrop + 0.15;
+    const zBot = -bridgeH * 0.5;
+
+    const bridgePoly = ensureCCW2D([
+      { x: xOuterL, y: zSaddle }, { x: xInnerL, y: zSaddle },
+      { x: xInnerL, y: zBot }, { x: xInnerR, y: zBot },
+      { x: xInnerR, y: zSaddle }, { x: xOuterR, y: zSaddle },
+      { x: xOuterR, y: zTop }, { x: xOuterL, y: zTop }
+    ]);
+
+    const hexD = 3.4;
+    const thickY = pl.bridgeThickY;
+    const zBossTop = thickY + pl.standoffY;
+    const boreL = makeCircle2D(-kin.pinchAxisX, 0, kin.m4HoleR, 24);
+    const hexL = makeHex2D(-kin.pinchAxisX, 0, kin.m4HexAF);
+    const bossL = makeCircle2D(-kin.pinchAxisX, 0, 3.8, 24);
+    const slotR = makeSlot2D(kin.pinchAxisX - 1.5, 0, kin.pinchAxisX + 1.5, 0, kin.m4HoleR * 2, 8);
+    const recR = makeSlot2D(kin.pinchAxisX - 1.5, 0, kin.pinchAxisX + 1.5, 0, kin.m4HexAF + 0.4, 8);
+    const bossR = makeSlot2D(kin.pinchAxisX - 1.5, 0, kin.pinchAxisX + 1.5, 0, 7.6, 8);
+
+    mb.addTriangulatedZ(bridgePoly, [hexL, recR], 0, false);
+    mb.addWallLoop(bridgePoly, 0, hexD, false);
+    mb.addWallLoop(hexL, 0, hexD, true);
+    mb.addWallLoop(recR, 0, hexD, true);
+    mb.addTriangulatedZ(hexL, [boreL], hexD, false);
+    mb.addTriangulatedZ(recR, [slotR], hexD, false);
+    mb.addWallLoop(bridgePoly, hexD, thickY, false);
+    mb.addWallLoop(boreL, hexD, thickY, true);
+    mb.addWallLoop(slotR, hexD, thickY, true);
+    mb.addTriangulatedZ(bridgePoly, [bossL, bossR], thickY, true);
+    mb.addWallLoop(bossL, thickY, zBossTop, false);
+    mb.addWallLoop(boreL, thickY, zBossTop, true);
+    mb.addTriangulatedZ(bossL, [boreL], zBossTop, true);
+    mb.addWallLoop(bossR, thickY, zBossTop, false);
+    mb.addWallLoop(slotR, thickY, zBossTop, true);
+    mb.addTriangulatedZ(bossR, [slotR], zBossTop, true);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't5_pinch_bridge',
+      name: 'Under-Table Twin Pinch-Bearing Bridge (2× 624ZZ)',
+      mesh: mb,
+      color: 0x10b981,
+      assemblyTransform: { position: [0, pl.bridgeThickY * 0.5, bearingCenterZ], rotation: [Math.PI * 0.5, 0, 0] },
+      explodedOffset: [0, 0, 18],
+      printOrientationNote: 'Drops into the saddle stand notches; left bearing is fixed, right bearing slides ±1.5 mm.'
+    }));
+  }
+
+  // 4. Mini Sump-Rim Saddle Stand
+  {
+    const mb = new ManifoldMeshBuilder();
+    const standD = pl.bridgeThickY + 2 * tol + 11.0;
+    const notchHalfY = pl.bridgeThickY * 0.5 + tol;
+    const zNotchBot = standH - pl.saddleDepth;
+    const floorH = 3.0;
+
+    const xLOut = -outerSpanHalf;
+    const xLIn = -innerSpanHalf;
+    const xROut = +outerSpanHalf;
+    const xRIn = +innerSpanHalf;
+    const y0 = -standD * 0.5;
+    const y1 = +standD * 0.5;
+
+    const postLF = ensureCCW2D([{ x: xLOut, y: y0 }, { x: xLIn, y: y0 }, { x: xLIn, y: -notchHalfY }, { x: xLOut, y: -notchHalfY }]);
+    const postLB = ensureCCW2D([{ x: xLOut, y: notchHalfY }, { x: xLIn, y: notchHalfY }, { x: xLIn, y: y1 }, { x: xLOut, y: y1 }]);
+    const postRF = ensureCCW2D([{ x: xRIn, y: y0 }, { x: xROut, y: y0 }, { x: xROut, y: -notchHalfY }, { x: xRIn, y: -notchHalfY }]);
+    const postRB = ensureCCW2D([{ x: xRIn, y: notchHalfY }, { x: xROut, y: notchHalfY }, { x: xROut, y: y1 }, { x: xRIn, y: y1 }]);
+    const notchL = ensureCCW2D([{ x: xLOut, y: -notchHalfY }, { x: xLIn, y: -notchHalfY }, { x: xLIn, y: notchHalfY }, { x: xLOut, y: notchHalfY }]);
+    const notchR = ensureCCW2D([{ x: xRIn, y: -notchHalfY }, { x: xROut, y: -notchHalfY }, { x: xROut, y: notchHalfY }, { x: xRIn, y: notchHalfY }]);
+
+    const baseSplit = ensureCCW2D([
+      { x: xLOut, y: y0 }, { x: xLIn, y: y0 }, { x: xRIn, y: y0 }, { x: xROut, y: y0 },
+      { x: xROut, y: -notchHalfY }, { x: xROut, y: notchHalfY }, { x: xROut, y: y1 },
+      { x: xRIn, y: y1 }, { x: xLIn, y: y1 }, { x: xLOut, y: y1 },
+      { x: xLOut, y: notchHalfY }, { x: xLOut, y: -notchHalfY }
+    ]);
+    const wallLSplit = ensureCCW2D([
+      { x: xLOut, y: y0 }, { x: xLIn, y: y0 },
+      { x: xLIn, y: -notchHalfY }, { x: xLIn, y: notchHalfY }, { x: xLIn, y: y1 },
+      { x: xLOut, y: y1 }, { x: xLOut, y: notchHalfY }, { x: xLOut, y: -notchHalfY }
+    ]);
+    const wallRSplit = ensureCCW2D([
+      { x: xRIn, y: y0 }, { x: xROut, y: y0 },
+      { x: xROut, y: -notchHalfY }, { x: xROut, y: notchHalfY }, { x: xROut, y: y1 },
+      { x: xRIn, y: y1 }, { x: xRIn, y: notchHalfY }, { x: xRIn, y: -notchHalfY }
+    ]);
+    const floorCenterSplit = ensureCCW2D([
+      { x: xLIn, y: y0 }, { x: xRIn, y: y0 },
+      { x: xRIn, y: -notchHalfY }, { x: xRIn, y: notchHalfY }, { x: xRIn, y: y1 },
+      { x: xLIn, y: y1 }, { x: xLIn, y: notchHalfY }, { x: xLIn, y: -notchHalfY }
+    ]);
+
+    mb.addTriangulatedZ(baseSplit, [], 0, false);
+    mb.addWallLoop(baseSplit, 0, floorH, false);
+    mb.addTriangulatedZ(floorCenterSplit, [], floorH, true);
+    mb.addWallLoop(wallLSplit, floorH, zNotchBot, false);
+    mb.addWallLoop(wallRSplit, floorH, zNotchBot, false);
+    mb.addTriangulatedZ(notchL, [], zNotchBot, true);
+    mb.addTriangulatedZ(notchR, [], zNotchBot, true);
+    [postLF, postLB, postRF, postRB].forEach(p => {
+      mb.addWallLoop(p, zNotchBot, standH, false);
+      mb.addTriangulatedZ(p, [], standH, true);
+    });
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't5_saddle_stand',
+      name: 'Mini Sump-Rim Saddle Stand',
+      mesh: mb,
+      color: 0x334155,
+      cutawayGroup: true,
+      assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+      explodedOffset: [0, 0, -10],
+      printOrientationNote: 'Mirrors the top-rim saddle notches of 01_water_sump_base.'
+    }));
+  }
+
+  // 5. 55° Curved Mock Blade Test Arc + 2× Ref 624ZZ Pinch Bearings + Bolts!
+  {
+    const mb = new ManifoldMeshBuilder();
+    const rOut = kin.bladeR;
+    const rIn = Math.max(12.0, kin.bladeInnerR);
+    const arcDeg = 55;
+    const aHalf = ((arcDeg * 0.5) * Math.PI) / 180;
+    const segs = 28;
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const a = -aHalf + (i / segs) * (2 * aHalf);
+      pts.push({ x: Math.cos(a) * rOut, y: Math.sin(a) * rOut });
+    }
+    for (let i = segs; i >= 0; i--) {
+      const a = -aHalf + (i / segs) * (2 * aHalf);
+      pts.push({ x: Math.cos(a) * rIn, y: Math.sin(a) * rIn });
+    }
+    mb.addExtrudedPolygonWithHoles(ensureCCW2D(pts), [], 0, kin.bladeThickness);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    // Orient arc vertically on X=0 passing dead-center through pinch bearings & throat kerf!
+    // SIDE_PROFILE_POS maps local (u, v, w) -> world (+w, +u, +v)
+    // Shift in Y by -(kin.bladePitchR) + bearingCenterY so arc center passes right at Y = bearingCenterY!
+    subParts.push(makeKitSubPart({
+      id: 't5_mock_blade_arc',
+      name: `55° Mock Blade Arc (Ø${params.bladeOD.toFixed(1)} × ${params.bladeThickness.toFixed(2)} mm)`,
+      mesh: mb,
+      color: 0xe2e8f0,
+      assemblyTransform: {
+        position: [-kin.bladeThickness * 0.5, bearingCenterY - kin.bladePitchR, standH + 2.0],
+        rotation: SIDE_PROFILE_POS
+      },
+      explodedOffset: [0, -28, 12],
+      printOrientationNote: 'Sweep this curved arc between the two 624ZZ bearings and through the throat insert kerf.'
+    }));
+
+    const brg624 = makeRefBearingMesh(13.0, 4.0, 5.0);
+    const boltM4 = makeRefHexBoltMesh(4.0, 18.0, 7.0, 2.8);
+    const nutM4 = makeRefHexNutMesh(4.0, 7.0, 4.5);
+    [-kin.pinchAxisX, +kin.pinchAxisX].forEach((bx, idx) => {
+      const side = idx === 0 ? 'Left' : 'Right';
+      subParts.push(makeKitSubPart({
+        id: `t5_ref_pinch_624_${idx}`,
+        name: `Ref ${side} 624ZZ Pinch Bearing`,
+        mesh: brg624,
+        printable: false,
+        color: 0xcbd5e1,
+        assemblyTransform: {
+          position: [bx, bearingCenterY + kin.pinchBearingW * 0.5, bearingCenterZ],
+          rotation: [Math.PI * 0.5, 0, 0]
+        },
+        explodedOffset: [idx === 0 ? -12 : 12, -16, 18],
+        animation: { axis: 'z', pivot: [0, 0, 2.5], speedMultiplier: idx === 0 ? 2.2 : -2.2 }
+      }));
+      subParts.push(makeKitSubPart({
+        id: `t5_ref_pinch_bolt_${idx}`,
+        name: `Ref ${side} M4×20 Pinch Axle Bolt`,
+        mesh: boltM4,
+        printable: false,
+        color: 0x94a3b8,
+        assemblyTransform: {
+          position: [bx, pl.bridgeThickY * 0.5 - 3.0, bearingCenterZ],
+          rotation: [Math.PI * 0.5, 0, 0]
+        },
+        explodedOffset: [idx === 0 ? -12 : 12, 24, 18]
+      }));
+      subParts.push(makeKitSubPart({
+        id: `t5_ref_pinch_nut_${idx}`,
+        name: `Ref ${side} M4 Pinch Nyloc Nut`,
+        mesh: nutM4,
+        printable: false,
+        color: 0x64748b,
+        assemblyTransform: {
+          position: [bx, bearingCenterY - kin.pinchBearingW * 0.5, bearingCenterZ],
+          rotation: [Math.PI * 0.5, 0, 0]
+        },
+        explodedOffset: [idx === 0 ? -12 : 12, -32, 18]
+      }));
+    });
+  }
+
+  const plateMb = packTestKitPlate(items, 6.0, 148.0);
+
+  return createPart({
+    id: 'test_section_blade_guides',
+    name: `Test T5: Pinch Bridge, 45° Throat Insert & Blade Arc Kit`,
+    category: 'test-sections',
+    filename: 'test_05_blade_guide_kerf_kit.stl',
+    mesh: plateMb,
+    printable: true,
+    qty: 1,
+    color: 0x10b981,
+    roughness: 0.36,
+    metalness: 0.14,
+    assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+    explodedOffset: [0, 0, 0],
+    printOrientationNote: `Structural test kit (flat on Z=0, zero supports, ~30 min). Drop the 45° throat insert into the mini beveled deck, mount 2× 624ZZ bearings on the pinch bridge, drop it into the mini saddle stand, and sweep the 55° mock blade arc through to verify zero-drag lateral pinch centering & flush kerf alignment!`,
+    meta: {
+      boardGroup: 'structural',
+      boardNumber: 13,
+      boardLabel: 'T5 · Blade Guides',
+      boardSummary: `Mini beveled worktable deck + 45° throat insert + twin-624ZZ pinch bridge + saddle stand + 55° blade arc`,
+      calibratesDesc: 'Proves the 45° top-drop throat insert lock, sump-rim pinch bridge seating, and blade-to-bearing pinch clearance.',
+      miniAssembly: subParts,
+      relatedParts: [
+        { id: 'under_table_pinch_bridge', label: '14 · Under-Table Pinch Bridge', why: 'Fixed + slotted 624ZZ pinch bearing centering' },
+        { id: 'worktable_throat_insert', label: '16 · Worktable Throat Insert', why: '45° top-drop bevel fit & narrow blade kerf' },
+        { id: 'removable_worktable', label: '02 · Removable Worktable', why: 'Worktable 45° throat pocket geometry' },
+        { id: 'housing_sump_base', label: '01 · Waterproof Sump Base', why: 'Top-rim pinch bridge saddle notch clearance' }
+      ]
+    }
+  });
+}
+
+// =========================================================================
+// T6 · C-Frame Portal Base Saddle, Clamping Joint & Flush Drain Seal Kit
+// =========================================================================
+function buildTestSection6PortalSaddle(params, kin) {
+  const items = [];
+  const subParts = [];
+  const cs = kin.cframeSaddle;
+  const tol = params.slidingClearance;
+  const sliceLenY = 24.0;
+  const y0 = -sliceLenY * 0.5;
+  const y1 = +sliceLenY * 0.5;
+  const chHW = Math.max(2.3, kin.boltHoleR + 0.1);
+  const crossY = -4.5;
+  const deckBoltY = +6.0;
+
+  const xRight = kin.spineInnerX - tol;
+  const xBridgeIn = kin.leftBridgeInnerX + tol;
+  const xBridgeOut = kin.leftBridgeOuterX - tol;
+  const xLeftWing = cs.leftWingOuterX;
+  const rcX0 = kin.spineOuterX + tol;
+  const rcX1 = cs.rightWingOuterX;
+
+  const dbLeftX = kin.leftBridgeOuterX - 6.5;
+  const dbRightX = kin.spineOuterX + 6.0;
+  const floorH = Math.max(8.5, kin.baseFloorZ + 2.0);
+  const baseY0 = y0 - 16.0;
+  const boltLocalZ = cs.crossBoltZ - kin.tableBottomZ;
+
+  // 1. Mini Rear Deck & Sump Drain Base Coupon
+  {
+    const mb = new ManifoldMeshBuilder();
+    const baseX0 = xLeftWing - 4.0;
+    const baseX1 = rcX1 + 4.0;
+    const baseY1 = y1 + 4.0;
+    const nutDepth = 4.2;
+
+    const basePoly = makeRoundedRect2D(
+      0.5 * (baseX0 + baseX1),
+      0.5 * (baseY0 + baseY1),
+      baseX1 - baseX0,
+      baseY1 - baseY0,
+      4.0,
+      5
+    );
+    const bL = makeCircle2D(dbLeftX, deckBoltY, kin.boltHoleR, 24);
+    const bR = makeCircle2D(dbRightX, deckBoltY, kin.boltHoleR, 24);
+    const hexL = makeHex2D(dbLeftX, deckBoltY, kin.boltHexAF);
+    const hexR = makeHex2D(dbRightX, deckBoltY, kin.boltHexAF);
+    const drainHole = makeCircle2D(0, baseY0 + 8.5, kin.drainPort.boreR, 32);
+
+    addStackedZLayers(mb, [
+      { zLow: 0, zHigh: nutDepth, outer: basePoly, holes: [hexL, hexR, drainHole] },
+      { zLow: nutDepth, zHigh: floorH, outer: basePoly, holes: [bL, bR, drainHole] }
+    ]);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't6_rear_deck_base',
+      name: 'Mini Rear Deck & Sump Drain Base',
+      mesh: mb,
+      color: 0x334155,
+      cutawayGroup: true,
+      assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+      explodedOffset: [0, 0, -10],
+      printOrientationNote: 'Houses 2× underside captive M4 hex-nut traps + working Ø10 mm flush drain port.'
+    }));
+  }
+
+  // 2. Short Portal Base Saddle Slice (bridged horizontal M4 cross-bolt channel!)
+  {
+    const mb = new ManifoldMeshBuilder();
+    const zB0 = Math.max(2.5, boltLocalZ - chHW);
+    const zB1 = Math.min(cs.height - 2.4, boltLocalZ + chHW);
+    const zTop = cs.height;
+
+    const saddlePoly = ensureCCW2D([
+      { x: xLeftWing, y: y0 }, { x: xBridgeOut, y: y0 },
+      { x: xBridgeOut, y: crossY - chHW }, { x: xBridgeOut, y: crossY + chHW },
+      { x: xBridgeOut, y: y1 - 6.0 }, { x: xBridgeIn, y: y1 - 6.0 },
+      { x: xBridgeIn, y: crossY + chHW }, { x: xBridgeIn, y: crossY - chHW },
+      { x: xBridgeIn, y: y0 }, { x: xRight, y: y0 },
+      { x: xRight, y: crossY - chHW }, { x: xRight, y: crossY + chHW },
+      { x: xRight, y: y1 }, { x: xLeftWing, y: y1 },
+      { x: xLeftWing, y: crossY + chHW }, { x: xLeftWing, y: crossY - chHW }
+    ]);
+    const blkFL = ensureCCW2D([
+      { x: xLeftWing, y: y0 }, { x: xBridgeOut, y: y0 },
+      { x: xBridgeOut, y: crossY - chHW }, { x: xLeftWing, y: crossY - chHW }
+    ]);
+    const blkFC = ensureCCW2D([
+      { x: xBridgeIn, y: y0 }, { x: xRight, y: y0 },
+      { x: xRight, y: crossY - chHW }, { x: xBridgeIn, y: crossY - chHW }
+    ]);
+    const blkRear = ensureCCW2D([
+      { x: xLeftWing, y: crossY + chHW }, { x: xBridgeOut, y: crossY + chHW },
+      { x: xBridgeOut, y: y1 - 6.0 }, { x: xBridgeIn, y: y1 - 6.0 },
+      { x: xBridgeIn, y: crossY + chHW }, { x: xRight, y: crossY + chHW },
+      { x: xRight, y: y1 }, { x: xLeftWing, y: y1 }
+    ]);
+    const chFL = ensureCCW2D([
+      { x: xLeftWing, y: crossY - chHW }, { x: xBridgeOut, y: crossY - chHW },
+      { x: xBridgeOut, y: crossY + chHW }, { x: xLeftWing, y: crossY + chHW }
+    ]);
+    const chFC = ensureCCW2D([
+      { x: xBridgeIn, y: crossY - chHW }, { x: xRight, y: crossY - chHW },
+      { x: xRight, y: crossY + chHW }, { x: xBridgeIn, y: crossY + chHW }
+    ]);
+    const bL = makeCircle2D(dbLeftX, deckBoltY, kin.boltHoleR, 24);
+    const headL = makeCircle2D(dbLeftX, deckBoltY, 4.6, 26);
+
+    mb.addTriangulatedZ(saddlePoly, [bL], 0, false);
+    mb.addWallLoop(saddlePoly, 0, zB0, false);
+    mb.addWallLoop(bL, 0, zB0, true);
+    mb.addTriangulatedZ(chFL, [], zB0, true);
+    mb.addTriangulatedZ(chFC, [], zB0, true);
+    mb.addWallLoop(blkFL, zB0, zB1, false);
+    mb.addWallLoop(blkFC, zB0, zB1, false);
+    mb.addWallLoop(blkRear, zB0, zB1, false);
+    mb.addWallLoop(bL, zB0, zB1, true);
+    mb.addTriangulatedZ(chFL, [], zB1, false);
+    mb.addTriangulatedZ(chFC, [], zB1, false);
+    mb.addTriangulatedZ(headL, [bL], zB1, true);
+    mb.addWallLoop(saddlePoly, zB1, zTop, false);
+    mb.addWallLoop(headL, zB1, zTop, true);
+    mb.addTriangulatedZ(saddlePoly, [headL], zTop, true);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't6_portal_saddle_slice',
+      name: 'Portal Base Saddle Slice (Bridged Cross-Bolt)',
+      mesh: mb,
+      color: 0x0ea5e9,
+      cutawayGroup: true,
+      assemblyTransform: { position: [0, 0, floorH], rotation: [0, 0, 0] },
+      explodedOffset: [-10, 0, 14],
+      printOrientationNote: 'Toggle X-Ray to see the 4.6 mm bridged horizontal M4 cross-bolt channel passing right through!'
+    }));
+  }
+
+  // 3. Short Right Spine Clamp Slice
+  {
+    const mb = new ManifoldMeshBuilder();
+    const rcH = cs.flangeH;
+    const rcFloor = Math.max(2.0, rcH - 3.0);
+    const poly = makeRoundedRect2D(0.5 * (rcX0 + rcX1), 0, rcX1 - rcX0, sliceLenY, 2.0, 4);
+    const bR = makeCircle2D(dbRightX, deckBoltY, kin.boltHoleR, 24);
+    const headR = makeCircle2D(dbRightX, deckBoltY, 4.4, 26);
+    addStackedZLayers(mb, [
+      { zLow: 0, zHigh: rcFloor, outer: poly, holes: [bR] },
+      { zLow: rcFloor, zHigh: rcH, outer: poly, holes: [headR] }
+    ]);
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't6_right_clamp_slice',
+      name: 'Right Spine Clamp Rail Slice',
+      mesh: mb,
+      color: 0x38bdf8,
+      assemblyTransform: { position: [0, 0, floorH], rotation: [0, 0, 0] },
+      explodedOffset: [20, 0, 14]
+    }));
+  }
+
+  // 4. Right Spine Base Stub & Left Bridge Base Stub
+  {
+    const stubH = 30.0;
+    const outerSp = makeRoundedRect2D(0, stubH * 0.5, sliceLenY, stubH, 2.5, 4);
+    const holeSp = makeCircle2D(crossY, boltLocalZ, kin.boltHoleR, 22);
+    const hexSp = makeHex2D(crossY, boltLocalZ, kin.boltHexAF);
+    const mbSp = new ManifoldMeshBuilder();
+    addStackedZLayers(mbSp, [
+      { zLow: 0, zHigh: kin.zFlangeStart, outer: outerSp, holes: [holeSp] },
+      { zLow: kin.zFlangeStart, zHigh: kin.spineThick, outer: outerSp, holes: [hexSp] }
+    ]);
+    mbSp.ensureOutwardWinding();
+    items.push(mbSp);
+
+    subParts.push(makeKitSubPart({
+      id: 't6_spine_base_stub',
+      name: 'Right Spine Base Stub (18 mm)',
+      mesh: mbSp,
+      color: 0x1e3a5f,
+      assemblyTransform: { position: [kin.spineInnerX, 0, floorH], rotation: SIDE_PROFILE_POS },
+      explodedOffset: [10, 0, 36]
+    }));
+
+    const lbW = sliceLenY - 6.0 - tol;
+    const outerLb = makeRoundedRect2D(0, stubH * 0.5, lbW, stubH, 2.2, 4);
+    const holeLb = makeCircle2D(crossY - (y0 + lbW * 0.5), boltLocalZ, kin.boltHoleR, 22);
+    const mbLb = new ManifoldMeshBuilder();
+    mbLb.addExtrudedPolygonWithHoles(outerLb, [holeLb], 0, kin.leftBridgeThick);
+    mbLb.ensureOutwardWinding();
+    items.push(mbLb);
+
+    subParts.push(makeKitSubPart({
+      id: 't6_left_bridge_stub',
+      name: 'Left Axle Bridge Base Stub (7 mm)',
+      mesh: mbLb,
+      color: 0x2563eb,
+      assemblyTransform: { position: [kin.leftBridgeOuterX, y0 + lbW * 0.5, floorH], rotation: SIDE_PROFILE_POS },
+      explodedOffset: [-14, 0, 36]
+    }));
+  }
+
+  // 5. Real Top-Seated Flush Sump Drain Plug + Ref Bolts/Nuts!
+  {
+    const mb = new ManifoldMeshBuilder();
+    const dp = kin.drainPort;
+    const plugR = dp.boreR - 0.08;
+    const capR = dp.capR;
+    const plugLen = kin.baseFloorZ - 0.5;
+    const capH = 4.0;
+    const totalH = capH + plugLen;
+    addRevolveProfile(mb, [
+      { r: 0, z: 0 }, { r: capR - 0.8, z: 0 }, { r: capR, z: 0.8 },
+      { r: capR, z: capH - 0.3 }, { r: plugR, z: capH },
+      { r: plugR, z: capH + 1.8 }, { r: plugR - 1.1, z: capH + 2.3 },
+      { r: plugR - 1.1, z: capH + 3.9 }, { r: plugR, z: capH + 4.4 },
+      { r: plugR - 0.6, z: totalH }, { r: 0, z: totalH }
+    ], { segments: 32, closedLoop: false });
+    mb.ensureOutwardWinding();
+    mb.shiftToBedOrigin(true);
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't6_drain_plug',
+      name: 'Top-Seated Flush Sump Drain Plug (Ø10 mm)',
+      mesh: mb,
+      color: 0xf59e0b,
+      assemblyTransform: { position: [0, baseY0 + 8.5, floorH + capH], rotation: [Math.PI, 0, 0] },
+      explodedOffset: [0, -10, 28],
+      printOrientationNote: 'Drops into the sump floor from ABOVE — stays strictly flush above Z=0.'
+    }));
+
+    // Reference Horizontal Cross-Bolt + Nyloc Nut + 2× Vertical Deck Bolts & Captive Nuts
+    const crossLen = Math.ceil(((kin.motorMountFaceX - xLeftWing) + 6.5) / 5) * 5;
+    subParts.push(makeKitSubPart({
+      id: 't6_ref_cross_bolt',
+      name: `Ref M${Math.round(params.boltSize)}×${crossLen} Horizontal Cross-Bolt`,
+      mesh: makeRefHexBoltMesh(params.boltSize, crossLen, kin.boltHexAF - 0.3, params.boltSize * 0.72),
+      printable: false,
+      color: 0x94a3b8,
+      assemblyTransform: { position: [kin.motorMountFaceX, crossY, floorH + boltLocalZ], rotation: [0, -Math.PI * 0.5, 0] },
+      explodedOffset: [42, 0, 14]
+    }));
+    subParts.push(makeKitSubPart({
+      id: 't6_ref_cross_nut',
+      name: `Ref M${Math.round(params.boltSize)} Cross-Bolt Nyloc Nut`,
+      mesh: makeRefHexNutMesh(params.boltSize, kin.boltHexAF - 0.3, params.boltSize * 1.15),
+      printable: false,
+      color: 0x64748b,
+      assemblyTransform: { position: [xLeftWing, crossY, floorH + boltLocalZ], rotation: [0, -Math.PI * 0.5, 0] },
+      explodedOffset: [-34, 0, 14]
+    }));
+
+    const deckBolts = [
+      { id: 'left', x: dbLeftX, zHead: floorH + Math.min(cs.height - 2.4, boltLocalZ + chHW), expX: -10 },
+      { id: 'right', x: dbRightX, zHead: floorH + Math.max(2.0, cs.flangeH - 3.0), expX: 20 }
+    ];
+    deckBolts.forEach(db => {
+      subParts.push(makeKitSubPart({
+        id: `t6_ref_deck_bolt_${db.id}`,
+        name: `Ref M${Math.round(params.boltSize)}×18 Vertical Deck Bolt (${db.id})`,
+        mesh: makeRefHexBoltMesh(params.boltSize, 16.0, kin.boltHexAF - 0.3, params.boltSize * 0.7),
+        printable: false,
+        color: 0xcbd5e1,
+        assemblyTransform: { position: [db.x, deckBoltY, db.zHead], rotation: [Math.PI, 0, 0] },
+        explodedOffset: [db.expX, 0, 38]
+      }));
+      subParts.push(makeKitSubPart({
+        id: `t6_ref_deck_nut_${db.id}`,
+        name: `Ref Captive M${Math.round(params.boltSize)} Deck Nut (${db.id})`,
+        mesh: makeRefHexNutMesh(params.boltSize, kin.boltHexAF - 0.3, 3.2),
+        printable: false,
+        color: 0x64748b,
+        assemblyTransform: { position: [db.x, deckBoltY, 0.5], rotation: [0, 0, 0] },
+        explodedOffset: [0, 0, -24]
+      }));
+    });
+  }
+
+  const plateMb = packTestKitPlate(items, 6.0, 148.0);
+
+  return createPart({
+    id: 'test_section_portal_saddle',
+    name: 'Test T6: C-Frame Portal Base Clamp & Flush Drain Seal Kit',
+    category: 'test-sections',
+    filename: 'test_06_portal_saddle_drain_kit.stl',
+    mesh: plateMb,
+    printable: true,
+    qty: 1,
+    color: 0xf97316,
+    roughness: 0.38,
+    metalness: 0.14,
+    assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+    explodedOffset: [0, 0, 0],
+    printOrientationNote: 'Structural test kit (flat on Z=0, zero supports, ~30 min). Bolt the Portal Saddle & Right Clamp onto the base coupon with 2× M4×16 deck bolts, lock the Spine & Left Bridge vertical stubs with 1× horizontal M4 cross-bolt, and hand-flex to verify zero-wobble rigidity — plus test the Ø10 mm flush sump drain plug seal!',
+    meta: {
+      boardGroup: 'structural',
+      boardNumber: 14,
+      boardLabel: 'T6 · Portal/Drain',
+      boardSummary: 'Deck & drain port base + Portal Saddle slice + Right Clamp + Spine/Bridge stubs + Ø10 mm drain plug',
+      calibratesDesc: 'Verifies the bolted C-frame-to-sump base clamping rigidity, bridged horizontal M4 cross-bolt channel, and flush drain plug fit.',
+      miniAssembly: subParts,
+      relatedParts: [
+        { id: 'cframe_portal_saddle', label: '03c · Portal Base Saddle', why: 'Bridged horizontal cross-bolt & vertical clamping' },
+        { id: 'cframe_right_clamp', label: '03d · Right Spine Clamp Rail', why: 'Outer spine clamping against rear deck' },
+        { id: 'housing_sump_base', label: '01 · Waterproof Sump Base', why: 'Rear deck captive M4 nuts & flush Ø10 mm drain port' },
+        { id: 'sump_drain_plug', label: '13 · Sump Drain Plug', why: 'Top-seated watertight drain plug fit & O-ring groove' }
+      ]
+    }
+  });
+}
+
+/**
+ * Builds all 6 Ring Saw Structural Test Sections (each with flat print plate + interactive 3D mini-assembly).
+ */
+export function buildRingSawTestSections(params, kin) {
+  return [
+    buildTestSection1DoubleShear(params, kin),
+    buildTestSection2PrimaryTensioner(params, kin),
+    buildTestSection3DriveShaft(params, kin),
+    buildTestSection4MotorAndGt2(params, kin),
+    buildTestSection5BladeGuides(params, kin),
+    buildTestSection6PortalSaddle(params, kin)
+  ];
+}

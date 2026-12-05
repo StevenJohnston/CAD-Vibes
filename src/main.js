@@ -13,6 +13,16 @@ import {
   exportGaugeBoardsZip,
   triggerBlobDownload
 } from './cad/export-stl-zip.js';
+import {
+  getProjectVersion,
+  buildVerboseSuffix,
+  decorateFilename,
+  buildExportStlHeader,
+  buildVersionedConfigPayload,
+  formatExportBadgeText,
+  getExportSettingsReport
+} from './cad/export-meta.js';
+import { buildSpecTagPart } from './cad/spec-tag.js';
 
 // =========================================================================
 // Accent Styles & Hidden-Project Persistence
@@ -42,6 +52,7 @@ const ACCENT_STYLES = {
 
 const STORAGE_HIDDEN_KEY = 'cadStudio.hiddenProjectOverrides.v1';
 const STORAGE_COLLAPSED_KEY = 'cadStudio.projectsSidebarCollapsed.v1';
+const STORAGE_SPEC_TAG_KEY = 'cadStudio.embedSpecTagInStl.v1';
 
 function loadHiddenOverrides() {
   try {
@@ -81,10 +92,48 @@ let selectedGaugePartId = null;
 let returnToGaugeBoardIndex = null;
 let inspectPartId = null;
 let showExtraOverlay = true;
+let mainAnimate = false;
+let kitViewMode = 'assembled'; // 'assembled' | 'exploded' | 'plate'
+let kitExplodePct = 75;
+let kitCutaway = false;
+let kitShowHardware = true;
+let kitAnimate = false;
+let selectedKitSubPartId = null;
 let rebuildTimer = null;
 let lastPickMeta = null;
 let hiddenPanelOpen = false;
 let activeColorUndoSession = null;
+let embedSpecTagInStl = true;
+let cachedSpecTagPart = null;
+
+try {
+  const savedSpecTag = window.localStorage.getItem(STORAGE_SPEC_TAG_KEY);
+  if (savedSpecTag !== null) embedSpecTagInStl = savedSpecTag === '1';
+} catch {
+  // ignore storage errors
+}
+
+function getActiveSpecTagPart() {
+  if (!activeProject || !stateParams) return null;
+  if (!cachedSpecTagPart) {
+    cachedSpecTagPart = buildSpecTagPart(activeProject, stateParams);
+  }
+  return cachedSpecTagPart;
+}
+
+function buildVersionedReadmeHeader(project, params) {
+  const report = getExportSettingsReport(project, params);
+  const lines = [
+    `PROJECT: ${report.projectName} (${report.projectId}) — v${report.version}`,
+    `EXPORT SUFFIX: ${buildVerboseSuffix(project, params).suffix}`,
+    report.modified.length > 0
+      ? `MODIFIED FROM DEFAULTS (${report.modified.length}): ${report.modified.map(m => `${m.key}=${m.value} (default ${m.defaultValue})`).join(', ')}`
+      : 'MODIFIED FROM DEFAULTS: None (using project defaults)',
+    '-------------------------------------------------------------------------',
+    ''
+  ];
+  return lines.join('\n');
+}
 
 const QUICK_COLOR_SWATCHES = [
   { name: 'Sky', hex: 0x38bdf8 },
@@ -182,6 +231,7 @@ const els = {
   emptyWorkspace: document.getElementById('empty-workspace'),
   projectIconWrap: document.getElementById('project-icon-wrap'),
   projectTitle: document.getElementById('project-title'),
+  projectVersionBadge: document.getElementById('project-version-badge'),
   projectSubtitle: document.getElementById('project-subtitle'),
   manifoldBadge: document.getElementById('manifold-badge'),
 
@@ -218,6 +268,17 @@ const els = {
   gaugeSummaryText: document.getElementById('gauge-summary-text'),
   btnDownloadActiveGauge: document.getElementById('btn-download-active-gauge'),
   btnDownloadAllGauges: document.getElementById('btn-download-all-gauges'),
+  ctxKitMiniApp: document.getElementById('ctx-kit-miniapp'),
+  kitViewTabs: Array.from(document.querySelectorAll('.kit-view-tab')),
+  kitExplodeWrap: document.getElementById('kit-explode-wrap'),
+  sliderKitExplode: document.getElementById('slider-kit-explode'),
+  valKitExplode: document.getElementById('val-kit-explode'),
+  kitAsmToggles: document.getElementById('kit-asm-toggles'),
+  chkKitCutaway: document.getElementById('chk-kit-cutaway'),
+  chkKitHardware: document.getElementById('chk-kit-hardware'),
+  btnKitAnimate: document.getElementById('btn-kit-animate'),
+  kitAnimDot: document.getElementById('kit-anim-dot'),
+  kitAnimLabel: document.getElementById('kit-anim-label'),
   btnWireframe: document.getElementById('btn-wireframe'),
 
   ctxPieceTools: document.getElementById('ctx-piece-tools'),
@@ -263,6 +324,9 @@ const els = {
   printablePartsList: document.getElementById('printable-parts-list'),
   hardwareBomList: document.getElementById('hardware-bom-list'),
 
+  exportVersionSummary: document.getElementById('export-version-summary'),
+  chkEmbedSpecTag: document.getElementById('chk-embed-spec-tag'),
+  btnExportSpecTag: document.getElementById('btn-export-spec-tag'),
   btnExportGauge: document.getElementById('btn-export-gauge'),
   btnExportPlate: document.getElementById('btn-export-plate'),
   btnExportZip: document.getElementById('btn-export-zip'),
@@ -303,7 +367,14 @@ const viewport = new CADViewport(els.viewportWrap, {
           renderCurrentView(false);
         }
       } else if (currentMode === 'gauge') {
-        if (selectedGaugePartId !== null) {
+        if (isKitMiniAssemblyActive()) {
+          if (selectedKitSubPartId !== null) {
+            selectedKitSubPartId = null;
+            viewport.selectedPartId = null;
+            updateInfoBanner(getActiveGaugePart());
+            renderCurrentView(false);
+          }
+        } else if (selectedGaugePartId !== null) {
           selectedGaugePartId = null;
           viewport.selectedPartId = null;
           updateGaugeControls();
@@ -322,12 +393,23 @@ const viewport = new CADViewport(els.viewportWrap, {
         renderCurrentView(false);
       }
     } else if (currentMode === 'gauge') {
-      const gPart = assembly?.gauge?.parts?.find(p => p.id === partId);
-      if (gPart) {
-        selectedGaugePartId = gPart.id;
-        updateGaugeControls();
-        updateInfoBanner(gPart);
-        renderCurrentView(false);
+      if (isKitMiniAssemblyActive()) {
+        const activeKit = getActiveGaugePart();
+        const subPart = activeKit?.meta?.miniAssembly?.find(p => p.id === partId);
+        if (subPart) {
+          selectedKitSubPartId = subPart.id;
+          updateInfoBanner(subPart);
+          renderCurrentView(false);
+        }
+      } else {
+        const gPart = assembly?.gauge?.parts?.find(p => p.id === partId);
+        if (gPart) {
+          selectedGaugePartId = gPart.id;
+          selectedKitSubPartId = null;
+          updateGaugeControls();
+          updateInfoBanner(gPart);
+          renderCurrentView(false);
+        }
       }
     }
   }
@@ -767,6 +849,11 @@ function renderProjectSidebar() {
     titleEl.textContent = project.shortName || project.name;
     titleRow.appendChild(titleEl);
 
+    const verPill = document.createElement('span');
+    verPill.className = 'text-[9px] font-mono px-1 rounded bg-slate-800/90 text-slate-400 border border-slate-700/70 shrink-0';
+    verPill.textContent = `v${getProjectVersion(project)}`;
+    titleRow.appendChild(verPill);
+
     if (hidden && showHiddenProjects) {
       const badge = document.createElement('span');
       badge.className = 'text-[9px] font-mono uppercase px-1.5 py-0.25 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0';
@@ -1058,14 +1145,19 @@ function selectProject(projectId, initialRawParams = null) {
   els.emptyWorkspace.classList.add('hidden');
 
   // Stop live animation when switching projects so labels stay synced
+  mainAnimate = false;
+  kitAnimate = false;
+  selectedKitSubPartId = null;
   viewport.animateParts = false;
   viewport.selectedPartId = null;
   viewport.resetClickThrough();
 
   // Header & document title (never leaks hidden projects when another is active)
   const accent = ACCENT_STYLES[project.accent] || ACCENT_STYLES.sky;
-  document.title = `${project.name} — 3D CAD Studio`;
+  const projVer = getProjectVersion(project);
+  document.title = `${project.name} v${projVer} — 3D CAD Studio`;
   els.projectTitle.textContent = project.name;
+  els.projectVersionBadge.textContent = `v${projVer}`;
   els.projectSubtitle.textContent = project.subtitle;
   els.projectIconWrap.className = `w-8 h-8 rounded-xl bg-gradient-to-tr ${accent.badgeBg} flex items-center justify-center text-slate-950 shadow-md shrink-0`;
   els.projectIconWrap.innerHTML = project.iconSvg;
@@ -1128,6 +1220,7 @@ function scheduleRebuild(refitCamera = false) {
 function rebuildAssembly(refitCamera = false) {
   if (!activeProject || !stateParams) return;
 
+  cachedSpecTagPart = null;
   assembly = activeProject.buildAssembly(stateParams);
   stateParams = assembly.params;
   projectParamsCache.set(activeProject.id, stateParams);
@@ -1142,6 +1235,7 @@ function rebuildAssembly(refitCamera = false) {
   updateHudAndBadges();
   updatePartDropdownAndBom();
   updatePlateButtons();
+  updateGaugeControls();
   updateGaugeControls();
   updatePieceOverridesUI();
   renderCurrentView(refitCamera);
@@ -1183,6 +1277,15 @@ function updateHudAndBadges() {
   }
 
   els.gaugeSummaryText.textContent = assembly.gauge?.summary || '';
+
+  // Live export filename version & modified-settings badge
+  const { suffix } = buildVerboseSuffix(activeProject, stateParams);
+  els.exportVersionSummary.textContent = formatExportBadgeText(activeProject, stateParams);
+  els.exportVersionSummary.title = `Download filename suffix: _${suffix}`;
+
+  // Dynamic mode tab label when project includes printable structural test sections
+  const hasTestSections = (assembly.gauge?.parts || []).some(gp => gp.meta?.boardGroup === 'structural');
+  els.tabModeGauge.textContent = hasTestSections ? 'Gauges & Tests' : 'Tolerance Gauge';
 }
 
 function updatePlateButtons() {
@@ -1230,11 +1333,68 @@ function getActiveGaugePart() {
   return assembly?.gauge?.primaryPart || gParts[0];
 }
 
+function getActiveMiniAssemblyKit() {
+  if (currentMode !== 'gauge') return null;
+  const gParts = assembly?.gauge?.parts || [];
+  if (activeGaugeBoardIndex >= 0 && activeGaugeBoardIndex < gParts.length) {
+    const gp = gParts[activeGaugeBoardIndex];
+    if (Array.isArray(gp?.meta?.miniAssembly) && gp.meta.miniAssembly.length > 0) {
+      return gp;
+    }
+  }
+  return null;
+}
+
+function isKitMiniAssemblyActive() {
+  return Boolean(getActiveMiniAssemblyKit() && (kitViewMode === 'assembled' || kitViewMode === 'exploded'));
+}
+
+function updateKitMiniAppControls() {
+  const gParts = assembly?.gauge?.parts || [];
+  const activeG = getActiveGaugePart();
+  const isSingleSelected = activeGaugeBoardIndex >= 0 && activeGaugeBoardIndex < gParts.length;
+  const hasMiniOnSelected = Boolean(
+    activeG &&
+    Array.isArray(activeG.meta?.miniAssembly) &&
+    activeG.meta.miniAssembly.length > 0 &&
+    (isSingleSelected || Boolean(selectedGaugePartId))
+  );
+
+  els.ctxKitMiniApp.classList.toggle('hidden', !hasMiniOnSelected);
+  if (!hasMiniOnSelected) return;
+
+  // In gallery mode with a kit clicked, highlight 'plate' until user switches to Assembled/Exploded
+  const displayedView = isSingleSelected ? kitViewMode : 'plate';
+  els.kitViewTabs.forEach(btn => {
+    const active = btn.dataset.kitView === displayedView;
+    btn.className = active
+      ? 'kit-view-tab px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-600 text-white shadow-xs transition'
+      : 'kit-view-tab px-2 py-0.5 rounded-md text-[10px] font-semibold text-slate-400 hover:text-white hover:bg-slate-800/80 transition';
+  });
+
+  const in3D = isSingleSelected && (kitViewMode === 'assembled' || kitViewMode === 'exploded');
+  els.kitExplodeWrap.classList.toggle('hidden', !(isSingleSelected && kitViewMode === 'exploded'));
+  els.kitAsmToggles.classList.toggle('hidden', !in3D);
+  els.sliderKitExplode.value = String(kitExplodePct);
+  els.valKitExplode.textContent = `${kitExplodePct}%`;
+  els.chkKitCutaway.checked = kitCutaway;
+  els.chkKitHardware.checked = kitShowHardware;
+
+  const hasAnim = activeG.meta.miniAssembly.some(p => p.animation && p.animation.speedMultiplier);
+  els.btnKitAnimate.classList.toggle('hidden', !hasAnim);
+  els.kitAnimDot.className = kitAnimate
+    ? 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse'
+    : 'w-1.5 h-1.5 rounded-full bg-slate-500';
+  els.kitAnimLabel.textContent = kitAnimate ? 'Spinning' : 'Spin';
+}
+
 function updateGaugeControls() {
   const gParts = assembly?.gauge?.parts || [];
   const multi = gParts.length > 1;
+  const testParts = gParts.filter(gp => gp.meta?.boardGroup === 'structural');
+  const hasTests = testParts.length > 0;
 
-  if (activeGaugeBoardIndex >= gParts.length) {
+  if (activeGaugeBoardIndex >= gParts.length || (activeGaugeBoardIndex === -2 && !hasTests)) {
     activeGaugeBoardIndex = -1;
   }
   if (selectedGaugePartId && !gParts.some(p => p.id === selectedGaugePartId)) {
@@ -1247,35 +1407,65 @@ function updateGaugeControls() {
   if (multi) {
     els.gaugeBoardButtons.innerHTML = '';
 
-    const makeBtn = (label, title, isActive, onClick) => {
+    const makeBtn = (label, title, isActive, tone, onClick) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.title = title;
-      btn.className = isActive
-        ? 'px-2 py-0.5 rounded-lg bg-amber-600 text-white font-semibold text-[11px] transition'
-        : 'px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] transition';
+      if (tone === 'structural') {
+        btn.className = isActive
+          ? 'px-2 py-0.5 rounded-lg bg-sky-600 text-white font-semibold text-[11px] transition'
+          : 'px-2 py-0.5 rounded-lg bg-sky-950/70 hover:bg-sky-900/80 text-sky-200 border border-sky-500/35 text-[11px] transition';
+      } else {
+        btn.className = isActive
+          ? 'px-2 py-0.5 rounded-lg bg-amber-600 text-white font-semibold text-[11px] transition'
+          : 'px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] transition';
+      }
       btn.textContent = label;
       btn.addEventListener('click', onClick);
       return btn;
     };
 
     els.gaugeBoardButtons.appendChild(
-      makeBtn(`All (${gParts.length})`, 'Show all calibration boards in gallery layout', activeGaugeBoardIndex === -1, () => {
+      makeBtn(`All (${gParts.length})`, 'Show all calibration boards & test sections in gallery layout', activeGaugeBoardIndex === -1, 'default', () => {
         activeGaugeBoardIndex = -1;
         selectedGaugePartId = null;
+        selectedKitSubPartId = null;
         viewport.selectedPartId = null;
         updateGaugeControls();
         renderCurrentView(true);
       })
     );
 
+    if (hasTests) {
+      els.gaugeBoardButtons.appendChild(
+        makeBtn(`Test Kits (${testParts.length})`, 'Show only printable structural test sections', activeGaugeBoardIndex === -2, 'structural', () => {
+          activeGaugeBoardIndex = -2;
+          selectedGaugePartId = null;
+          selectedKitSubPartId = null;
+          viewport.selectedPartId = null;
+          updateGaugeControls();
+          renderCurrentView(true);
+        })
+      );
+    }
+
+    let insertedDivider = false;
     gParts.forEach((gp, idx) => {
+      const isStruct = gp.meta?.boardGroup === 'structural';
+      if (isStruct && !insertedDivider) {
+        insertedDivider = true;
+        const sep = document.createElement('span');
+        sep.className = 'text-slate-600 px-0.5';
+        sep.textContent = '|';
+        els.gaugeBoardButtons.appendChild(sep);
+      }
       const shortLabel = gp.meta?.boardLabel || `B${idx + 1}`;
       els.gaugeBoardButtons.appendChild(
-        makeBtn(shortLabel, gp.name, activeGaugeBoardIndex === idx, () => {
+        makeBtn(shortLabel, gp.name, activeGaugeBoardIndex === idx, isStruct ? 'structural' : 'default', () => {
           activeGaugeBoardIndex = idx;
           selectedGaugePartId = gp.id;
-          viewport.selectedPartId = gp.id;
+          selectedKitSubPartId = null;
+          viewport.selectedPartId = isStruct && kitViewMode !== 'plate' ? null : gp.id;
           updateGaugeControls();
           renderCurrentView(true);
         })
@@ -1288,20 +1478,33 @@ function updateGaugeControls() {
 
   if (isSpecificBoard && activeG) {
     els.gaugeSummaryText.textContent = activeG.meta?.boardSummary || activeG.name;
-    const bNum = activeG.meta?.boardNumber ? `Board ${activeG.meta.boardNumber}` : 'Selected';
-    els.btnDownloadActiveGauge.textContent = `Download ${bNum} STL`;
+    const isStruct = activeG.meta?.boardGroup === 'structural';
+    const bTag = isStruct
+      ? (activeG.meta?.boardLabel?.split('·')[0]?.trim() || 'Test')
+      : (activeG.meta?.boardNumber ? `Board ${activeG.meta.boardNumber}` : 'Selected');
+    els.btnDownloadActiveGauge.textContent = `Download ${bTag} STL`;
     els.btnDownloadActiveGauge.classList.remove('hidden');
-    els.btnExportGauge.textContent = `${bNum} STL`;
+    els.btnExportGauge.textContent = `${bTag} STL`;
+  } else if (activeGaugeBoardIndex === -2 && hasTests) {
+    els.gaugeSummaryText.textContent = `${testParts.length} printable structural test kits (click any kit to download STL or grab ZIP)`;
+    els.btnDownloadActiveGauge.classList.add('hidden');
+    els.btnExportGauge.textContent = `Test Kits (${testParts.length} ZIP)`;
   } else if (multi) {
     els.gaugeSummaryText.textContent = assembly?.gauge?.summary || `${gParts.length} calibration boards`;
     els.btnDownloadActiveGauge.classList.add('hidden');
-    els.btnExportGauge.textContent = `Gauges (${gParts.length} ZIP)`;
+    els.btnExportGauge.textContent = hasTests ? `Gauges & Tests (${gParts.length})` : `Gauges (${gParts.length} ZIP)`;
   } else {
     els.gaugeSummaryText.textContent = assembly?.gauge?.summary || '';
     els.btnDownloadActiveGauge.textContent = 'Download Gauge STL';
     els.btnDownloadActiveGauge.classList.toggle('hidden', !activeG);
     els.btnExportGauge.textContent = 'Gauge STL';
   }
+
+  els.btnDownloadAllGauges.textContent = activeGaugeBoardIndex === -2 && hasTests
+    ? `Test Kits (${testParts.length} .zip)`
+    : (hasTests ? `All Gauges & Tests (.zip)` : 'All Boards (.zip)');
+
+  updateKitMiniAppControls();
 }
 
 function updatePartDropdownAndBom() {
@@ -1398,8 +1601,13 @@ function updatePartDropdownAndBom() {
     stlBtn.textContent = 'STL';
     stlBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const res = exportSinglePartStl(part, stlPrefix);
-      showToast(`Downloaded ${res.filename} (${(res.bytes / 1024).toFixed(1)} KB)`);
+      const specMesh = embedSpecTagInStl ? getActiveSpecTagPart()?.mesh : null;
+      const res = exportSinglePartStl(part, stlPrefix, {
+        filenameOverride: decorateFilename(part.filename || `${part.id}.stl`, activeProject, stateParams),
+        headerOverride: buildExportStlHeader(stlPrefix, part.name, activeProject, stateParams),
+        specTagMesh: specMesh
+      });
+      showToast(`Downloaded ${res.filename}${res.hasSpecTag ? ' + Spec Tag' : ''} (${(res.bytes / 1024).toFixed(1)} KB)`);
     });
 
     actions.append(visBtn, inspectBtn, stlBtn);
@@ -1443,7 +1651,7 @@ function updateInfoBanner(part) {
 
   // Show layered click-through depth badge when multiple overlapping layers were under the click ray
   const showLayerBadge =
-    (currentMode === 'assembled' || currentMode === 'exploded') &&
+    (currentMode === 'assembled' || currentMode === 'exploded' || isKitMiniAssemblyActive()) &&
     lastPickMeta &&
     Array.isArray(lastPickMeta.hitStack) &&
     lastPickMeta.hitStack.length > 1 &&
@@ -1530,22 +1738,52 @@ function renderCurrentView(refitCamera = false) {
   const visibleGaugeParts =
     (activeGaugeBoardIndex >= 0 && activeGaugeBoardIndex < allGaugeParts.length)
       ? [allGaugeParts[activeGaugeBoardIndex]]
-      : allGaugeParts;
+      : (activeGaugeBoardIndex === -2
+          ? allGaugeParts.filter(gp => gp.meta?.boardGroup === 'structural')
+          : allGaugeParts);
 
   const displayState = getActiveDisplayState();
+  const miniKit = getActiveMiniAssemblyKit();
+  const useMiniKit3D = Boolean(miniKit && (kitViewMode === 'assembled' || kitViewMode === 'exploded'));
 
-  viewport.renderScene({
-    mode: currentMode,
-    parts: assembly.parts,
-    packedBed: activePlate,
-    gaugeParts: visibleGaugeParts,
-    inspectPartId,
-    bedSize,
-    refitCamera,
-    extraCadObjects,
-    hiddenPartIds: displayState.hiddenPartIds,
-    colorOverrides: displayState.colorOverrides
-  });
+  if (useMiniKit3D) {
+    viewport.cutaway = kitCutaway;
+    viewport.showHardware = kitShowHardware;
+    viewport.explodeFactor = kitExplodePct / 100;
+    viewport.animateParts = kitAnimate;
+
+    viewport.renderScene({
+      mode: kitViewMode,
+      parts: miniKit.meta.miniAssembly,
+      packedBed: activePlate,
+      gaugeParts: [],
+      inspectPartId,
+      bedSize,
+      refitCamera,
+      extraCadObjects: [],
+      hiddenPartIds: new Set(),
+      colorOverrides: new Map(),
+      minCameraDist: 65
+    });
+  } else {
+    viewport.cutaway = els.chkCutaway.checked;
+    viewport.showHardware = els.chkHardware.checked;
+    viewport.explodeFactor = (parseInt(els.sliderExplode.value, 10) || 0) / 100;
+    viewport.animateParts = mainAnimate;
+
+    viewport.renderScene({
+      mode: currentMode,
+      parts: assembly.parts,
+      packedBed: activePlate,
+      gaugeParts: visibleGaugeParts,
+      inspectPartId,
+      bedSize,
+      refitCamera,
+      extraCadObjects,
+      hiddenPartIds: displayState.hiddenPartIds,
+      colorOverrides: displayState.colorOverrides
+    });
+  }
 
   if (currentMode === 'part') {
     const p = assembly.parts.find(x => x.id === inspectPartId);
@@ -1553,12 +1791,32 @@ function renderCurrentView(refitCamera = false) {
   } else if (currentMode === 'gauge') {
     const multi = allGaugeParts.length > 1;
     const activeG = getActiveGaugePart();
-    if (!multi || activeGaugeBoardIndex >= 0 || selectedGaugePartId) {
+    if (useMiniKit3D) {
+      const subHit = selectedKitSubPartId
+        ? miniKit.meta.miniAssembly.find(p => p.id === selectedKitSubPartId)
+        : null;
+      updateInfoBanner(subHit || miniKit);
+    } else if (!multi || activeGaugeBoardIndex >= 0 || selectedGaugePartId) {
       updateInfoBanner(activeG);
+    } else if (activeGaugeBoardIndex === -2) {
+      const testCount = visibleGaugeParts.length;
+      els.infoBannerTitle.textContent = `${testCount} Printable Structural Test Sections`;
+      els.infoBannerDims.textContent = 'Click any test kit or use tabs above';
+      els.infoBannerNote.textContent = 'Compact Z=0 support-free sub-assembly kits (~20–40 min each) that physically prove double-shear rigidity, P5 & GT2 belt tensioners, D-flat drive lock, pinch guides, throat kerf, and portal base clamping before printing the full machine.';
+      els.infoBannerLayer.classList.add('hidden');
+      els.infoBannerActions.classList.add('hidden');
+      els.infoBannerLinks.classList.add('hidden');
+      els.infoBannerLinks.innerHTML = '';
+      els.infoBanner.classList.remove('hidden');
     } else {
-      els.infoBannerTitle.textContent = `${allGaugeParts.length} Standalone Multi-Step Calibration Boards`;
+      const hasStruct = allGaugeParts.some(gp => gp.meta?.boardGroup === 'structural');
+      els.infoBannerTitle.textContent = hasStruct
+        ? `${allGaugeParts.length} Calibration Boards & Structural Test Kits`
+        : `${allGaugeParts.length} Standalone Multi-Step Calibration Boards`;
       els.infoBannerDims.textContent = 'Click any board or use tabs above';
-      els.infoBannerNote.textContent = 'Each board is an independent, reusable Z=0 print-ready tolerance gauge STL. Select any board to see which Ring Saw parts it calibrates (with direct Part Inspector links) and download individually.';
+      els.infoBannerNote.textContent = hasStruct
+        ? 'Top rows = multi-step tolerance gauges & mock blade; bottom rows = structural sub-assembly test kits. Select any item to see linked parts and download STL with versioned filename + optional 3D spec tag.'
+        : 'Each board is an independent, reusable Z=0 print-ready tolerance gauge STL. Select any board to see which parts it calibrates and download individually.';
       els.infoBannerLayer.classList.add('hidden');
       els.infoBannerActions.classList.add('hidden');
       els.infoBannerLinks.classList.add('hidden');
@@ -1602,6 +1860,7 @@ function setMode(mode, refitCamera = true) {
     els.btnBackToGauge.textContent = bNum ? `← Back to Board ${bNum}` : '← Back to Gauge';
   }
 
+  updateGaugeControls();
   updatePieceOverridesUI();
   renderCurrentView(refitCamera);
 
@@ -1682,12 +1941,55 @@ els.chkExtraOverlay.addEventListener('change', () => {
   renderCurrentView(false);
 });
 els.btnAnimate.addEventListener('click', () => {
-  viewport.animateParts = !viewport.animateParts;
-  els.animDot.className = viewport.animateParts
+  mainAnimate = !mainAnimate;
+  viewport.animateParts = mainAnimate;
+  els.animDot.className = mainAnimate
     ? 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse'
     : 'w-1.5 h-1.5 rounded-full bg-slate-500';
   const idleLabel = activeProject?.features?.animateLabel || 'Animate';
-  els.animLabel.textContent = viewport.animateParts ? 'Running' : idleLabel;
+  els.animLabel.textContent = mainAnimate ? 'Running' : idleLabel;
+});
+
+// Structural Test Kit Mini-App Controls (Assembled / Exploded / Print Plate + X-Ray + Hardware + Spin)
+els.kitViewTabs.forEach(btn => {
+  btn.addEventListener('click', () => {
+    const nextView = btn.dataset.kitView;
+    if (!nextView) return;
+    // If user clicked Assembled/Exploded while a kit was selected in gallery mode, zoom straight into that kit!
+    if (activeGaugeBoardIndex < 0 && selectedGaugePartId && assembly?.gauge?.parts) {
+      const hitIdx = assembly.gauge.parts.findIndex(p => p.id === selectedGaugePartId);
+      if (hitIdx >= 0) activeGaugeBoardIndex = hitIdx;
+    }
+    kitViewMode = nextView;
+    selectedKitSubPartId = null;
+    viewport.selectedPartId = nextView === 'plate' ? selectedGaugePartId : null;
+    viewport.resetClickThrough();
+    updateGaugeControls();
+    renderCurrentView(true);
+  });
+});
+
+els.sliderKitExplode.addEventListener('input', () => {
+  kitExplodePct = parseInt(els.sliderKitExplode.value, 10) || 0;
+  els.valKitExplode.textContent = `${kitExplodePct}%`;
+  viewport.explodeFactor = kitExplodePct / 100;
+  renderCurrentView(false);
+});
+
+els.chkKitCutaway.addEventListener('change', () => {
+  kitCutaway = els.chkKitCutaway.checked;
+  renderCurrentView(false);
+});
+
+els.chkKitHardware.addEventListener('change', () => {
+  kitShowHardware = els.chkKitHardware.checked;
+  renderCurrentView(false);
+});
+
+els.btnKitAnimate.addEventListener('click', () => {
+  kitAnimate = !kitAnimate;
+  viewport.animateParts = kitAnimate;
+  updateKitMiniAppControls();
 });
 els.btnWireframe.addEventListener('click', () => {
   viewport.showWireframe = !viewport.showWireframe;
@@ -1834,8 +2136,14 @@ els.btnDownloadInspectStl.addEventListener('click', () => {
   if (!activeProject || !assembly) return;
   const part = assembly.parts.find(p => p.id === inspectPartId);
   if (!part) return;
-  const res = exportSinglePartStl(part, activeProject.exportConfig?.stlHeaderPrefix || activeProject.shortName);
-  showToast(`Downloaded ${res.filename} (${(res.bytes / 1024).toFixed(1)} KB)`);
+  const prefix = activeProject.exportConfig?.stlHeaderPrefix || activeProject.shortName;
+  const specMesh = embedSpecTagInStl ? getActiveSpecTagPart()?.mesh : null;
+  const res = exportSinglePartStl(part, prefix, {
+    filenameOverride: decorateFilename(part.filename || `${part.id}.stl`, activeProject, stateParams),
+    headerOverride: buildExportStlHeader(prefix, part.name, activeProject, stateParams),
+    specTagMesh: specMesh
+  });
+  showToast(`Downloaded ${res.filename}${res.hasSpecTag ? ' + Spec Tag' : ''} (${(res.bytes / 1024).toFixed(1)} KB)`);
 });
 
 // Right Sidebar Tabs
@@ -1881,12 +2189,14 @@ els.btnCopyLink.addEventListener('click', async () => {
 
 els.btnExportJson.addEventListener('click', () => {
   if (!activeProject || !stateParams) return;
-  const blob = new Blob([JSON.stringify(stateParams, null, 2)], { type: 'application/json' });
-  const filename = activeProject.exportConfig?.jsonFilename
+  const payload = buildVersionedConfigPayload(activeProject, stateParams);
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const baseFilename = activeProject.exportConfig?.jsonFilename
     ? activeProject.exportConfig.jsonFilename(stateParams)
     : `${activeProject.id}_config.json`;
+  const filename = decorateFilename(baseFilename, activeProject, stateParams);
   triggerBlobDownload(blob, filename);
-  showToast('Saved parametric JSON config');
+  showToast(`Saved ${filename}`);
 });
 
 els.inputImportJson.addEventListener('change', async (e) => {
@@ -1905,26 +2215,70 @@ els.inputImportJson.addEventListener('change', async (e) => {
   e.target.value = '';
 });
 
+// 3D Spec Tag Slab Toggle & Standalone Download
+els.chkEmbedSpecTag.checked = embedSpecTagInStl;
+els.chkEmbedSpecTag.addEventListener('change', () => {
+  embedSpecTagInStl = els.chkEmbedSpecTag.checked;
+  try {
+    window.localStorage.setItem(STORAGE_SPEC_TAG_KEY, embedSpecTagInStl ? '1' : '0');
+  } catch {
+    // ignore
+  }
+  showToast(embedSpecTagInStl
+    ? '3D Version + Settings Slab will be embedded in STL downloads'
+    : '3D Spec Slab disabled for single/plate STL downloads');
+});
+
+els.btnExportSpecTag.addEventListener('click', () => {
+  if (!activeProject || !stateParams) return;
+  const tagPart = getActiveSpecTagPart();
+  if (!tagPart) return;
+  const prefix = activeProject.exportConfig?.stlHeaderPrefix || activeProject.shortName;
+  const res = exportSinglePartStl(tagPart, prefix, {
+    filenameOverride: tagPart.filename,
+    headerOverride: buildExportStlHeader(prefix, 'Spec Tag Slab', activeProject, stateParams)
+  });
+  showToast(`Downloaded ${res.filename} (${(res.bytes / 1024).toFixed(1)} KB)`);
+});
+
 // Export Buttons
 function downloadAllGaugeBoardsZip() {
   if (!activeProject || !assembly?.gauge?.parts?.length) return;
-  const gParts = assembly.gauge.parts;
+  const allG = assembly.gauge.parts;
+  const testsOnly = activeGaugeBoardIndex === -2;
+  const gParts = testsOnly
+    ? allG.filter(gp => gp.meta?.boardGroup === 'structural')
+    : allG;
+  const baseZipName = testsOnly
+    ? `${activeProject.id}_structural_test_kits.zip`
+    : (allG.some(gp => gp.meta?.boardGroup === 'structural')
+        ? `${activeProject.id}_calibration_and_test_kits.zip`
+        : `${activeProject.id}_calibration_boards.zip`);
+  const specTagPart = getActiveSpecTagPart();
+  const headerPrefix = activeProject.exportConfig?.gaugeHeaderPrefix || `${activeProject.shortName} Calibration`;
   const res = exportGaugeBoardsZip(gParts, {
-    zipFilename: `${activeProject.id}_calibration_boards.zip`,
-    headerPrefix: activeProject.exportConfig?.gaugeHeaderPrefix || `${activeProject.shortName} Calibration`
+    zipFilename: decorateFilename(baseZipName, activeProject, stateParams),
+    headerPrefix,
+    filenameTransform: (name) => decorateFilename(name, activeProject, stateParams),
+    headerTransform: (hdr) => buildExportStlHeader(headerPrefix, hdr, activeProject, stateParams),
+    specTagPart,
+    embedSpecTagInStls: embedSpecTagInStl
   });
-  showToast(`Downloaded ${res.zipFilename} (${res.boardCount} boards + guide)!`);
+  showToast(`Downloaded ${res.zipFilename} (${res.boardCount} kits + spec tag + guide)!`);
 }
 
 function downloadActiveGaugeBoardStl() {
   if (!activeProject || !assembly?.gauge) return;
   const target = getActiveGaugePart();
   if (!target) return;
-  const res = exportSinglePartStl(
-    target,
-    activeProject.exportConfig?.gaugeHeaderPrefix || `${activeProject.shortName} Calibration`
-  );
-  showToast(`Downloaded ${res.filename} (${(res.bytes / 1024).toFixed(1)} KB)`);
+  const prefix = activeProject.exportConfig?.gaugeHeaderPrefix || `${activeProject.shortName} Calibration`;
+  const specMesh = embedSpecTagInStl ? getActiveSpecTagPart()?.mesh : null;
+  const res = exportSinglePartStl(target, prefix, {
+    filenameOverride: decorateFilename(target.filename || `${target.id}.stl`, activeProject, stateParams),
+    headerOverride: buildExportStlHeader(prefix, target.name, activeProject, stateParams),
+    specTagMesh: specMesh
+  });
+  showToast(`Downloaded ${res.filename}${res.hasSpecTag ? ' + Spec Tag' : ''} (${(res.bytes / 1024).toFixed(1)} KB)`);
 }
 
 els.btnDownloadActiveGauge.addEventListener('click', downloadActiveGaugeBoardStl);
@@ -1948,28 +2302,48 @@ els.btnExportPlate.addEventListener('click', () => {
   if (!plate) return;
   const exp = activeProject.exportConfig || {};
   const total = assembly.packedPlates.plateCount;
+  const specMesh = embedSpecTagInStl ? getActiveSpecTagPart()?.mesh : null;
   const res = exportPackedPlateStl(plate, {
-    stlHeader: exp.plateStlHeader
-      ? exp.plateStlHeader(activePlateIndex, total, plate)
-      : `${activeProject.name} Plate ${activePlateIndex + 1}/${total} (mm)`,
-    buildFilename: (bb) => exp.plateFilename
-      ? exp.plateFilename(activePlateIndex, total, bb, plate)
-      : `${activeProject.id}_plate_${activePlateIndex + 1}of${total}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`
+    stlHeader: buildExportStlHeader(
+      exp.stlHeaderPrefix || activeProject.shortName,
+      `Plate ${activePlateIndex + 1}/${total}`,
+      activeProject,
+      stateParams
+    ),
+    buildFilename: (bb) => {
+      const base = exp.plateFilename
+        ? exp.plateFilename(activePlateIndex, total, bb, plate)
+        : `${activeProject.id}_plate_${activePlateIndex + 1}of${total}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`;
+      return decorateFilename(base, activeProject, stateParams);
+    },
+    specTagMesh: specMesh
   });
-  showToast(`Downloaded ${res.filename} (${res.count} parts, ${(res.bytes / 1024).toFixed(0)} KB)`);
+  showToast(`Downloaded ${res.filename}${res.hasSpecTag ? ' + Spec Tag' : ''} (${res.count} parts, ${(res.bytes / 1024).toFixed(0)} KB)`);
 });
 
 els.btnExportZip.addEventListener('click', () => {
   if (!activeProject || !assembly) return;
   const exp = activeProject.exportConfig || {};
+  const baseZipName = exp.zipFilename ? exp.zipFilename(stateParams) : `${activeProject.id}_stl_pack.zip`;
+  const specTagPart = getActiveSpecTagPart();
+  const versionBanner = buildVersionedReadmeHeader(activeProject, stateParams);
+  const fullReadme = assembly.readmeText ? `${versionBanner}${assembly.readmeText}` : versionBanner;
+  const configPayload = buildVersionedConfigPayload(activeProject, stateParams);
+  const prefix = exp.stlHeaderPrefix || activeProject.shortName;
+
   const res = exportAssemblyZip(assembly.parts, {
-    zipFilename: exp.zipFilename ? exp.zipFilename(stateParams) : `${activeProject.id}_stl_pack.zip`,
-    readmeText: assembly.readmeText,
-    configJson: stateParams,
+    zipFilename: decorateFilename(baseZipName, activeProject, stateParams),
+    readmeText: fullReadme,
+    configJson: configPayload,
+    configFilename: decorateFilename('params_config.json', activeProject, stateParams),
     gaugeParts: assembly.gauge?.parts || [],
     includePackedBed: true,
     packedPlates: assembly.packedPlates,
     bedStlHeader: exp.bedStlHeader || `${activeProject.name} Print Plate`,
+    filenameTransform: (name) => decorateFilename(name, activeProject, stateParams),
+    headerTransform: (hdr) => buildExportStlHeader(prefix, hdr, activeProject, stateParams),
+    specTagPart,
+    embedSpecTagInPlates: embedSpecTagInStl,
     packOptions: {
       bedWidth: stateParams.bedWidth,
       bedDepth: stateParams.bedDepth,
@@ -1977,7 +2351,7 @@ els.btnExportZip.addEventListener('click', () => {
       gap: exp.packGap || 5.5
     }
   });
-  showToast(`Downloaded ${res.zipFilename} (${res.fileCount} files incl. STLs, plates, gauge & BOM)!`);
+  showToast(`Downloaded ${res.zipFilename} (${res.fileCount} files incl. STLs, plates, spec tag & BOM)!`);
 });
 
 // =========================================================================

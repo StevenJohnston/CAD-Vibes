@@ -425,7 +425,8 @@ export class CADViewport {
       refitCamera = false,
       extraCadObjects = [],
       hiddenPartIds,
-      colorOverrides
+      colorOverrides,
+      minCameraDist = 120
     } = payload;
 
     this.mode = mode;
@@ -509,7 +510,7 @@ export class CADViewport {
 
       if (refitCamera) {
         const box = new THREE.Box3().setFromObject(this.partsGroup);
-        this.fitCameraToBox(box, new THREE.Vector3(0.92, 0.72, 1.15), 1.18, 120);
+        this.fitCameraToBox(box, new THREE.Vector3(0.92, 0.72, 1.15), 1.18, minCameraDist);
       }
     } else if (mode === 'part') {
       const target = parts.find(p => p.id === inspectPartId) || parts.find(p => p.printable) || parts[0];

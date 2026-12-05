@@ -17,6 +17,7 @@ import { buildFoilApplicatorAssembly } from './assembly.js';
 
 export const foilApplicatorProject = {
   id: 'foil-applicator',
+  version: '1.0.0',
   name: 'Copper Foil Applicator',
   shortName: 'Foil Applicator',
   subtitle: 'Parametric Stained Glass Tabletop Dispenser & Centering Foiler (Z-up mm)',

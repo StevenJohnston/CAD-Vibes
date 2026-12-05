@@ -16,6 +16,7 @@ import { buildVacuumValveAssembly } from './assembly.js';
 
 export const vacuumValveProject = {
   id: 'vacuum-valve',
+  version: '1.0.0',
   name: 'Zip Bag Vacuum Valve Tag',
   shortName: 'Vacuum Valve',
   subtitle: 'Screw-In TPU Umbrella Check Valve that Turns Any Zip Bag into a Vacuum Bag (Z-up mm)',

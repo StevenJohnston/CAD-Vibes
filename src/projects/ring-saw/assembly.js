@@ -1249,9 +1249,12 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     '  * Supports:               NONE — every STL is pre-oriented flat on Z=0!',
     `  * Calibration First:      Print any of the ${gauge?.parts?.length || 8} standalone boards in calibration/ first to dial in bearings, metric bolts/hex nuts, sliding fits, 624ZZ/pins, XY & Z slots, bridges/overhangs, GT2/V-tire mesh, and a dry-fit 5.75" mock blade.`,
     '',
-    'MODULAR CALIBRATION BOARDS (calibration/):',
+    'MODULAR CALIBRATION BOARDS & STRUCTURAL TEST KITS (calibration/):',
     ...(gauge?.parts || []).flatMap((gp, idx) => {
-      const head = `  B${idx + 1}. ${gp.filename.padEnd(44)} (${gp.bounds.sizeX.toFixed(1)} × ${gp.bounds.sizeY.toFixed(1)} × ${gp.bounds.sizeZ.toFixed(1)} mm) — ${gp.name}`;
+      const tag = gp.meta?.boardGroup === 'structural'
+        ? `T${idx + 1 - (gauge.parts.filter(x => x.meta?.boardGroup !== 'structural').length)}`
+        : `B${idx + 1}`;
+      const head = `  ${tag}. ${gp.filename.padEnd(44)} (${gp.bounds.sizeX.toFixed(1)} × ${gp.bounds.sizeY.toFixed(1)} × ${gp.bounds.sizeZ.toFixed(1)} mm) — ${gp.name}`;
       const rel = (gp.meta?.relatedParts || []).map(rp => `        ↳ ${rp.label}: ${rp.why}`);
       return [head, ...rel];
     }),
@@ -1306,7 +1309,7 @@ export function buildRingSawAssembly(rawParams = {}) {
     ...buildFasteners(params, kin)
   ];
 
-  const gauge = buildToleranceGauge(params);
+  const gauge = buildToleranceGauge(params, kin);
   const validation = validateAssemblyManifold(parts);
   const gaugeValidation = validateAssemblyManifold(gauge.parts);
   if (!gaugeValidation.allWatertight) {

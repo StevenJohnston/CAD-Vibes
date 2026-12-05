@@ -196,6 +196,7 @@
               <div>
                 <div class="flex items-center gap-2">
                   <h1 id="project-title" class="text-xs sm:text-sm font-bold tracking-wide text-white leading-tight">Parametric 3D CAD Studio</h1>
+                  <span id="project-version-badge" class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-slate-800 text-sky-300 border border-slate-700">v1.0.0</span>
                   <span id="manifold-badge" class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-emerald-950/90 text-emerald-300 border border-emerald-500/40">Watertight</span>
                 </div>
                 <p id="project-subtitle" class="text-[10px] text-slate-400">Parametric 3D-Printable Mechanical Assembly (Z-up mm)</p>
@@ -280,6 +281,37 @@
             <span id="gauge-summary-text" class="text-amber-200 font-medium"></span>
             <button id="btn-download-active-gauge" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/40 font-semibold transition">Download STL</button>
             <button id="btn-download-all-gauges" class="hidden px-2 py-0.5 rounded-lg bg-sky-600/25 hover:bg-sky-600/40 text-sky-200 border border-sky-500/40 font-semibold transition">All Boards (.zip)</button>
+
+            <!-- Mini-App Sub-Assembly Bar for Structural Test Kits -->
+            <div id="ctx-kit-miniapp" class="hidden w-full pt-1.5 mt-0.5 border-t border-slate-700/70 flex flex-wrap items-center gap-2 text-[11px]">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Kit View:</span>
+              <div class="inline-flex bg-slate-950/90 p-0.5 rounded-lg border border-slate-700/80 gap-0.5">
+                <button data-kit-view="assembled" type="button" class="kit-view-tab px-2 py-0.5 rounded-md text-[10px] font-semibold transition">Assembled</button>
+                <button data-kit-view="exploded" type="button" class="kit-view-tab px-2 py-0.5 rounded-md text-[10px] font-semibold transition">Exploded</button>
+                <button data-kit-view="plate" type="button" class="kit-view-tab px-2 py-0.5 rounded-md text-[10px] font-semibold transition">Print Plate</button>
+              </div>
+
+              <div id="kit-explode-wrap" class="hidden flex items-center gap-1.5 pl-1.5 border-l border-slate-700">
+                <span class="text-slate-400 text-[10px]">Explode</span>
+                <input id="slider-kit-explode" type="range" min="0" max="100" value="75" class="w-24 h-1.5 bg-slate-700 rounded-lg cursor-pointer">
+                <span id="val-kit-explode" class="font-mono text-sky-300 text-[10px] w-8">75%</span>
+              </div>
+
+              <div id="kit-asm-toggles" class="flex flex-wrap items-center gap-2 pl-1.5 border-l border-slate-700">
+                <label class="inline-flex items-center gap-1 cursor-pointer text-slate-200 hover:text-white text-[10px]">
+                  <input id="chk-kit-cutaway" type="checkbox" class="rounded bg-slate-800 border-slate-600 text-sky-500">
+                  <span>Cutaway X-Ray</span>
+                </label>
+                <label class="inline-flex items-center gap-1 cursor-pointer text-slate-200 hover:text-white text-[10px]">
+                  <input id="chk-kit-hardware" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-sky-500">
+                  <span>Ref Hardware</span>
+                </label>
+                <button id="btn-kit-animate" type="button" class="hidden px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 text-[10px] font-semibold transition inline-flex items-center gap-1">
+                  <span id="kit-anim-dot" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+                  <span id="kit-anim-label">Spin</span>
+                </button>
+              </div>
+            </div>
           </div>
 
           <!-- Global Camera & Wireframe Pills -->
@@ -446,6 +478,20 @@
 
       <!-- Pinned Bottom Export Bar -->
       <div class="p-3 border-t border-slate-800 bg-slate-950/80 space-y-2 shrink-0">
+        <!-- Versioned Export Suffix + 3D Engraved Spec Tag Slab Toggle -->
+        <div class="bg-slate-900/80 border border-slate-800/90 rounded-xl px-2.5 py-1.5 space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span id="export-version-summary" class="text-[10px] font-mono text-slate-300 truncate" title="Version & adjusted settings baked into all download filenames">v1.0.0 • defaults</span>
+            <button id="btn-export-spec-tag" type="button" title="Download standalone 3D engraved version & settings spec slab STL" class="px-1.5 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 text-[9px] font-semibold shrink-0 transition">
+              Spec Tag STL
+            </button>
+          </div>
+          <label class="flex items-center gap-1.5 cursor-pointer text-[10px] text-slate-300 hover:text-white">
+            <input id="chk-embed-spec-tag" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-sky-500">
+            <span>Include 3D Version + Settings Slab in STL downloads</span>
+          </label>
+        </div>
+
         <div class="grid grid-cols-2 gap-2">
           <button id="btn-export-gauge" class="py-2 px-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 text-[11px] font-semibold transition">
             Gauge STL

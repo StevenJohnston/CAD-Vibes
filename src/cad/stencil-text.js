@@ -8,9 +8,12 @@ import { ensureCCW2D, minSignedEdgeDist2D, distSqPointToSeg2D, rectsClear2D } fr
 
 function getCharWidth(ch, charW, stroke) {
   const t = stroke;
-  if (ch === '.') return t;
-  if (ch === '-') return Math.max(t * 1.9, charW * 0.55);
+  if (ch === '.' || ch === ':') return t;
+  if (ch === '-' || ch === '=') return Math.max(t * 1.9, charW * 0.55);
   if (ch === '1' || ch === 'I') return Math.max(t * 1.8, charW * 0.55);
+  if (ch === '/') return Math.max(t * 2.1, charW * 0.65);
+  if (ch === '*') return Math.max(t * 2.1, charW * 0.70);
+  if (ch === '_') return Math.max(t * 2.0, charW * 0.75);
   if (ch === ' ') return charW * 0.45;
   return charW;
 }
@@ -120,6 +123,8 @@ export function buildStencilTextLoops(text, cx, cy, charW, charH, stroke, charGa
       pushPoly([[0, 0], [t, 0], [t, yM0], [w - t, yM0], [w - t, 0], [w, 0], [w, h], [w - t, h], [w - t, yM1], [t, yM1], [t, h], [0, h]]);
     } else if (ch === 'I') {
       pushPoly([[xMidL, 0], [xMidR, 0], [xMidR, h], [xMidL, h]]);
+    } else if (ch === 'J') {
+      pushPoly([[0, 0], [w, 0], [w, h], [w - t, h], [w - t, yB1], [t, yB1], [t, yM0], [0, yM0]]);
     } else if (ch === 'K') {
       const xJoin = Math.min(w - t * 0.65, t * 1.3);
       pushPoly([[0, 0], [t, 0], [t, yM0], [w - t, 0], [w, 0], [w, t], [xJoin, 0.5 * h], [w, h - t], [w, h], [w - t, h], [t, yM1], [t, h], [0, h]]);
@@ -133,6 +138,16 @@ export function buildStencilTextLoops(text, cx, cy, charW, charH, stroke, charGa
       // Zero-island P: vertical slit separates upper loop without floating interior
       pushPoly([[0, 0], [t, 0], [t, yT0], [xGapL, yT0], [xGapL, h], [0, h]]);
       pushPoly([[xGapR, yM0], [w, yM0], [w, h], [xGapR, h], [xGapR, yT0], [w - t, yT0], [w - t, yM1], [xGapR, yM1]]);
+    } else if (ch === 'Q') {
+      const yQBot = Math.min(t * 0.65, yM0 * 0.45);
+      const yQIn = Math.min(yQBot + t, yM0);
+      const xTailL = Math.max(xGapR + 0.08, w - t);
+      pushPoly([[0, yQBot], [xGapL, yQBot], [xGapL, yQIn], [t, yQIn], [t, yT0], [xGapL, yT0], [xGapL, h], [0, h]]);
+      if (xTailL < w - 0.05) {
+        pushPoly([[xGapR, yQBot], [xTailL, yQBot], [xTailL, 0], [w, 0], [w, h], [xGapR, h], [xGapR, yT0], [w - t, yT0], [w - t, yQIn], [xGapR, yQIn]]);
+      } else {
+        pushPoly([[xGapR, 0], [w, 0], [w, h], [xGapR, h], [xGapR, yT0], [w - t, yT0], [w - t, yQIn], [xGapR, yQIn]]);
+      }
     } else if (ch === 'R') {
       pushPoly([[0, 0], [t, 0], [t, yT0], [xGapL, yT0], [xGapL, h], [0, h]]);
       pushPoly([[w - t, 0], [w, 0], [w, yM1], [xGapR, yM1], [xGapR, yM0], [w - t, yM0]]);
@@ -158,6 +173,33 @@ export function buildStencilTextLoops(text, cx, cy, charW, charH, stroke, charGa
       pushPoly([[xMidL, 0], [xMidR, 0], [xMidR, yM0], [w, yM0], [w, yM1], [xMidR, yM1], [xMidR, h], [xMidL, h], [xMidL, yM1], [0, yM1], [0, yM0], [xMidL, yM0]]);
     } else if (ch === '.') {
       pushPoly([[0, 0], [w, 0], [w, t], [0, t]]);
+    } else if (ch === ':') {
+      const yDot1 = Math.min(yM0 - t, Math.max(0.1, h * 0.16));
+      const yDot2 = Math.max(yM1, Math.min(h - t - 0.1, h * 0.84 - t));
+      pushPoly([[0, yDot1], [w, yDot1], [w, yDot1 + t], [0, yDot1 + t]]);
+      pushPoly([[0, yDot2], [w, yDot2], [w, yDot2 + t], [0, yDot2 + t]]);
+    } else if (ch === '=') {
+      const barT = Math.min(t * 0.9, h * 0.22);
+      const y1 = Math.max(barT * 0.5, yM0 - barT * 0.9);
+      const y2 = Math.min(h - barT * 1.5, yM1 - barT * 0.1);
+      pushPoly([[0, y1], [w, y1], [w, y1 + barT], [0, y1 + barT]]);
+      pushPoly([[0, y2], [w, y2], [w, y2 + barT], [0, y2 + barT]]);
+    } else if (ch === '/') {
+      const slW = Math.min(t, w * 0.48);
+      pushPoly([[0, 0], [slW, 0], [w, h], [w - slW, h]]);
+    } else if (ch === '_') {
+      pushPoly([[0, 0], [w, 0], [w, t], [0, t]]);
+    } else if (ch === '*') {
+      const arm = Math.min(w * 0.48, h * 0.28);
+      const hb = Math.min(t * 0.45, arm * 0.55);
+      const mx = w * 0.5;
+      const my = Math.min(h - arm - 0.05, Math.max(arm + 0.05, h * 0.66));
+      pushPoly([
+        [mx - hb, my - arm], [mx + hb, my - arm], [mx + hb, my - hb],
+        [mx + arm, my - hb], [mx + arm, my + hb], [mx + hb, my + hb],
+        [mx + hb, my + arm], [mx - hb, my + arm], [mx - hb, my + hb],
+        [mx - arm, my + hb], [mx - arm, my - hb], [mx - hb, my - hb]
+      ]);
     }
     xCursor += w + charGap;
   }

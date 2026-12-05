@@ -33,6 +33,7 @@ import {
   addEngravedStencilPockets
 } from '../../../cad/stencil-text.js';
 import { createPart } from '../../../cad/part-contract.js';
+import { buildRingSawTestSections } from './test-sections.js';
 
 /**
  * Helper: Chamfered-nose calibration board outer contour.
@@ -987,32 +988,54 @@ function buildBoard8MockBlade(params) {
 }
 
 /**
- * Arranges all 8 calibration boards in a clean, non-overlapping 2-row workbench gallery
- * (4 boards per row) using each board's exact bounding box.
+ * Arranges calibration boards and structural test sections in a clean, non-overlapping
+ * multi-row workbench gallery (4 calibration boards per row + 3 structural test kits per row)
+ * using each board's exact bounding box.
  */
-function layoutGaugeGallery(boards) {
-  const splitIdx = Math.ceil(boards.length / 2);
-  const row1 = boards.slice(0, splitIdx); // Boards 1–4 (back row, +Y)
-  const row2 = boards.slice(splitIdx);    // Boards 5–8 (front row, -Y)
-  const colGap = 18.0;
-  const rowGap = 20.0;
+function layoutGaugeGallery(calibrationBoards, testSections = []) {
+  const rows = [];
+  if (calibrationBoards.length > 0) {
+    const splitCal = Math.ceil(calibrationBoards.length / 2);
+    rows.push(calibrationBoards.slice(0, splitCal));
+    if (splitCal < calibrationBoards.length) {
+      rows.push(calibrationBoards.slice(splitCal));
+    }
+  }
+  if (testSections.length > 0) {
+    const splitTest = Math.ceil(testSections.length / 2);
+    rows.push(testSections.slice(0, splitTest));
+    if (splitTest < testSections.length) {
+      rows.push(testSections.slice(splitTest));
+    }
+  }
 
-  const measureRow = (row) => {
+  const colGap = 18.0;
+  const rowGap = 22.0;
+  const groupGap = 36.0; // Extra visual divider between Calibration Gauges and Structural Test Kits
+  const calRowCount = calibrationBoards.length > 0 ? Math.min(2, rows.length) : 0;
+
+  const rowMetrics = rows.map(row => {
     let totalW = 0;
     let maxD = 0;
     for (let i = 0; i < row.length; i++) {
       totalW += row[i].bounds.sizeX + (i > 0 ? colGap : 0);
       if (row[i].bounds.sizeY > maxD) maxD = row[i].bounds.sizeY;
     }
-    return { totalW, maxD };
-  };
+    return { row, totalW, maxD };
+  });
 
-  const m1 = measureRow(row1);
-  const m2 = measureRow(row2);
-  const yRow1 = (m1.maxD + rowGap) * 0.5;
-  const yRow2 = -(m2.maxD + rowGap) * 0.5;
+  let totalDepth = 0;
+  for (let r = 0; r < rowMetrics.length; r++) {
+    totalDepth += rowMetrics[r].maxD;
+    if (r > 0) {
+      totalDepth += (r === calRowCount && testSections.length > 0) ? groupGap : rowGap;
+    }
+  }
 
-  const placeRow = (row, totalW, rowY) => {
+  let yCursor = totalDepth * 0.5;
+  for (let r = 0; r < rowMetrics.length; r++) {
+    const { row, totalW, maxD } = rowMetrics[r];
+    const rowY = yCursor - maxD * 0.5;
     let xCursor = -totalW * 0.5;
     for (let i = 0; i < row.length; i++) {
       const b = row[i];
@@ -1024,22 +1047,23 @@ function layoutGaugeGallery(boards) {
       };
       xCursor += b.bounds.sizeX + colGap;
     }
-  };
-
-  placeRow(row1, m1.totalW, yRow1);
-  placeRow(row2, m2.totalW, yRow2);
+    const nextGap = (r + 1 === calRowCount && testSections.length > 0) ? groupGap : rowGap;
+    yCursor -= maxD + nextGap;
+  }
 }
 
 /**
- * Builds the complete modular Multi-Step Calibration Gauge Board Suite + Printable Mock Blade.
+ * Builds the complete modular Multi-Step Calibration Gauge Board Suite, Printable Mock Blade,
+ * and 6 Ring Saw Structural Test Sections (when `kin` is provided).
  *
  * @param {object} params - Validated ring-saw parameters
+ * @param {object} [kin]  - Computed saw kinematics for structural test kits
  * @returns {{ parts: Array<import('../../../cad/part-contract.js').PrintablePart>, primaryPart: object, steps: number[], summary: string }}
  */
-export function buildToleranceGauge(params) {
+export function buildToleranceGauge(params, kin = null) {
   const steps = [0.04, 0.08, 0.12, 0.16, 0.22];
 
-  const boards = [
+  const calibrationBoards = [
     buildBoard1MainBearing(params),
     buildBoard2MetricHardware(),
     buildBoard3SlidingFit(),
@@ -1049,13 +1073,21 @@ export function buildToleranceGauge(params) {
     buildBoard7DrivetrainGauge(params),
     buildBoard8MockBlade(params)
   ];
+  calibrationBoards.forEach(b => {
+    b.meta = { ...b.meta, boardGroup: 'calibration' };
+  });
 
-  layoutGaugeGallery(boards);
+  const testSections = kin ? buildRingSawTestSections(params, kin) : [];
+  layoutGaugeGallery(calibrationBoards, testSections);
+
+  const allBoards = [...calibrationBoards, ...testSections];
 
   return {
-    parts: boards,
-    primaryPart: boards[0],
+    parts: allBoards,
+    primaryPart: allBoards[0],
     steps,
-    summary: `8 calibration boards (7 multi-step gauges + 5.75" mock blade) — pick a board to inspect linked parts & download STL`
+    summary: testSections.length > 0
+      ? `${calibrationBoards.length} calibration gauges + ${testSections.length} structural test kits — pick any board or test section to inspect & download STL`
+      : `8 calibration boards (7 multi-step gauges + 5.75" mock blade) — pick a board to inspect linked parts & download STL`
   };
 }

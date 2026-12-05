@@ -19,6 +19,7 @@ import { buildAngleizerAssembly } from './assembly.js';
 
 export const angleIzerProject = {
   id: 'angle-izer',
+  version: '1.0.0',
   name: '100% Printable Angle-izer',
   shortName: 'Angle-izer',
   subtitle: 'Max-Diagonal Flat-Print Multi-Angle Template Tool with FDM Coarse Threads (PLA Tough+)',
