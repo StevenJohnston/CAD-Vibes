@@ -74,9 +74,8 @@ export function buildThroatArm(params, kin) {
     const nutHW = 4.25;  // Traps standard M5 hex nut (8.0 mm AF + 0.5 mm clearance) anti-rotation!
 
     // Outer C-Frame Spine silhouette in (u = Y_saw, v = Z_saw) — single clean CCW polygon!
-    // Includes inner-rim bosses for 3x plastic V-groove guides (G1, G2, G3), extended front P6 horn
-    // for the adjustable upper stabilizer vertical track, raised P5 tensioner crown, and rear GT2 tensioner pod!
-    const zP2Bot = Math.max(kin.baseFloorZ + 3.5, p2.z - rBossIdler);
+    // Bottom belly under P2 matches kin.sumpCradle.zSeat so it rests directly on the sump floor cradle pedestal!
+    const zP2Bot = kin.sumpCradle.zSeat;
     const yP1Front = p1.y - rBossIdler;
     const zP1Top = Math.min(kin.pinchLow.bottomZ - 2.0, p1.z + rBossIdler);
     const yP6Front = params.includeUpperStabilizer
@@ -362,10 +361,14 @@ export function buildThroatArm(params, kin) {
       8
     );
 
-    // 4. Splash guard (with outer +X captive hex-nut pockets at wCore1 for short M4×20 bolts!) & belt cover M4 holes
+    // 4. Splash guard (captive +X hex nuts at wCore1), 3-point Belt Cover (flush -X captive hex nuts at wCore0),
+    //    and 3x Horizontal C-Frame Base Saddle cross-bolts (flush +X hex head recesses at zFlangeStart!)
     const guardHoles = kin.splashGuardBolts.map(b => makeCircle2D(b.y, b.z, kin.boltHoleR, 22));
     const guardHexes = kin.splashGuardBolts.map(b => makeHex2D(b.y, b.z, kin.boltHexAF));
     const coverHoles = kin.beltCoverBolts.map(b => makeCircle2D(b.y, b.z, kin.boltHoleR, 22));
+    const coverHexes = kin.beltCoverBolts.map(b => makeHex2D(b.y, b.z, kin.boltHexAF));
+    const saddleHoles = kin.cframeSaddle.crossBolts.map(b => makeCircle2D(b.y, b.z, kin.boltHoleR, 22));
+    const saddleHexes = kin.cframeSaddle.crossBolts.map(b => makeHex2D(b.y, b.z, kin.boltHexAF));
 
     // Assemble watertight 5-layer Z_print stack (w = 0 is inner wet-facing side X=spineInnerX, w = thick is outer flat bed face X=spineOuterX):
     const wCore0 = kin.wCore0;
@@ -379,11 +382,11 @@ export function buildThroatArm(params, kin) {
     const midGuideHoles = [...vGuideRecesses, ...(stabBoltSlot ? [stabBoltSlot] : [])];
     const outerGuideHoles = [...vGuideRecesses, ...(stabGuideTrack ? [stabGuideTrack] : [])];
 
-    const h0 = [driveBearingHole, ...idlerBores, ...wrapBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...guardHoles, ...coverHoles];
-    const h1 = [driveBearingHole, ...idlerHexes, ...wrapHexes, ...midGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles]; // both tensioner slots & nut pocket merged into spineMidPoly!
-    const h2 = [driveCenterBore, ...idlerHexes, ...wrapHexes, ...midGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles];
-    const h3 = [driveBearingHole, ...idlerHexes, ...wrapHexes, ...outerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, ...guardHexes, ...coverHoles];
-    const h4 = [driveBearingHole, ...idlerHexes, ...wrapHexes, ...outerGuideHoles, pilotSlot, motorSlotTop, motorSlotBot, tensSlotRect, gt2SlotRect, ...guardHexes, ...coverHoles];
+    const h0 = [driveBearingHole, ...idlerBores, ...wrapBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...guardHoles, ...coverHexes, ...saddleHoles];
+    const h1 = [driveBearingHole, ...idlerHexes, ...wrapHexes, ...midGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles, ...saddleHoles]; // both tensioner slots & nut pocket merged into spineMidPoly!
+    const h2 = [driveCenterBore, ...idlerHexes, ...wrapHexes, ...midGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles, ...saddleHoles];
+    const h3 = [driveBearingHole, ...idlerHexes, ...wrapHexes, ...outerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, ...guardHexes, ...coverHoles, ...saddleHoles];
+    const h4 = [driveBearingHole, ...idlerHexes, ...wrapHexes, ...outerGuideHoles, pilotSlot, motorSlotTop, motorSlotBot, tensSlotRect, gt2SlotRect, ...guardHexes, ...coverHoles, ...saddleHexes];
 
     // Bottom cap at w = 0
     mb.addTriangulatedZ(spineOuterPoly, h0, 0, false);
@@ -394,7 +397,7 @@ export function buildThroatArm(params, kin) {
 
     // Transition at wCore0:
     //   - Both M5 leadscrew channels open (+w)
-    //   - Inner stabilizer M4 nut track steps to through-slot (-w)
+    //   - Inner stabilizer M4 nut track & belt cover hex pockets step to through-bores (-w)
     //   - All double-shear axle bores (P1–P4, P6, W_bot, G1–G3) widen to hex/washer head seats (+w) for M4×30 bolts!
     mb.addTriangulatedZ(leadChannelRect, [], wCore0, true);
     mb.addTriangulatedZ(gt2LeadUpperRect, [], wCore0, true);
@@ -402,6 +405,9 @@ export function buildThroatArm(params, kin) {
     if (stabNutTrack && stabBoltSlot) {
       mb.addTriangulatedZ(stabNutTrack, [stabBoltSlot], wCore0, false);
     }
+    coverHexes.forEach((hex, i) => {
+      mb.addTriangulatedZ(hex, [coverHoles[i]], wCore0, false);
+    });
     idlerHexes.forEach((hex, i) => {
       mb.addTriangulatedZ(hex, [idlerBores[i]], wCore0, true);
     });
@@ -441,8 +447,13 @@ export function buildThroatArm(params, kin) {
     mb.addWallLoop(spineOuterPoly, wCore1, zFlangeStart, false);
     h3.forEach(h => mb.addWallLoop(h, wCore1, zFlangeStart, true));
 
-    // Transition at zFlangeStart: wide motorBodyRecess steps down to pilotSlot + motorSlotTop + motorSlotBot (downward-facing ceiling in -w!)
+    // Transition at zFlangeStart:
+    //   - wide motorBodyRecess steps down to pilotSlot + motorSlotTop + motorSlotBot (-w)
+    //   - 3x saddle cross-bolt bores widen to flush outer +X hex bolt-head recesses (+w!)
     mb.addTriangulatedZ(motorBodyRecess, [pilotSlot, motorSlotTop, motorSlotBot], zFlangeStart, false);
+    saddleHexes.forEach((hex, i) => {
+      mb.addTriangulatedZ(hex, [saddleHoles[i]], zFlangeStart, true);
+    });
 
     // Layer 4 [zFlangeStart .. thick]
     mb.addWallLoop(spineOuterPoly, zFlangeStart, thick, false);
@@ -492,9 +503,8 @@ export function buildThroatArm(params, kin) {
       const wDriveTop = wWall + kin.bPocketD;           // ~10.3 mm raised outboard 608-2RS collar around P_drive!
       const driveBossR = kin.bearingPocketR + 5.0;      // 5.0 mm radial wall around outboard drive bearing
 
-      const yBridgeRear = Math.max(pDrv.y + driveBossR + 2.5, wBot.y + 14.0);
+      const yBridgeRear = kin.yBridgeRear;
       const zDriveTop = pDrv.z + driveBossR + 2.5;
-      const zDriveBot = Math.min(wBot.z - 12.0, pDrv.z - driveBossR - 2.5);
       const idlerHexCircumR = kin.idlerHexAF / Math.sqrt(3);
       const p5BridgeHalfW = Math.max(12.0, idlerHexCircumR + 7.0);
       const zP5TowerTop = pt.zMax + Math.max(11.5, idlerHexCircumR + 6.5);
@@ -504,12 +514,13 @@ export function buildThroatArm(params, kin) {
       const bridgePoly = ensureCCW2D([
         // Lower-front P1 jaw (clears under-table pinch bridge!)
         { x: yP1Front, y: p1.z - 12.0 },
-        // Bottom belly around P2
+        // Bottom belly around P2 (seats directly onto sump floor cradle pedestal!)
         { x: p2.y - 22.0, y: zP2Bot },
         { x: p2.y + 24.0, y: zP2Bot },
-        // Lower-rear sweep past P3 up to W_bot & P_drive outboard bearing boss
+        // Lower-rear sweep past P3 clearing sump rear wall cleanly onto the solid dry rear deck (Z = tableBottomZ)!
         { x: p3.y + rBossIdler + 4.0, y: p3.z - 12.0 },
-        { x: yBridgeRear, y: zDriveBot },
+        { x: kin.sumpInnerMaxY - 3.0, y: zMotorDeck },
+        { x: yBridgeRear, y: zMotorDeck },
         { x: yBridgeRear, y: zDriveTop },
         // Upper-rear sweep up to P5 vertical tensioner slot tower (keeping generous wall around full 36 mm slot!)
         { x: pt.y + p5BridgeHalfW + 12.0, y: pt.zMin + 10.0 },
@@ -542,11 +553,15 @@ export function buildThroatArm(params, kin) {
       const p5SlotBore = makeSlot2D(pt.y, pt.zMin, pt.y, pt.zMax, kin.idlerAxleClearanceR * 2, 10);
       const p5SlotNutTrack = makeSlot2D(pt.y, pt.zMin - 1.5, pt.y, pt.zMax + 1.5, kin.idlerHexAF + 0.5, 10);
 
+      // Horizontal M4 base-saddle cross-bolt bore anchoring Left Axle Bridge rear foot into 03c_cframe_portal_saddle!
+      const lbCross = kin.cframeSaddle.crossBolts[0];
+      const lbSaddleBore = makeCircle2D(lbCross.y, lbCross.z, kin.boltHoleR, 22);
+
       // Raised circular outboard bearing boss around P_drive (strictly inside bridgePoly!)
       const driveBossPoly = makeCircle2D(pDrv.y, pDrv.z, driveBossR, 48);
 
-      const leftH0 = [driveCenterBore, ...idlerBores, ...wrapBores, p5SlotBore, ...vGuideBores];
-      const leftH1 = [driveBearingHole, ...idlerHexes, ...wrapHexes, p5SlotNutTrack, ...vGuideRecesses];
+      const leftH0 = [driveCenterBore, ...idlerBores, ...wrapBores, p5SlotBore, ...vGuideBores, lbSaddleBore];
+      const leftH1 = [driveBearingHole, ...idlerHexes, ...wrapHexes, p5SlotNutTrack, ...vGuideRecesses, lbSaddleBore];
 
       // Layer 0 [0 .. wWall]: Solid inner support wall with precision axle through-bores & slots
       mbLeft.addTriangulatedZ(bridgePoly, leftH0, 0, false);
@@ -565,7 +580,7 @@ export function buildThroatArm(params, kin) {
       leftH1.forEach(h => mbLeft.addWallLoop(h, wWall, wPlate, true));
 
       // Top of main bridge plate at wPlate (excluding raised P_drive boss island & all other pockets!)
-      const leftTopHoles = [driveBossPoly, ...idlerHexes, ...wrapHexes, p5SlotNutTrack, ...vGuideRecesses];
+      const leftTopHoles = [driveBossPoly, ...idlerHexes, ...wrapHexes, p5SlotNutTrack, ...vGuideRecesses, lbSaddleBore];
       mbLeft.addTriangulatedZ(bridgePoly, leftTopHoles, wPlate, true);
 
       // Layer 2 [wPlate .. wDriveTop]: Raised outboard bearing collar around P_drive
@@ -599,7 +614,212 @@ export function buildThroatArm(params, kin) {
           rotation: SIDE_PROFILE_NEG
         },
         explodedOffset: [-78, 0, 12],
-        printOrientationNote: 'Pre-oriented FLAT on its inner pulley-facing side (Z=0) — ZERO supports! All M4 Nyloc nut pockets, P5 vertical slot, V-guide slots, and the outboard P_drive bearing collar print straight UP. Slides off to -X for fast pulley/belt/blade installation.'
+        printOrientationNote: 'Pre-oriented FLAT on its inner pulley-facing side (Z=0) — ZERO supports! Clears the sump rear wall cleanly, seats onto the dry rear deck & sump floor cradle, and bolts into 03c_cframe_portal_saddle.stl.'
+      }));
+    }
+
+    // =========================================================================
+    // 1c. PRINTABLE: Bolted C-Frame Portal Base Saddle (03c_cframe_portal_saddle.stl)
+    //     + Bolted Right Spine Clamp Rail (03d_cframe_right_clamp.stl)
+    //     Anchors BOTH cframe_drive_spine AND cframe_left_bridge rigidly onto the solid
+    //     dry rear deck of 01_water_sump_base.stl via 4x wide-stance vertical M4 deck bolts
+    //     AND 3x horizontal M4 cross-bolts — creating a zero-wobble bolted portal frame!
+    // =========================================================================
+    {
+      const cs = kin.cframeSaddle;
+      const tol = params.slidingClearance;
+      const y0 = cs.minY;
+      const y1 = cs.maxY;
+      const yB = cs.yBridgeRear + tol;
+      const xRight = kin.spineInnerX - tol;
+      const xBridgeIn = kin.leftBridgeInnerX + tol;
+      const xBridgeOut = kin.leftBridgeOuterX - tol;
+      const xLeftWing = cs.leftWingOuterX;
+      const xRearLeft = cs.rearLeftOuterX;
+
+      const chHW = Math.max(2.3, kin.boltHoleR + 0.1); // 4.6 mm bridged horizontal M4 cross-bolt channel
+      const b0y = cs.crossBolts[0].y;
+      const b1y = cs.crossBolts[1].y;
+      const b2y = cs.crossBolts[2].y;
+      const yJoinEnd = Math.min(b1y - chHW - 1.5, yB + 7.5);
+
+      const z0 = 0;
+      const zB0 = Math.max(2.5, (cs.crossBoltZ - kin.tableBottomZ) - chHW); // ~3.5 mm
+      const zB1 = Math.min(cs.height - 2.4, (cs.crossBoltZ - kin.tableBottomZ) + chHW); // ~8.1 mm
+      const zTop = cs.height; // 11.5 mm
+
+      // Full saddle footprint with exact collinear split vertices at every cross-bolt channel edge!
+      const saddlePoly = ensureCCW2D([
+        // Front-left wing bottom edge -> inner-left channel around cframe_left_bridge -> center web front
+        { x: xLeftWing,  y: y0 },
+        { x: xBridgeOut, y: y0 },
+        { x: xBridgeOut, y: b0y - chHW },
+        { x: xBridgeOut, y: b0y + chHW },
+        { x: xBridgeOut, y: yB },
+        { x: xBridgeIn,  y: yB },
+        { x: xBridgeIn,  y: b0y + chHW },
+        { x: xBridgeIn,  y: b0y - chHW },
+        { x: xBridgeIn,  y: y0 },
+        { x: xRight,     y: y0 },
+        // Right face flush against cframe_drive_spine (-X) with splits at all 3 cross-bolts
+        { x: xRight,     y: b0y - chHW },
+        { x: xRight,     y: b0y + chHW },
+        { x: xRight,     y: b1y - chHW },
+        { x: xRight,     y: b1y + chHW },
+        { x: xRight,     y: b2y - chHW },
+        { x: xRight,     y: b2y + chHW },
+        { x: xRight,     y: y1 },
+        // Rear edge -> left rear face (clear of motor cradle) with splits at b2, b1 -> tie-beam behind left bridge -> left wing
+        { x: xRearLeft,  y: y1 },
+        { x: xRearLeft,  y: b2y + chHW },
+        { x: xRearLeft,  y: b2y - chHW },
+        { x: xRearLeft,  y: b1y + chHW },
+        { x: xRearLeft,  y: b1y - chHW },
+        { x: xRearLeft,  y: yJoinEnd },
+        { x: xLeftWing,  y: yJoinEnd },
+        { x: xLeftWing,  y: b0y + chHW },
+        { x: xLeftWing,  y: b0y - chHW }
+      ]);
+
+      // Layer 1 [zB0 .. zB1] splits saddlePoly into 5 clean solid pillar blocks leaving 3 open horizontal M4 channels!
+      const blockFL = ensureCCW2D([
+        { x: xLeftWing, y: y0 }, { x: xBridgeOut, y: y0 },
+        { x: xBridgeOut, y: b0y - chHW }, { x: xLeftWing, y: b0y - chHW }
+      ]);
+      const blockFC = ensureCCW2D([
+        { x: xBridgeIn, y: y0 }, { x: xRight, y: y0 },
+        { x: xRight, y: b0y - chHW }, { x: xBridgeIn, y: b0y - chHW }
+      ]);
+      const blockMid = ensureCCW2D([
+        { x: xLeftWing, y: b0y + chHW }, { x: xBridgeOut, y: b0y + chHW },
+        { x: xBridgeOut, y: yB }, { x: xBridgeIn, y: yB },
+        { x: xBridgeIn, y: b0y + chHW }, { x: xRight, y: b0y + chHW },
+        { x: xRight, y: b1y - chHW }, { x: xRearLeft, y: b1y - chHW },
+        { x: xRearLeft, y: yJoinEnd }, { x: xLeftWing, y: yJoinEnd }
+      ]);
+      const blockRearMid = ensureCCW2D([
+        { x: xRearLeft, y: b1y + chHW }, { x: xRight, y: b1y + chHW },
+        { x: xRight, y: b2y - chHW }, { x: xRearLeft, y: b2y - chHW }
+      ]);
+      const blockRearEnd = ensureCCW2D([
+        { x: xRearLeft, y: b2y + chHW }, { x: xRight, y: b2y + chHW },
+        { x: xRight, y: y1 }, { x: xRearLeft, y: y1 }
+      ]);
+
+      // Exact horizontal cross-bolt channel floor/ceiling strips
+      const chanFL = ensureCCW2D([
+        { x: xLeftWing, y: b0y - chHW }, { x: xBridgeOut, y: b0y - chHW },
+        { x: xBridgeOut, y: b0y + chHW }, { x: xLeftWing, y: b0y + chHW }
+      ]);
+      const chanFC = ensureCCW2D([
+        { x: xBridgeIn, y: b0y - chHW }, { x: xRight, y: b0y - chHW },
+        { x: xRight, y: b0y + chHW }, { x: xBridgeIn, y: b0y + chHW }
+      ]);
+      const chanB1 = ensureCCW2D([
+        { x: xRearLeft, y: b1y - chHW }, { x: xRight, y: b1y - chHW },
+        { x: xRight, y: b1y + chHW }, { x: xRearLeft, y: b1y + chHW }
+      ]);
+      const chanB2 = ensureCCW2D([
+        { x: xRearLeft, y: b2y - chHW }, { x: xRight, y: b2y - chHW },
+        { x: xRight, y: b2y + chHW }, { x: xRearLeft, y: b2y + chHW }
+      ]);
+      const channels = [chanFL, chanFC, chanB1, chanB2];
+
+      // 2x vertical M4 deck anchor bores + recessed counterbores (bolts #0 Front-Left & #2 Rear-Center!)
+      const db0 = kin.cframeMountBolts[0];
+      const db2 = kin.cframeMountBolts[2];
+      const db0Bore = makeCircle2D(db0.x, db0.y, kin.boltHoleR, 24);
+      const db2Bore = makeCircle2D(db2.x, db2.y, kin.boltHoleR, 24);
+      const db0Head = makeCircle2D(db0.x, db0.y, 4.6, 28); // Flush recessed socket for M4 hex head + wrench!
+      const db2Head = makeCircle2D(db2.x, db2.y, 4.6, 28);
+
+      const mbSad = new ManifoldMeshBuilder();
+      // Layer 0 [0 .. zB0]: Continuous solid base slab
+      mbSad.addTriangulatedZ(saddlePoly, [db0Bore, db2Bore], z0, false);
+      mbSad.addWallLoop(saddlePoly, z0, zB0, false);
+      mbSad.addWallLoop(db0Bore, z0, zB0, true);
+      mbSad.addWallLoop(db2Bore, z0, zB0, true);
+
+      // Step at zB0: 4 cross-bolt channel floors face UP (+Z)
+      channels.forEach(ch => mbSad.addTriangulatedZ(ch, [], zB0, true));
+
+      // Layer 1 [zB0 .. zB1]: 5 solid pillar blocks leaving open 4.6x4.6 mm horizontal cross-bolt channels!
+      mbSad.addWallLoop(blockFL, zB0, zB1, false);
+      mbSad.addWallLoop(blockFC, zB0, zB1, false);
+      mbSad.addWallLoop(blockMid, zB0, zB1, false);
+      mbSad.addWallLoop(db0Bore, zB0, zB1, true);
+      mbSad.addWallLoop(blockRearMid, zB0, zB1, false);
+      mbSad.addWallLoop(db2Bore, zB0, zB1, true);
+      mbSad.addWallLoop(blockRearEnd, zB0, zB1, false);
+
+      // Step at zB1: 4 bridged channel ceilings face DOWN (-Z); deck bolt bores widen UPWARD (+Z) to flush head pockets!
+      channels.forEach(ch => mbSad.addTriangulatedZ(ch, [], zB1, false));
+      mbSad.addTriangulatedZ(db0Head, [db0Bore], zB1, true);
+      mbSad.addTriangulatedZ(db2Head, [db2Bore], zB1, true);
+
+      // Layer 2 [zB1 .. zTop]: Continuous bridged top cap with flush M4 head counterbores
+      mbSad.addWallLoop(saddlePoly, zB1, zTop, false);
+      mbSad.addWallLoop(db0Head, zB1, zTop, true);
+      mbSad.addWallLoop(db2Head, zB1, zTop, true);
+      mbSad.addTriangulatedZ(saddlePoly, [db0Head, db2Head], zTop, true);
+      mbSad.ensureOutwardWinding();
+
+      parts.push(createPart({
+        id: 'cframe_portal_saddle',
+        name: 'Bolted C-Frame Portal Base Saddle (Left & Center Clamp)',
+        category: 'throat',
+        filename: '03c_cframe_portal_saddle.stl',
+        mesh: mbSad,
+        printable: true,
+        qty: 1,
+        color: 0x0ea5e9,
+        roughness: 0.4,
+        metalness: 0.14,
+        assemblyTransform: { position: [0, 0, kin.tableBottomZ], rotation: [0, 0, 0] },
+        explodedOffset: [-18, 12, 36],
+        printOrientationNote: 'Print flat on Z=0 (ZERO supports — 4.6 mm cross-bolt passages bridge cleanly!). Clamps BOTH cframe_left_bridge & cframe_drive_spine via 3x horizontal M4 cross-bolts and bolts down into the solid rear deck.'
+      }));
+
+      // 1d. PRINTABLE: Bolted Right Spine Clamp Rail (03d_cframe_right_clamp.stl)
+      //     Abuts the +X face of cframe_drive_spine below the belt safety cover, sandwiching the spine
+      //     rigidly between 03c & 03d with 2x flush counterbored vertical M4 deck bolts!
+      const mbRC = new ManifoldMeshBuilder();
+      const rcX0 = kin.spineOuterX + tol;
+      const rcX1 = cs.rightWingOuterX;
+      const rcH = cs.flangeH; // 5.2 mm tall (clears belt_safety_cover bottom cleanly!)
+      const rcHeadFloor = Math.max(2.0, rcH - 3.0);
+      const rcPoly = makeRoundedRect2D(0.5 * (rcX0 + rcX1), 0.5 * (y0 + y1), rcX1 - rcX0, y1 - y0, 2.2, 4);
+      const db1 = kin.cframeMountBolts[1];
+      const db3 = kin.cframeMountBolts[3];
+      const rcBores = [
+        makeCircle2D(db1.x, db1.y, kin.boltHoleR, 24),
+        makeCircle2D(db3.x, db3.y, kin.boltHoleR, 24)
+      ];
+      const rcHeads = [
+        makeCircle2D(db1.x, db1.y, 4.4, 28),
+        makeCircle2D(db3.x, db3.y, 4.4, 28)
+      ];
+
+      addStackedZLayers(mbRC, [
+        { zLow: 0, zHigh: rcHeadFloor, outer: rcPoly, holes: rcBores },
+        { zLow: rcHeadFloor, zHigh: rcH, outer: rcPoly, holes: rcHeads }
+      ]);
+      mbRC.ensureOutwardWinding();
+
+      parts.push(createPart({
+        id: 'cframe_right_clamp',
+        name: 'Bolted C-Frame Right Spine Clamp Rail',
+        category: 'throat',
+        filename: '03d_cframe_right_clamp.stl',
+        mesh: mbRC,
+        printable: true,
+        qty: 1,
+        color: 0x0ea5e9,
+        roughness: 0.4,
+        metalness: 0.14,
+        assemblyTransform: { position: [0, 0, kin.tableBottomZ], rotation: [0, 0, 0] },
+        explodedOffset: [58, 12, 18],
+        printOrientationNote: 'Print flat on Z=0 (ZERO supports). Bolts down flush onto the solid rear deck alongside +X of cframe_drive_spine (underneath the belt cover) to sandwich the C-frame spine rigidly.'
       }));
     }
   }
@@ -785,7 +1005,7 @@ export function buildThroatArm(params, kin) {
   if (params.includeSplashHood) {
     const mb = new ManifoldMeshBuilder();
     const p6 = kin.p6;
-    const wallT = 3.2;
+    const wallT = 4.2; // Reinforced 4.2 mm mounting cheek resists vibration & spray impact!
     const span = kin.spineInnerX + Math.abs(kin.leftBridgeOuterX) + 3.0; // Spans cleanly across X=0 and shrouds P6 + Left Axle Bridge!
 
     // Curved splash visor sweeping cleanly outside P6's outer belt return (`rOrbitIdler + idlerR + beltT + 5 mm`)

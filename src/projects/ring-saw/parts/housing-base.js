@@ -1,7 +1,9 @@
 /**
  * Housing Base: 100% Seamless Monolithic Waterproof Water Sump (zero side wall holes!),
- * Dry Rear Pedestal Chassis Deck (supporting C-Frame Spine & high-and-dry 775 Motor Cradle),
- * 1-Piece Removable Pull-Out Slotted Worktable, and Sump Drain Plug.
+ * Integral Sump-Floor C-Frame Cradle Pedestals, 48-deg Corbelled Worktable Outrigger Wings,
+ * Solid Dry Rear Pedestal Chassis Deck (with 6x captive M4 anchors for C-Frame Saddle & Motor Cradle),
+ * 1-Piece Removable Slotted Worktable (with 45-deg top-drop-in throat seat & perimeter stiffening skirt),
+ * and Top-Seated Flush Sump Drain Plug (Z >= 0.5 mm, zero workbench interference!).
  */
 
 import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
@@ -16,11 +18,31 @@ import { addRevolveProfile } from '../../../cad/primitives.js';
 import { createPart } from '../../../cad/part-contract.js';
 
 /**
- * Helper: Builds a CCW rounded rectangle [x0, x1] x [y0, y1] with exact collinear split vertices
- * inserted along the vertical left (x0) and right (x1) walls at each y in `splitYs` (sorted asc).
- * Also returns the corner arc arrays so upper notched rim sections match vertex-for-vertex!
+ * Emits a watertight quad strip lofting vertex-for-vertex from `polyBot` at `zBot`
+ * to `polyTop` at `zTop`. Both polygons must be CCW with identical vertex counts.
+ * `invert = false` for outer wall; `invert = true` for inner hole wall.
  */
-function buildSplitRoundedRect(x0, x1, y0, y1, radius, cornerSegs, splitYs = []) {
+function addLoftWallLoop(mb, polyBot, polyTop, zBot, zTop, invert = false) {
+  const n = polyBot.length;
+  if (n !== polyTop.length || n < 3) return;
+  for (let i = 0; i < n; i++) {
+    const nxt = (i + 1) % n;
+    const v00 = mb.addVertex(polyBot[i].x, polyBot[i].y, zBot);
+    const v01 = mb.addVertex(polyBot[nxt].x, polyBot[nxt].y, zBot);
+    const v11 = mb.addVertex(polyTop[nxt].x, polyTop[nxt].y, zTop);
+    const v10 = mb.addVertex(polyTop[i].x, polyTop[i].y, zTop);
+    if (!invert) mb.addQuadIdx(v00, v01, v11, v10);
+    else mb.addQuadIdx(v01, v00, v10, v11);
+  }
+}
+
+/**
+ * Helper: Builds a CCW rounded rectangle [x0, x1] x [y0, y1] with exact split vertices
+ * along the left (x0) and right (x1) walls at each y in `splitYs` (sorted asc).
+ * Optional `wingOpts` pushes the wing-zone vertices `(wY0+ch .. wY1-ch)` outward to `(wingXL, wingXR)`
+ * while preserving an exact 1-to-1 vertex count for support-free 48-deg corbel lofts!
+ */
+function buildSplitRoundedRect(x0, x1, y0, y1, radius, cornerSegs, splitYs = [], wingOpts = null) {
   const r = Math.max(0, Math.min(radius, (x1 - x0) * 0.5 - 0.1, (y1 - y0) * 0.5 - 0.1));
   const segs = Math.max(2, Math.round(cornerSegs));
   const arc = (cx, cy, a0, a1) => {
@@ -37,9 +59,30 @@ function buildSplitRoundedRect(x0, x1, y0, y1, radius, cornerSegs, splitYs = [])
   const tl = arc(x0 + r, y1 - r, Math.PI * 0.5, Math.PI);          // top -> left
   const bl = arc(x0 + r, y0 + r, Math.PI, Math.PI * 1.5);          // left -> bottom
 
-  const ysAsc = splitYs.filter(y => y > y0 + r + 0.05 && y < y1 - r - 0.05).sort((a, b) => a - b);
-  const rightSplits = ysAsc.map(y => ({ x: x1, y }));
-  const leftSplits = ysAsc.slice().reverse().map(y => ({ x: x0, y }));
+  // Combine notch splits + optional wing splits
+  const allYs = [...splitYs];
+  let wY0 = 0, wY1 = 0, wCh = 3.5;
+  if (wingOpts) {
+    wY0 = wingOpts.minY;
+    wY1 = wingOpts.maxY;
+    wCh = wingOpts.chamfer || 3.5;
+    allYs.push(wY0, wY0 + wCh, wY1 - wCh, wY1);
+  }
+  const ysAsc = allYs
+    .filter(y => y > y0 + r + 0.05 && y < y1 - r - 0.05)
+    .sort((a, b) => a - b)
+    .filter((y, idx, arr) => idx === 0 || y - arr[idx - 1] > 0.05);
+
+  const isWingInner = (y) => wingOpts && y > wY0 + 0.1 && y < wY1 - 0.1;
+
+  const rightSplits = ysAsc.map(y => ({
+    x: isWingInner(y) ? wingOpts.rightX : x1,
+    y
+  }));
+  const leftSplits = ysAsc.slice().reverse().map(y => ({
+    x: isWingInner(y) ? wingOpts.leftX : x0,
+    y
+  }));
 
   const poly = ensureCCW2D([
     ...br,
@@ -50,6 +93,58 @@ function buildSplitRoundedRect(x0, x1, y0, y1, radius, cornerSegs, splitYs = [])
     ...bl
   ]);
 
+  return { poly, br, tr, tl, bl, rightSplits, leftSplits };
+}
+
+/**
+ * Helper: Builds a CCW sump interior cavity polygon with optional inward C-frame floor cradle
+ * shoulders on the left (`xLIn`) and right (`xRIn`) walls across `y in [cy0, cy1]`.
+ */
+function buildCradleSumpCavity(xMin, xMax, yMin, yMax, radius, cornerSegs, yNotchMin, yNotchMax, cy0, cy1, xLStep, xRStep, xLLip = null, xRLip = null) {
+  const r = Math.max(0, Math.min(radius, (xMax - xMin) * 0.5 - 0.1, (yMax - yMin) * 0.5 - 0.1));
+  const segs = Math.max(2, Math.round(cornerSegs));
+  const arc = (cx, cy, a0, a1) => {
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const a = a0 + (i / segs) * (a1 - a0);
+      pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+    }
+    return pts;
+  };
+
+  const br = arc(xMax - r, yMin + r, -Math.PI * 0.5, 0);
+  const tr = arc(xMax - r, yMax - r, 0, Math.PI * 0.5);
+  const tl = arc(xMin + r, yMax - r, Math.PI * 0.5, Math.PI);
+  const bl = arc(xMin + r, yMin + r, Math.PI, Math.PI * 1.5);
+
+  const hasR = xRStep < xMax - 0.05;
+  const hasL = xLStep > xMin + 0.05;
+  const hasRLipSplit = hasR && xRLip !== null && xRLip > xRStep + 0.05 && xRLip < xMax - 0.05;
+  const hasLLipSplit = hasL && xLLip !== null && xLLip < xLStep - 0.05 && xLLip > xMin + 0.05;
+
+  // Right wall ascending Y: yNotchMin, yNotchMax, then cradle bump [cy0..cy1] with exact collinear lip splits!
+  const rightPts = [
+    { x: xMax, y: yNotchMin },
+    { x: xMax, y: yNotchMax },
+    { x: xMax, y: cy0 },
+    ...(hasRLipSplit ? [{ x: xRLip, y: cy0 }] : []),
+    ...(hasR ? [{ x: xRStep, y: cy0 }, { x: xRStep, y: cy1 }] : []),
+    ...(hasRLipSplit ? [{ x: xRLip, y: cy1 }] : []),
+    { x: xMax, y: cy1 }
+  ];
+
+  // Left wall descending Y: cradle bump [cy1..cy0] with exact collinear lip splits, then yNotchMax, yNotchMin
+  const leftPts = [
+    { x: xMin, y: cy1 },
+    ...(hasLLipSplit ? [{ x: xLLip, y: cy1 }] : []),
+    ...(hasL ? [{ x: xLStep, y: cy1 }, { x: xLStep, y: cy0 }] : []),
+    ...(hasLLipSplit ? [{ x: xLLip, y: cy0 }] : []),
+    { x: xMin, y: cy0 },
+    { x: xMin, y: yNotchMax },
+    { x: xMin, y: yNotchMin }
+  ];
+
+  const poly = ensureCCW2D([...br, ...rightPts, ...tr, ...tl, ...leftPts, ...bl]);
   return { poly, br, tr, tl, bl };
 }
 
@@ -57,11 +152,8 @@ export function buildHousingBase(params, kin) {
   const parts = [];
 
   // =========================================================================
-  // 1. PRINTABLE: Seamless Zero-Hole Monolithic Water Sump & Rear Chassis Pedestal
-  //    Because ALL belt pulleys mount from ABOVE on the unified C-Frame Spine whose lower jaw
-  //    dips inside the tub, this sump has ZERO side shaft penetrations — impossible to leak!
-  //    Includes flush 4.5 mm deep top-rim saddle notches (+60 mm above water!) locking the
-  //    Under-Table Pinch-Bearing Bridge rigidly against both monolithic side walls!
+  // 1. PRINTABLE: Seamless Zero-Hole Monolithic Water Sump, C-Frame Floor Cradles,
+  //    48-deg Corbelled Worktable Wings & Solid Dry Rear Chassis Pedestal
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
@@ -77,61 +169,110 @@ export function buildHousingBase(params, kin) {
     const yNotchMax = kin.pinchLow.bridgeBackY + tol;
     const splitYs = [yNotchMin, yNotchMax];
 
-    // Wide workbench stabilizer foot flange (Z = 0 .. baseFloorZ)
-    const footX0 = xL - 20.0;
-    const footX1 = xR + 14.0;
-    const footY0 = yFront - 4.5;
-    const footY1 = yRear + 2.5;
+    // Corbelled worktable wing geometry (strictly behind pinch-bridge notch, under worktable!)
+    const tw = kin.tableWings;
+    const wingFlatOpts = { minY: tw.minY, maxY: tw.maxY, leftX: xL, rightX: xR, chamfer: 4.0 };
+    const wingOutOpts = { minY: tw.minY, maxY: tw.maxY, leftX: tw.leftX, rightX: tw.rightX, chamfer: 4.0 };
+
+    // Wide symmetric workbench stabilizer foot flange (Z = 0 .. baseFloorZ, strictly enclosing bodyBasePoly on all 4 sides!)
+    const footX0 = Math.min(xL - 16.0, tw.leftX + 2.0);
+    const footX1 = Math.max(xR + 18.0, tw.rightX - 4.0);
+    const footY0 = yFront - 1.0;
+    const footY1 = yRear + 1.0;
     const baseFootPoly = makeRoundedRect2D(
       0.5 * (footX0 + footX1),
       0.5 * (footY0 + footY1),
       footX1 - footX0,
       footY1 - footY0,
-      8.0,
+      7.0,
       6
     );
 
     const footHoles = [
-      makeCircle2D(footX0 + 10, footY0 + 12, kin.boltHoleR, 24),
-      makeCircle2D(footX1 - 10, footY0 + 12, kin.boltHoleR, 24),
-      makeCircle2D(footX0 + 10, footY1 - 12, kin.boltHoleR, 24),
-      makeCircle2D(footX1 - 10, footY1 - 12, kin.boltHoleR, 24)
+      makeCircle2D(footX0 + 8.5, footY0 + 14.0, kin.boltHoleR, 24),
+      makeCircle2D(footX1 - 8.5, footY0 + 14.0, kin.boltHoleR, 24),
+      makeCircle2D(footX0 + 8.5, footY1 - 14.0, kin.boltHoleR, 24),
+      makeCircle2D(footX1 - 8.5, footY1 - 14.0, kin.boltHoleR, 24)
     ];
 
-    // Main outer chassis body (Z = baseFloorZ .. zSaddle) with exact split vertices at yNotchMin/yNotchMax
-    const bodyBuilt = buildSplitRoundedRect(xL, xR, yFront, yRear, 5.0, 5, splitYs);
-    const bodyPoly = bodyBuilt.poly;
+    // Outer body contours (exact same vertex count for clean 48-deg corbel loft!)
+    const bodyBaseBuilt = buildSplitRoundedRect(xL, xR, yFront, yRear, 5.0, 5, splitYs, wingFlatOpts);
+    const bodyWingBuilt = buildSplitRoundedRect(xL, xR, yFront, yRear, 5.0, 5, splitYs, wingOutOpts);
+    const bodyBasePoly = bodyBaseBuilt.poly;
+    const bodyWingPoly = bodyWingBuilt.poly;
 
-    // Unbroken 4-wall wet sump interior cavity with matching split vertices at yNotchMin/yNotchMax
-    const sumpBuilt = buildSplitRoundedRect(
-      kin.sumpInnerMinX, kin.sumpInnerMaxX,
-      kin.sumpInnerMinY, kin.sumpInnerMaxY,
-      4.0, 4, splitYs
+    // 3-tier unbroken waterproof sump interior cavity:
+    //   - Lower tier [zFloor .. zSeat]: integral floor cradle pedestals under BOTH C-frame plates at P2!
+    //   - Lip tier [zSeat .. zLipTop]: 4 mm lateral anti-shift shoulders hugging outer faces of both plates!
+    //   - Upper tier [zLipTop .. zTop]: full unobstructed wet sump!
+    const sc = kin.sumpCradle;
+    const cy0 = sc.yMin;
+    const cy1 = sc.yMax;
+    const xCradleL_In = kin.leftBridgeInnerX - 0.5;
+    const xCradleL_Lip = kin.leftBridgeOuterX - tol;
+    const xCradleR_In = kin.spineInnerX + 0.5;
+    const xCradleR_Lip = kin.spineOuterX + tol;
+
+    const sumpBaseBuilt = buildCradleSumpCavity(
+      kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
+      4.0, 4, yNotchMin, yNotchMax, cy0, cy1, xCradleL_In, xCradleR_In, xCradleL_Lip, xCradleR_Lip
     );
-    const sumpCavityPoly = sumpBuilt.poly;
+    const sumpLipBuilt = buildCradleSumpCavity(
+      kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
+      4.0, 4, yNotchMin, yNotchMax, cy0, cy1, xCradleL_Lip, xCradleR_Lip
+    );
+    const sumpFullBuilt = buildCradleSumpCavity(
+      kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
+      4.0, 4, yNotchMin, yNotchMax, cy0, cy1, kin.sumpInnerMinX, kin.sumpInnerMaxX
+    );
+
+    // Exact upward-facing horizontal cradle shelves & shoulder tops (zero T-junctions!)
+    const leftSeatPoly = ensureCCW2D([
+      { x: xCradleL_Lip, y: cy0 }, { x: xCradleL_In, y: cy0 },
+      { x: xCradleL_In, y: cy1 },  { x: xCradleL_Lip, y: cy1 }
+    ]);
+    const rightSeatPoly = ensureCCW2D([
+      { x: xCradleR_In, y: cy0 },  { x: xCradleR_Lip, y: cy0 },
+      { x: xCradleR_Lip, y: cy1 }, { x: xCradleR_In, y: cy1 }
+    ]);
+    const leftLipTopPoly = ensureCCW2D([
+      { x: kin.sumpInnerMinX, y: cy0 }, { x: xCradleL_Lip, y: cy0 },
+      { x: xCradleL_Lip, y: cy1 },      { x: kin.sumpInnerMinX, y: cy1 }
+    ]);
+    const rightLipTopPoly = ensureCCW2D([
+      { x: xCradleR_Lip, y: cy0 },      { x: kin.sumpInnerMaxX, y: cy0 },
+      { x: kin.sumpInnerMaxX, y: cy1 }, { x: xCradleR_Lip, y: cy1 }
+    ]);
 
     // Upper rim polygons above zSaddle (Z = zSaddle .. zTop):
     //   1) Front U-wall (yFront .. yNotchMin)
-    //   2) Rear U-wall + dry rear motor pedestal deck (yNotchMax .. yRear)
+    //   2) Rear U-wall + Corbelled Worktable Wings + 100% SOLID Dry Rear Pedestal Deck (yNotchMax .. yRear)
     const frontRimPoly = ensureCCW2D([
-      ...bodyBuilt.br,
+      ...bodyWingBuilt.br,
       { x: xR, y: yNotchMin },
       { x: kin.sumpInnerMaxX, y: yNotchMin },
-      ...sumpBuilt.br.slice().reverse(),
-      ...sumpBuilt.bl.slice().reverse(),
+      ...sumpFullBuilt.br.slice().reverse(),
+      ...sumpFullBuilt.bl.slice().reverse(),
       { x: kin.sumpInnerMinX, y: yNotchMin },
       { x: xL, y: yNotchMin },
-      ...bodyBuilt.bl
+      ...bodyWingBuilt.bl
     ]);
 
+    // Extract wing outer splits strictly above yNotchMax so rearDeckPoly matches bodyWingPoly vertex-for-vertex!
+    const rightRearPts = bodyWingBuilt.rightSplits.filter(p => p.y >= yNotchMax - 1e-4);
+    const leftRearPts = bodyWingBuilt.leftSplits.filter(p => p.y >= yNotchMax - 1e-4);
     const rearDeckPoly = ensureCCW2D([
-      { x: xR, y: yNotchMax },
-      ...bodyBuilt.tr,
-      ...bodyBuilt.tl,
-      { x: xL, y: yNotchMax },
+      ...rightRearPts,
+      ...bodyWingBuilt.tr,
+      ...bodyWingBuilt.tl,
+      ...leftRearPts,
       { x: kin.sumpInnerMinX, y: yNotchMax },
-      ...sumpBuilt.tl.slice().reverse(),
-      ...sumpBuilt.tr.slice().reverse(),
+      { x: kin.sumpInnerMinX, y: cy0 },
+      { x: kin.sumpInnerMinX, y: cy1 },
+      ...sumpFullBuilt.tl.slice().reverse(),
+      ...sumpFullBuilt.tr.slice().reverse(),
+      { x: kin.sumpInnerMaxX, y: cy1 },
+      { x: kin.sumpInnerMaxX, y: cy0 },
       { x: kin.sumpInnerMaxX, y: yNotchMax }
     ]);
 
@@ -149,37 +290,25 @@ export function buildHousingBase(params, kin) {
       { x: kin.sumpInnerMaxX, y: yNotchMax }
     ]);
 
-    // Dry rear hollow weight-saving / wiring cavity under the rear motor deck (strictly behind sumpRearWallOuterY!)
-    // Leaves generous 14 mm solid front & rear bolt beams for the 4x M4 C-Frame Spine deck anchors!
-    const wireMinX = xL + 10.0;
-    const wireMaxX = xR - 10.0;
-    const wireMinY = kin.cframeMountBolts[0].y + 9.0;
-    const wireMaxY = kin.cframeMountBolts[2].y - 9.0;
-    const hasWireBay = (wireMaxX - wireMinX) > 16.0 && (wireMaxY - wireMinY) > 16.0;
-    const wireBayPoly = hasWireBay
-      ? makeRoundedRect2D(
-          0.5 * (wireMinX + wireMaxX),
-          0.5 * (wireMinY + wireMaxY),
-          wireMaxX - wireMinX,
-          wireMaxY - wireMinY,
-          4.0,
-          4
-        )
-      : null;
+    // Top-seated flush floor drain port in open front-left sump corner (strictly clear of Left Axle Bridge!)
+    const drainHolePoly = makeCircle2D(kin.drainPort.x, kin.drainPort.y, kin.drainPort.boreR, 32);
 
-    // Front-left sump floor drain port (clear of P1/P2 belt path)
-    const drainX = kin.sumpInnerMinX + 10.5;
-    const drainY = kin.sumpInnerMinY + 12.0;
-    const drainHolePoly = makeCircle2D(drainX, drainY, 5.5, 32);
-
-    // 4x M4 captive hex-nut deck sockets anchoring C-Frame Spine & Motor Cradle at Z = tableBottomZ
-    const deckBoltHoles = kin.cframeMountBolts.map(b => makeCircle2D(b.x, b.y, kin.boltHoleR, 24));
-    const deckNutHoles = kin.cframeMountBolts.map(b => makeHex2D(b.x, b.y, kin.boltHexAF));
+    // 6x M4 captive hex-nut deck sockets on the 100% SOLID dry rear deck:
+    //   - 4x anchoring 03c_cframe_base_saddle.stl (wide-stance portal mount!)
+    //   - 2x anchoring 11_motor_rear_cradle.stl (slotted ±3.5 mm Y-travel!)
+    const allDeckBolts = [...kin.cframeMountBolts, ...kin.motorCradleBolts];
+    const deckBoltHoles = allDeckBolts.map(b => makeCircle2D(b.x, b.y, kin.boltHoleR, 24));
+    const deckNutHoles = allDeckBolts.map(b => makeHex2D(b.x, b.y, kin.boltHexAF));
 
     const z0 = 0;
     const zFloor = kin.baseFloorZ;
-    const zTop = kin.tableBottomZ;
+    const zSeat = Math.max(zFloor + 2.0, sc.zSeat - 0.1);
+    const zLipTop = sc.zLipTop;
     const zSaddle = kin.pinchLow.saddleZ;
+    const zTop = kin.tableBottomZ;
+    const wingOutMax = Math.max(xL - tw.leftX, tw.rightX - xR);
+    const corbelRise = Math.min(zSaddle - zLipTop - 4.0, Math.max(14.0, Math.ceil(wingOutMax * 1.12)));
+    const zWingBot = zSaddle - corbelRise;
     const zBoltBot = zTop - 16.0;
     const zDeckNut = zTop - 3.8; // Strictly above zSaddle (zTop - 4.5)!
 
@@ -189,32 +318,39 @@ export function buildHousingBase(params, kin) {
     footHoles.forEach(h => mb.addWallLoop(h, z0, zFloor, true));
     mb.addWallLoop(drainHolePoly, z0, zFloor, true);
 
-    // Top of Layer 0 outside bodyPoly + floors inside cavities
-    mb.addTriangulatedZ(baseFootPoly, [bodyPoly, ...footHoles], zFloor, true);
-    mb.addTriangulatedZ(sumpCavityPoly, [drainHolePoly], zFloor, true);
-    if (wireBayPoly) {
-      mb.addTriangulatedZ(wireBayPoly, [], zFloor, true);
-    }
+    // Top of Layer 0 outside bodyBasePoly + sump interior floor (with drain hole)
+    mb.addTriangulatedZ(baseFootPoly, [bodyBasePoly, ...footHoles], zFloor, true);
+    mb.addTriangulatedZ(sumpBaseBuilt.poly, [drainHolePoly], zFloor, true);
 
-    // Layer 1a [zFloor .. zSaddle]: Unbroken 4-wall seamless waterproof sump + rear pedestal
-    mb.addWallLoop(bodyPoly, zFloor, zSaddle, false);
-    mb.addWallLoop(sumpCavityPoly, zFloor, zSaddle, true);
-    if (wireBayPoly) {
-      mb.addWallLoop(wireBayPoly, zFloor, zSaddle, true);
-    }
+    // Layer 1a [zFloor .. zSeat]: Seamless sump walls + integral floor cradle pedestals under P2
+    mb.addWallLoop(bodyBasePoly, zFloor, zSeat, false);
+    mb.addWallLoop(sumpBaseBuilt.poly, zFloor, zSeat, true);
+    mb.addTriangulatedZ(leftSeatPoly, [], zSeat, true);
+    mb.addTriangulatedZ(rightSeatPoly, [], zSeat, true);
+
+    // Layer 1b [zSeat .. zLipTop]: Lateral anti-shift cradle shoulders hugging outer faces of both C-frame plates
+    mb.addWallLoop(bodyBasePoly, zSeat, zLipTop, false);
+    mb.addWallLoop(sumpLipBuilt.poly, zSeat, zLipTop, true);
+    mb.addTriangulatedZ(leftLipTopPoly, [], zLipTop, true);
+    mb.addTriangulatedZ(rightLipTopPoly, [], zLipTop, true);
+
+    // Layer 1c [zLipTop .. zWingBot]: Straight full-width wet sump walls below corbelled table wings
+    mb.addWallLoop(bodyBasePoly, zLipTop, zWingBot, false);
+    mb.addWallLoop(sumpFullBuilt.poly, zLipTop, zWingBot, true);
+
+    // Layer 1d [zWingBot .. zSaddle]: 48-deg support-free corbel loft expanding left/right worktable wings!
+    addLoftWallLoop(mb, bodyBasePoly, bodyWingPoly, zWingBot, zSaddle, false);
+    mb.addWallLoop(sumpFullBuilt.poly, zWingBot, zSaddle, true);
 
     // Horizontal saddle floors at Z = zSaddle (left & right notches for under-table pinch bridge!)
     mb.addTriangulatedZ(leftSaddleFloor, [], zSaddle, true);
     mb.addTriangulatedZ(rightSaddleFloor, [], zSaddle, true);
 
-    // Layer 1b [zSaddle .. zTop]: Notched front rim + rear deck rim
+    // Layer 2 [zSaddle .. zTop]: Notched front rim + winged rear deck rim (100% solid top deck!)
     mb.addWallLoop(frontRimPoly, zSaddle, zTop, false);
     mb.addWallLoop(rearDeckPoly, zSaddle, zTop, false);
-    if (wireBayPoly) {
-      mb.addWallLoop(wireBayPoly, zSaddle, zTop, true);
-    }
 
-    // Blind stepped M4 bolt + captive hex nut sockets on the solid rear deck beams
+    // 6x blind stepped M4 bolt + captive hex-nut sockets on the solid rear deck
     deckBoltHoles.forEach((h, i) => {
       const hex = deckNutHoles[i];
       mb.addTriangulatedZ(h, [], zBoltBot, true);
@@ -225,13 +361,12 @@ export function buildHousingBase(params, kin) {
 
     // Top deck caps at Z = tableBottomZ
     mb.addTriangulatedZ(frontRimPoly, [], zTop, true);
-    const rearDeckHoles = wireBayPoly ? [wireBayPoly, ...deckNutHoles] : [...deckNutHoles];
-    mb.addTriangulatedZ(rearDeckPoly, rearDeckHoles, zTop, true);
+    mb.addTriangulatedZ(rearDeckPoly, deckNutHoles, zTop, true);
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
       id: 'housing_sump_base',
-      name: 'Seamless Waterproof Sump & Chassis Base',
+      name: 'Seamless Waterproof Sump, Corbelled Table Wings & Solid Rear Chassis',
       category: 'chassis',
       filename: '01_water_sump_base.stl',
       mesh: mb,
@@ -243,15 +378,15 @@ export function buildHousingBase(params, kin) {
       cutawayGroup: true,
       assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
       explodedOffset: [0, 0, -34],
-      printOrientationNote: 'Print flat on Z=0 (5 perimeters, 5 bottom layers, PETG/ASA). Zero holes below the waterline + flush top-rim saddle notches locking the Under-Table Pinch-Bearing Bridge!'
+      printOrientationNote: 'Print flat on Z=0 (5 perimeters, 5 bottom layers, 30% gyroid, PETG/ASA — ZERO supports!). Features seamless sump-floor C-frame cradle pedestals, 48-deg corbelled worktable support wings, and a 100% solid dry rear deck with 6x captive M4 nut sockets.'
     }));
   }
 
   // =========================================================================
   // 2. PRINTABLE: 1-Piece Removable Pull-Out Slotted Worktable
-  //    Sits cleanly in front of the rear belt/blade column, with unbroken solid front edge,
-  //    rear-open center blade slot, AND zero-overhang stepped underside pocket for the
-  //    snap-in Zero-Clearance Throat Insert (16_worktable_throat_insert.stl)!
+  //    Features a 45-deg TOP-DROP-IN beveled throat insert seat (downward glass pressure
+  //    wedges the throat insert TIGHTER into solid plastic — impossible to push into sump!),
+  //    and a perimeter locating/stiffening skirt hugging the corbelled support wings!
   // =========================================================================
   {
     const tMinY = kin.tableMinY;
@@ -266,12 +401,12 @@ export function buildHousingBase(params, kin) {
     const inY1 = ti.yMax;
     const outY0 = ti.yMin - ti.brimPadY;
     const outY1 = ti.yMax + ti.brimPadY;
-    const zStep = ti.stepZ;
+    const zBevelBot = ti.stepZ; // Straight vertical [0 .. zBevelBot], then 45-deg bevel out [zBevelBot .. tH]!
     const tH = kin.tableThickness;
 
-    // Lower layer (z = 0..zStep, table underside -> faces UP when flipped to print!):
-    // Wide stepped brim pocket around frontCutY
-    const tableBotOuter = ensureCCW2D([
+    // Exact 1-to-1 vertex-matched contours for clean 45-deg beveled top-drop-in pocket loft!
+    // Lower contour (z = 0..zBevelBot): narrow throat opening (inHW, inY0..inY1)
+    const tableLowerOuter = ensureCCW2D([
       { x: -kin.tableHalfW + c, y: tMinY },
       { x:  kin.tableHalfW - c, y: tMinY },
       { x:  kin.tableHalfW, y: tMinY + c },
@@ -279,12 +414,12 @@ export function buildHousingBase(params, kin) {
       { x:  kin.tableHalfW - c, y: tMaxY },
       { x:  slotHW + 1.5, y: tMaxY },
       { x:  slotHW, y: tMaxY - 2.0 },
-      { x:  slotHW, y: outY1 },
-      { x:  outHW, y: outY1 },
-      { x:  outHW, y: outY0 },
-      { x: -outHW, y: outY0 },
-      { x: -outHW, y: outY1 },
-      { x: -slotHW, y: outY1 },
+      { x:  slotHW, y: inY1 },
+      { x:  inHW, y: inY1 },
+      { x:  inHW, y: inY0 },
+      { x: -inHW, y: inY0 },
+      { x: -inHW, y: inY1 },
+      { x: -slotHW, y: inY1 },
       { x: -slotHW, y: tMaxY - 2.0 },
       { x: -slotHW - 1.5, y: tMaxY },
       { x: -kin.tableHalfW + c, y: tMaxY },
@@ -292,8 +427,8 @@ export function buildHousingBase(params, kin) {
       { x: -kin.tableHalfW, y: tMinY + c }
     ]);
 
-    // Upper layer (z = zStep..tH, top glass work surface -> prints flat on PEI at Z=0!):
-    // Narrower insert opening with exact collinear split vertices at (±slotHW, outY1)!
+    // Upper contour (z = tH, glass surface -> prints flat on PEI at Z_print=0!):
+    // Identical 18 vertices with throat opening expanded outward by +bevelH (45-deg bevel!)
     const tableTopOuter = ensureCCW2D([
       { x: -kin.tableHalfW + c, y: tMinY },
       { x:  kin.tableHalfW - c, y: tMinY },
@@ -303,34 +438,16 @@ export function buildHousingBase(params, kin) {
       { x:  slotHW + 1.5, y: tMaxY },
       { x:  slotHW, y: tMaxY - 2.0 },
       { x:  slotHW, y: outY1 },
-      { x:  slotHW, y: inY1 },
-      { x:  inHW, y: inY1 },
-      { x:  inHW, y: inY0 },
-      { x: -inHW, y: inY0 },
-      { x: -inHW, y: inY1 },
-      { x: -slotHW, y: inY1 },
+      { x:  outHW, y: outY1 },
+      { x:  outHW, y: outY0 },
+      { x: -outHW, y: outY0 },
+      { x: -outHW, y: outY1 },
       { x: -slotHW, y: outY1 },
       { x: -slotHW, y: tMaxY - 2.0 },
       { x: -slotHW - 1.5, y: tMaxY },
       { x: -kin.tableHalfW + c, y: tMaxY },
       { x: -kin.tableHalfW, y: tMaxY - c },
       { x: -kin.tableHalfW, y: tMinY + c }
-    ]);
-
-    // Exact horizontal step ledge at z = zStep (downward in assembled space = UP when flipped to print -> ZERO overhangs!)
-    const pocketLedgePoly = ensureCCW2D([
-      { x:  slotHW, y: outY1 },
-      { x:  outHW, y: outY1 },
-      { x:  outHW, y: outY0 },
-      { x: -outHW, y: outY0 },
-      { x: -outHW, y: outY1 },
-      { x: -slotHW, y: outY1 },
-      { x: -slotHW, y: inY1 },
-      { x: -inHW, y: inY1 },
-      { x: -inHW, y: inY0 },
-      { x:  inHW, y: inY0 },
-      { x:  inHW, y: inY1 },
-      { x:  slotHW, y: inY1 }
     ]);
 
     // Slurry water-return slots draining directly into the wet sump below (strictly clear of throat pocket!)
@@ -346,15 +463,16 @@ export function buildHousingBase(params, kin) {
       }
     }
 
-    // Underside U-shaped locating skirt hugging the outside of the sump left/front/right walls
+    // Underside U-shaped locating & stiffening skirt hugging the outside of the corbelled wings & front sump wall!
     const tol = params.slidingClearance;
-    const railInnerL = kin.sumpLeftOuterX - tol;
-    const railInnerR = kin.sumpRightOuterX + tol;
+    const tw = kin.tableWings;
+    const railInnerL = tw.leftX - tol;
+    const railInnerR = tw.rightX + tol;
     const railInnerF = kin.sumpOuterMinY - tol;
     const railW = 6.0;
-    const railOuterL = Math.max(-kin.tableHalfW + 6.0, railInnerL - railW);
-    const railOuterR = Math.min(kin.tableHalfW - 6.0, railInnerR + railW);
-    const railOuterF = Math.max(tMinY + 3.0, railInnerF - railW);
+    const railOuterL = Math.max(-kin.tableHalfW + 5.0, railInnerL - railW);
+    const railOuterR = Math.min(kin.tableHalfW - 5.0, railInnerR + railW);
+    const railOuterF = Math.max(tMinY + 2.5, railInnerF - railW);
     const railEndY = tMaxY - 5.0;
 
     const railPoly = ensureCCW2D([
@@ -368,26 +486,25 @@ export function buildHousingBase(params, kin) {
       { x: railOuterL, y: railEndY }
     ]);
 
-    const railH = 4.5;
+    const railH = 5.0;
 
     const mbTable = new ManifoldMeshBuilder();
     mbTable.addTriangulatedZ(railPoly, [], -railH, false);
     mbTable.addWallLoop(railPoly, -railH, 0, false);
-    mbTable.addTriangulatedZ(tableBotOuter, [railPoly, ...drainSlots], 0, false);
-    mbTable.addWallLoop(tableBotOuter, 0, zStep, false);
-    mbTable.addTriangulatedZ(pocketLedgePoly, [], zStep, false);
-    mbTable.addWallLoop(tableTopOuter, zStep, tH, false);
+    mbTable.addTriangulatedZ(tableLowerOuter, [railPoly, ...drainSlots], 0, false);
+    mbTable.addWallLoop(tableLowerOuter, 0, zBevelBot, false);
+    addLoftWallLoop(mbTable, tableLowerOuter, tableTopOuter, zBevelBot, tH, false);
     drainSlots.forEach(s => mbTable.addWallLoop(s, 0, tH, true));
     mbTable.addTriangulatedZ(tableTopOuter, drainSlots, tH, true);
     mbTable.ensureOutwardWinding();
 
-    // Flip upside down for flat mirror-smooth print on Z = 0 (zero overhangs, zero supports!)
+    // Flip upside down for flat mirror-smooth print on Z = 0 (45-deg throat bevel prints cleanly with ZERO supports!)
     mbTable.rotateY(Math.PI);
     mbTable.translate(0, 0, tH);
 
     parts.push(createPart({
       id: 'removable_worktable',
-      name: 'Removable Pull-Out Slotted Worktable',
+      name: 'Removable Pull-Out Slotted Worktable (45° Top-Drop Throat)',
       category: 'table',
       filename: '02_removable_worktable.stl',
       mesh: mbTable,
@@ -402,39 +519,44 @@ export function buildHousingBase(params, kin) {
         rotation: [0, Math.PI, 0]
       },
       explodedOffset: [0, -86, 28],
-      printOrientationNote: 'Pre-flipped upside down on Z=0 so the glass work surface prints mirror-smooth against PEI with ZERO supports. Includes stepped pocket for 16_worktable_throat_insert.stl!'
+      printOrientationNote: 'Pre-flipped upside down on Z=0 so the glass work surface prints mirror-smooth against PEI with ZERO supports! 45° beveled throat pocket seats 16_worktable_throat_insert.stl from ABOVE so downward glass pressure locks it tightly.'
     }));
   }
 
   // =========================================================================
-  // 3. PRINTABLE: Water Sump Drain Plug (Ø11 mm with O-ring groove)
+  // 3. PRINTABLE: Top-Seated Flush Water Sump Drain Plug (Ø10 mm, Z >= 0.5 mm!)
+  //    Inserts from ABOVE inside the open front-left sump corner — NEVER protrudes
+  //    below Z = 0 workbench surface! Prints flat on its top cap at Z = 0, ZERO supports!
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
-    const plugR = 5.42;
-    const capR = 9.0;
+    const dp = kin.drainPort;
+    const plugR = dp.boreR - 0.08;
+    const capR = dp.capR;
+    const plugLen = kin.baseFloorZ - 0.5; // Bottom sits flush at Z = +0.5 mm (never touches workbench!)
+    const capH = 4.0;
+    const totalH = capH + plugLen;
+
+    // Built upside-down for flat printing on Z=0 (cap down [0..capH], plug barrel + O-ring groove UP [capH..totalH])
     addRevolveProfile(mb, [
       { r: 0, z: 0 },
       { r: capR - 0.8, z: 0 },
       { r: capR, z: 0.8 },
-      { r: capR, z: 3.0 },
-      { r: plugR, z: 3.4 },
-      { r: plugR, z: 5.5 },
-      { r: plugR - 1.1, z: 6.2 },
-      { r: plugR - 1.1, z: 7.8 },
-      { r: plugR, z: 8.4 },
-      { r: plugR - 0.7, z: 10.5 },
-      { r: 0, z: 10.5 }
+      { r: capR, z: capH - 0.3 },
+      { r: plugR, z: capH },
+      { r: plugR, z: capH + 1.8 },
+      { r: plugR - 1.1, z: capH + 2.3 },
+      { r: plugR - 1.1, z: capH + 3.9 },
+      { r: plugR, z: capH + 4.4 },
+      { r: plugR - 0.6, z: totalH },
+      { r: 0, z: totalH }
     ], { segments: 36, closedLoop: false });
     mb.ensureOutwardWinding();
     mb.shiftToBedOrigin(true);
 
-    const drainX = kin.sumpInnerMinX + 10.5;
-    const drainY = kin.sumpInnerMinY + 12.0;
-
     parts.push(createPart({
       id: 'sump_drain_plug',
-      name: 'Water Sump Drain Plug (Ø11 mm)',
+      name: 'Top-Seated Flush Sump Drain Plug (Ø10 mm, Z ≥ 0.5 mm)',
       category: 'chassis',
       filename: '13_sump_drain_plug.stl',
       mesh: mb,
@@ -444,11 +566,11 @@ export function buildHousingBase(params, kin) {
       roughness: 0.42,
       metalness: 0.1,
       assemblyTransform: {
-        position: [drainX, drainY, -3.0],
-        rotation: [0, 0, 0]
+        position: [dp.x, dp.y, kin.baseFloorZ + capH],
+        rotation: [Math.PI, 0, 0]
       },
-      explodedOffset: [0, -10, -52],
-      printOrientationNote: 'Print flat on Z=0 (TPU 95A recommended, or PETG + 10×1.5 mm O-ring).'
+      explodedOffset: [-12, -16, 48],
+      printOrientationNote: 'Print flat on its top cap at Z=0 (TPU 95A recommended, or PETG + 9×1.5 mm O-ring). Inserts from ABOVE into the open front-left sump corner — sits 100% flush above Z=0 so the saw rests flat on the workbench.'
     }));
   }
 

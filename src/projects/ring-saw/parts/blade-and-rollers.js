@@ -9,7 +9,7 @@
  */
 
 import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
-import { ensureCCW2D, cleanPoly2D } from '../../../cad/geom2d.js';
+import { ensureCCW2D, cleanPoly2D, makeDFlatCircle2D, makeCircle2D } from '../../../cad/geom2d.js';
 import {
   addCylinder,
   addTube,
@@ -195,6 +195,7 @@ export function buildBladeAndRollers(params, kin) {
       flangeThick: fl,
       flangeMargin,
       boreR,
+      boreFlatDepth: kin.shaftFlatDepth,
       hubR,
       hubHeight: hubExtend,
       flangeSegs: 64,
@@ -275,6 +276,7 @@ export function buildBladeAndRollers(params, kin) {
       flangeThick: flangeT,
       flangeMargin: 2.2,
       boreR: kin.shaftSnugR,
+      boreFlatDepth: kin.shaftFlatDepth,
       hubR,
       hubHeight: hubH,
       flangeSegs: 64,
@@ -284,9 +286,12 @@ export function buildBladeAndRollers(params, kin) {
     mb.shiftToBedOrigin(true);
 
     const localBeltCenterZ = flangeT + beltSlotW * 0.5;
+    const drivenPulleyStartX = kin.beltPlaneX - localBeltCenterZ;
+    const drivenPulleyEndX = drivenPulleyStartX + (flangeT * 2 + beltSlotW + hubH);
+
     parts.push(createPart({
       id: 'driven_gt2_pulley',
-      name: `Secondary GT2 Driven Pulley (${params.drivenPulleyTeeth}T, ${kin.gearRatio.toFixed(1)}:1)`,
+      name: `Secondary GT2 Driven Pulley (${params.drivenPulleyTeeth}T D-Bore, ${kin.gearRatio.toFixed(1)}:1)`,
       category: 'drive',
       filename: `08_driven_gt2_${params.drivenPulleyTeeth}t_pulley.stl`,
       mesh: mb,
@@ -296,7 +301,7 @@ export function buildBladeAndRollers(params, kin) {
       roughness: 0.35,
       metalness: 0.16,
       assemblyTransform: {
-        position: [kin.beltPlaneX - localBeltCenterZ, kin.pDrive.y, kin.pDrive.z],
+        position: [drivenPulleyStartX, kin.pDrive.y, kin.pDrive.z],
         rotation: [0, Math.PI * 0.5, 0]
       },
       explodedOffset: [62, 0, 0],
@@ -305,8 +310,79 @@ export function buildBladeAndRollers(params, kin) {
         pivot: [0, 0, localBeltCenterZ],
         speedMultiplier: -1.0
       },
-      printOrientationNote: 'Print flat on Z=0 at 0.16 mm layers for crisp GT2 teeth. Sits completely dry above the worktable on the right side of the C-frame spine.'
+      printOrientationNote: 'Print flat on Z=0 at 0.16 mm layers for crisp GT2 teeth. Integrated D-flat bore locks positive motor torque directly onto the filed D-flat of the Ø8 mm steel drive shaft.'
     }));
+
+    // 4b. Printable Outer Bearing Inner-Race Spacer (08b_driven_pulley_spacer.stl)
+    //     Eliminates the axial gap between outer drive bearing (spineOuterX) and 08_driven_gt2_pulley!
+    {
+      const xBearFace = kin.spineOuterX - 0.15;
+      const spacerLen = Math.max(1.8, drivenPulleyStartX - xBearFace - 0.05);
+      const spOuterR = Math.max(
+        kin.shaftSnugR + 1.35,
+        Math.min(params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.6)
+      );
+      const spMb = new ManifoldMeshBuilder();
+      addTube(spMb, 0, 0, 0, spacerLen, spOuterR, kin.shaftSnugR, 32, 0.25, 0.15);
+      spMb.ensureOutwardWinding();
+      spMb.shiftToBedOrigin(true);
+
+      parts.push(createPart({
+        id: 'driven_pulley_spacer',
+        name: `Driven GT2 Pulley Inner-Race Axial Spacer (${spacerLen.toFixed(1)} mm)`,
+        category: 'drive',
+        filename: '08b_driven_pulley_spacer.stl',
+        mesh: spMb,
+        printable: true,
+        qty: 1,
+        color: 0x818cf8,
+        roughness: 0.38,
+        metalness: 0.12,
+        assemblyTransform: {
+          position: [xBearFace, kin.pDrive.y, kin.pDrive.z],
+          rotation: [0, Math.PI * 0.5, 0]
+        },
+        explodedOffset: [48, 0, 0],
+        printOrientationNote: 'Print flat on Z=0 (ZERO supports). Bridges the axial gap cleanly from the outer 608 bearing inner race to the -X face of the 60T driven pulley.'
+      }));
+    }
+
+    // 4c. Printable D-Bore Axial Shaft Retaining Collar (08c_drive_shaft_collar.stl)
+    //     Sits flush outboard of the 60T pulley hub inside the belt cover to prevent axial shaft walk!
+    {
+      const collarW = 2.4;
+      const collarOutR = Math.min(hubR, kin.shaftSnugR + 3.4);
+      const colOuter = makeCircle2D(0, 0, collarOutR, 36);
+      const colBore = makeDFlatCircle2D(0, 0, kin.shaftSnugR, kin.shaftFlatDepth, 36);
+      const colMb = new ManifoldMeshBuilder();
+      colMb.addExtrudedPolygonWithHoles(colOuter, [colBore], 0, collarW);
+      colMb.ensureOutwardWinding();
+      colMb.shiftToBedOrigin(true);
+
+      parts.push(createPart({
+        id: 'drive_shaft_collar',
+        name: 'Main Drive Shaft D-Bore Retaining End Collar',
+        category: 'drive',
+        filename: '08c_drive_shaft_collar.stl',
+        mesh: colMb,
+        printable: true,
+        qty: 1,
+        color: 0x38bdf8,
+        roughness: 0.38,
+        metalness: 0.12,
+        assemblyTransform: {
+          position: [drivenPulleyEndX + 0.05, kin.pDrive.y, kin.pDrive.z],
+          rotation: [0, Math.PI * 0.5, 0]
+        },
+        explodedOffset: [74, 0, 0],
+        animation: {
+          axis: 'z',
+          pivot: [0, 0, collarW * 0.5],
+          speedMultiplier: -1.0
+        },
+        printOrientationNote: 'Print flat on Z=0 (ZERO supports). Snaps onto the +X end of the D-flat drive shaft outboard of the 60T pulley (add a drop of CA glue or retaining clip to lock axial play).'
+      }));
+    }
   }
 
   // =========================================================================
@@ -744,17 +820,18 @@ export function buildBladeAndRollers(params, kin) {
     ));
   });
 
-  // Straddle-supported main stainless steel drive shaft (spans from Left Bridge outboard bearing to GT2 driven pulley!)
+  // Straddle-supported main stainless steel D-flat drive shaft (spans from Left Bridge outboard bearing to GT2 driven pulley + collar!)
   {
     const xStart = kin.leftBridgeDriveOuterX - 1.5;
-    const xEnd = kin.beltPlaneX + params.beltWidth * 0.5 + 8.5;
+    const xEnd = kin.beltPlaneX + params.beltWidth * 0.5 + 9.9;
     const shaftLen = xEnd - xStart;
     const mb = new ManifoldMeshBuilder();
-    addCylinder(mb, 0, 0, 0, shaftLen, params.bearingID * 0.5, 24, 0.45, 0.45);
+    const shaftProf = makeDFlatCircle2D(0, 0, params.bearingID * 0.5, kin.shaftFlatDepth, 32);
+    mb.addExtrudedPolygon(shaftProf, 0, shaftLen);
     mb.ensureOutwardWinding();
     parts.push(createPart({
       id: 'ref_drive_shaft',
-      name: `Main Drive Shaft (Ø${params.bearingID} × ${Math.round(shaftLen)} mm SS)`,
+      name: `Main Drive Shaft (Ø${params.bearingID} × ${Math.round(shaftLen)} mm SS w/ D-Flat)`,
       category: 'hardware',
       filename: 'ref_drive_shaft.stl',
       mesh: mb,

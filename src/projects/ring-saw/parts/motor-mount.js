@@ -34,44 +34,227 @@ export function buildMotorMount(params, kin) {
   const parts = [];
 
   // =========================================================================
-  // 1. PRINTABLE: High-and-Dry Rear Motor Support Cradle
-  //    Bolts onto the dry rear chassis deck (Z = tableBottomZ) supporting the tail of the
-  //    775 DC motor cleanly +78 mm above the water level!
+  // 1. PRINTABLE: Bolted Slotted Rear Motor Support Cradle (11_motor_rear_cradle.stl)
+  //    + Bolted Top Motor Clamp Strap (11b_motor_clamp_strap.stl)
+  //    Bolts squarely onto the 100% solid dry rear chassis deck (Z = tableBottomZ) via 2x M4
+  //    bolts in ±3.5 mm Y-adjustment slots (sliding cleanly with the motor during coarse GT2
+  //    belt adjustment!), and clamps the heavy 775 motor tail in 360 deg via 2x M4 clamp bolts!
   // =========================================================================
   {
-    const mb = new ManifoldMeshBuilder();
-    const cradleThick = 14.0;
-    const motorR = params.motorOD * 0.5 + 1.0;
-    const yHalf = motorR + 9.0;
+    const mc = kin.motorCradle;
     const zDeck = kin.tableBottomZ;
     const zCenter = kin.motorZ;
-    const zTop = zCenter + 4.0;
+    const motorR = params.motorOD * 0.5 + 0.35; // Snug saddle fit around 775 motor OD
+    const zTop = zCenter + 1.5;
+    const boltDY = mc.boltOffsetY;
+    const chHW = Math.max(2.3, kin.boltHoleR + 0.1); // 4.6 mm M4 clamp bolt channel width
+    const nutHW = kin.boltHexAF * 0.5 + 0.15;        // Traps M4 hex nut anti-rotation!
+    const yHalf = Math.max(boltDY + nutHW + 0.5, boltDY + chHW + 1.5);
+    const earH = 5.8; // Base mounting flange thickness
+    const earHalfY = kin.gt2Tensioner.motorSlotTravel + 7.2; // ±10.2 mm ear Y-span around ±3.0 mm M4 slot!
+    const slotHalfY = kin.gt2Tensioner.motorSlotTravel + kin.boltHoleR; // Clears ±3.0 mm M4 slide cleanly!
 
+    const wEar = mc.earHalfX - mc.widthX * 0.5;          // 9.0 mm side mounting ear
+    const slotW = Math.max(4.6, kin.boltHoleR * 2 + 0.2);
+    const wEarCenter = mc.earHalfX - mc.earOffsetX;      // 4.5 mm from outer edge to M4 deck bolt centerline
+    const wL0 = 0;
+    const wL1 = Math.max(1.8, wEarCenter - slotW * 0.5);
+    const wL2 = Math.min(wEar - 1.8, wEarCenter + slotW * 0.5);
+    const wBody0 = wEar;
+    const wMid0 = mc.earHalfX - slotW * 0.5;
+    const wMid1 = mc.earHalfX + slotW * 0.5;
+    const wBody1 = wEar + mc.widthX;
+    const wR1 = wBody1 + (wEar - wL2);
+    const wR2 = wBody1 + (wEar - wL1);
+    const wTotal = mc.earHalfX * 2;
+
+    const zNutBot = Math.max(zDeck + 2.5, zTop - 17.5);
+    const zNutTop = zNutBot + 4.2;                   // Captive M4 hex nut pocket (strictly clear of motor OD curve!)
+
+    // Full side mounting ear rectangle (with exact collinear splits at ±slotHalfY)
+    const earFullPoly = ensureCCW2D([
+      { x: -earHalfY, y: zDeck },
+      { x: -slotHalfY, y: zDeck },
+      { x:  slotHalfY, y: zDeck },
+      { x:  earHalfY, y: zDeck },
+      { x:  earHalfY, y: zDeck + earH },
+      { x:  slotHalfY, y: zDeck + earH },
+      { x: -slotHalfY, y: zDeck + earH },
+      { x: -earHalfY, y: zDeck + earH }
+    ]);
+    const earFrontPillar = ensureCCW2D([
+      { x: -earHalfY, y: zDeck }, { x: -slotHalfY, y: zDeck },
+      { x: -slotHalfY, y: zDeck + earH }, { x: -earHalfY, y: zDeck + earH }
+    ]);
+    const earRearPillar = ensureCCW2D([
+      { x: slotHalfY, y: zDeck }, { x: earHalfY, y: zDeck },
+      { x: earHalfY, y: zDeck + earH }, { x: slotHalfY, y: zDeck + earH }
+    ]);
+    const earSlotStrip = ensureCCW2D([
+      { x: -slotHalfY, y: zDeck }, { x: slotHalfY, y: zDeck },
+      { x: slotHalfY, y: zDeck + earH }, { x: -slotHalfY, y: zDeck + earH }
+    ]);
+
+    // Curved bottom U-saddle profile (solid outer cheeks vs middle clamp-bolt + captive-nut core!)
+    // Exact collinear splits at (±earHalfY, zDeck) and (±slotHalfY, zDeck) match earFullPoly 1-to-1!
     const segs = 20;
-    const saddlePts = [
-      { x: -yHalf, y: zDeck },
-      { x:  yHalf, y: zDeck },
-      { x:  yHalf, y: zTop },
-      { x:  motorR, y: zTop }
-    ];
-    for (let i = 0; i <= segs; i++) {
-      const a = 0 - (i / segs) * Math.PI;
-      saddlePts.push({
-        x: Math.cos(a) * motorR,
-        y: zCenter + Math.sin(a) * motorR
-      });
-    }
-    saddlePts.push({ x: -yHalf, y: zTop });
+    const makeSaddlePoly = (withClampSlots, cutOutEar = false) => {
+      const pts = cutOutEar
+        ? [
+            { x: -yHalf, y: zDeck },
+            { x: -earHalfY, y: zDeck },
+            { x: -earHalfY, y: zDeck + earH },
+            { x: -slotHalfY, y: zDeck + earH },
+            { x:  slotHalfY, y: zDeck + earH },
+            { x:  earHalfY, y: zDeck + earH },
+            { x:  earHalfY, y: zDeck },
+            { x:  yHalf, y: zDeck },
+            { x:  yHalf, y: zTop }
+          ]
+        : [
+            { x: -yHalf, y: zDeck },
+            { x: -earHalfY, y: zDeck },
+            { x: -slotHalfY, y: zDeck },
+            { x:  slotHalfY, y: zDeck },
+            { x:  earHalfY, y: zDeck },
+            { x:  yHalf, y: zDeck },
+            { x:  yHalf, y: zTop }
+          ];
+      if (withClampSlots) {
+        pts.push(
+          { x: boltDY + chHW, y: zTop },
+          { x: boltDY + chHW, y: zNutTop },
+          { x: boltDY + nutHW, y: zNutTop },
+          { x: boltDY + nutHW, y: zNutBot },
+          { x: boltDY - nutHW, y: zNutBot },
+          { x: boltDY - nutHW, y: zNutTop },
+          { x: boltDY - chHW, y: zNutTop },
+          { x: boltDY - chHW, y: zTop }
+        );
+      } else {
+        pts.push(
+          { x: boltDY + chHW, y: zTop },
+          { x: boltDY - chHW, y: zTop }
+        );
+      }
+      pts.push({ x: motorR, y: zTop });
+      for (let i = 0; i <= segs; i++) {
+        const a = 0 - (i / segs) * Math.PI;
+        pts.push({ x: Math.cos(a) * motorR, y: zCenter + Math.sin(a) * motorR });
+      }
+      if (withClampSlots) {
+        pts.push(
+          { x: -boltDY + chHW, y: zTop },
+          { x: -boltDY + chHW, y: zNutTop },
+          { x: -boltDY + nutHW, y: zNutTop },
+          { x: -boltDY + nutHW, y: zNutBot },
+          { x: -boltDY - nutHW, y: zNutBot },
+          { x: -boltDY - nutHW, y: zNutTop },
+          { x: -boltDY - chHW, y: zNutTop },
+          { x: -boltDY - chHW, y: zTop }
+        );
+      } else {
+        pts.push(
+          { x: -boltDY + chHW, y: zTop },
+          { x: -boltDY - chHW, y: zTop }
+        );
+      }
+      pts.push({ x: -yHalf, y: zTop });
+      return ensureCCW2D(pts);
+    };
 
-    const saddlePoly = ensureCCW2D(saddlePts);
-    mb.addExtrudedPolygon(saddlePoly, 0, cradleThick);
+    const saddleSolid = makeSaddlePoly(false, false);
+    const saddleAboveEar = makeSaddlePoly(false, true);
+    const saddleSlotted = makeSaddlePoly(true, false);
+    const makeClampNotch = (sx) => ensureCCW2D([
+      { x: sx - chHW, y: zTop },
+      { x: sx + chHW, y: zTop },
+      { x: sx + chHW, y: zNutTop },
+      { x: sx + nutHW, y: zNutTop },
+      { x: sx + nutHW, y: zNutBot },
+      { x: sx - nutHW, y: zNutBot },
+      { x: sx - nutHW, y: zNutTop },
+      { x: sx - chHW, y: zNutTop }
+    ]);
+    const clampNotchPos = makeClampNotch(+boltDY);
+    const clampNotchNeg = makeClampNotch(-boltDY);
+
+    // Side-load captive M4 hex nut insertion windows on the right cheek [wMid1 .. wBody1]
+    // with exact collinear split vertices at (±chHW, zNutTop) matching stemOnlyPos/Neg!
+    const nutWinPos = ensureCCW2D([
+      { x: boltDY - nutHW, y: zNutBot },
+      { x: boltDY + nutHW, y: zNutBot },
+      { x: boltDY + nutHW, y: zNutTop },
+      { x: boltDY + chHW,  y: zNutTop },
+      { x: boltDY - chHW,  y: zNutTop },
+      { x: boltDY - nutHW, y: zNutTop }
+    ]);
+    const nutWinNeg = ensureCCW2D([
+      { x: -boltDY - nutHW, y: zNutBot },
+      { x: -boltDY + nutHW, y: zNutBot },
+      { x: -boltDY + nutHW, y: zNutTop },
+      { x: -boltDY + chHW,  y: zNutTop },
+      { x: -boltDY - chHW,  y: zNutTop },
+      { x: -boltDY - nutHW, y: zNutTop }
+    ]);
+
+    const mb = new ManifoldMeshBuilder();
+    // Left Ear: [wL0 .. wL1] solid -> [wL1 .. wL2] vertical Y-slot -> [wL2 .. wBody0] solid
+    mb.addTriangulatedZ(earFullPoly, [], wL0, false);
+    mb.addWallLoop(earFullPoly, wL0, wL1, false);
+    mb.addTriangulatedZ(earSlotStrip, [], wL1, true);
+    mb.addWallLoop(earFrontPillar, wL1, wL2, false);
+    mb.addWallLoop(earRearPillar, wL1, wL2, false);
+    mb.addTriangulatedZ(earSlotStrip, [], wL2, false);
+    mb.addWallLoop(earFullPoly, wL2, wBody0, false);
+
+    // Step at wBody0: Left ear expands cleanly to full curved U-saddle (single simple polygon, zero shared-edge hole!)
+    mb.addTriangulatedZ(saddleAboveEar, [], wBody0, false);
+
+    // Saddle Body Left Cheek [wBody0 .. wMid0]: solid (closes bolt channels & nut pockets on -X!)
+    mb.addWallLoop(saddleSolid, wBody0, wMid0, false);
+
+    // Step at wMid0: both vertical M4 clamp-bolt + captive-nut channels open (+w)
+    mb.addTriangulatedZ(clampNotchPos, [], wMid0, true);
+    mb.addTriangulatedZ(clampNotchNeg, [], wMid0, true);
+
+    // Saddle Body Center Core [wMid0 .. wMid1]: open M4 clamp-bolt + nut passages
+    mb.addWallLoop(saddleSlotted, wMid0, wMid1, false);
+
+    // Step at wMid1: upper bolt stem channels close (-w), while nut insertion windows stay open to +X!
+    const stemOnlyPos = ensureCCW2D([
+      { x: boltDY - chHW, y: zNutTop }, { x: boltDY + chHW, y: zNutTop },
+      { x: boltDY + chHW, y: zTop }, { x: boltDY - chHW, y: zTop }
+    ]);
+    const stemOnlyNeg = ensureCCW2D([
+      { x: -boltDY - chHW, y: zNutTop }, { x: -boltDY + chHW, y: zNutTop },
+      { x: -boltDY + chHW, y: zTop }, { x: -boltDY - chHW, y: zTop }
+    ]);
+    mb.addTriangulatedZ(stemOnlyPos, [], wMid1, false);
+    mb.addTriangulatedZ(stemOnlyNeg, [], wMid1, false);
+
+    // Saddle Body Right Cheek [wMid1 .. wBody1]: solid outer with side-load nut insertion windows!
+    mb.addWallLoop(saddleSolid, wMid1, wBody1, false);
+    mb.addWallLoop(nutWinPos, wMid1, wBody1, true);
+    mb.addWallLoop(nutWinNeg, wMid1, wBody1, true);
+
+    // Step at wBody1: U-saddle steps inward to Right Ear (excluding nut windows, faces +w!)
+    mb.addTriangulatedZ(saddleAboveEar, [nutWinPos, nutWinNeg], wBody1, true);
+
+    // Right Ear: [wBody1 .. wR1] solid -> [wR1 .. wR2] vertical Y-slot -> [wR2 .. wTotal] solid
+    mb.addWallLoop(earFullPoly, wBody1, wR1, false);
+    mb.addTriangulatedZ(earSlotStrip, [], wR1, true);
+    mb.addWallLoop(earFrontPillar, wR1, wR2, false);
+    mb.addWallLoop(earRearPillar, wR1, wR2, false);
+    mb.addTriangulatedZ(earSlotStrip, [], wR2, false);
+    mb.addWallLoop(earFullPoly, wR2, wTotal, false);
+    mb.addTriangulatedZ(earFullPoly, [], wTotal, true);
+
     mb.ensureOutwardWinding();
-
-    const cradleX = Math.max(kin.sumpLeftOuterX + 5.0, kin.motorMountFaceX - params.motorLength + 8.0);
 
     parts.push(createPart({
       id: 'motor_rear_cradle',
-      name: `${params.motorName} High-Dry Rear Support Cradle`,
+      name: `${params.motorName} Bolted Slotted Rear Support Cradle`,
       category: 'motor',
       filename: '11_motor_rear_cradle.stl',
       mesh: mb,
@@ -81,36 +264,149 @@ export function buildMotorMount(params, kin) {
       roughness: 0.44,
       metalness: 0.14,
       assemblyTransform: {
-        position: [cradleX, kin.motorY, 0],
+        position: [mc.centerX - mc.earHalfX, kin.motorY, 0],
         rotation: SIDE_PROFILE_POS
       },
       explodedOffset: [-28, 38, 18],
-      printOrientationNote: 'Print flat on Z=0 (zero supports). Supports the rear end of the 775 motor high and dry on top of the rear chassis deck.'
+      printOrientationNote: 'Print flat on its side at Z=0 (ZERO supports — 4.6 mm bolt slots bridge cleanly!). Bolts to the solid rear deck via 2x M4 bolts in ±3.5 mm adjustment slots and accepts 11b_motor_clamp_strap.stl on top.'
     }));
+
+    // 1b. PRINTABLE: Bolted Top Motor Clamp Strap (11b_motor_clamp_strap.stl)
+    //     Arching over the top of the 775 motor and bolting down into 11_motor_rear_cradle's
+    //     captive M4 hex nuts so the motor tail is rigidly clamped in 360 deg!
+    {
+      const mbCap = new ManifoldMeshBuilder();
+      const capW = mc.widthX;
+      const capMid0 = capW * 0.5 - chHW;
+      const capMid1 = capW * 0.5 + chHW;
+      const zCapBot = zTop + 0.4; // 0.4 mm clamping compression gap!
+      const zEarTop = zCapBot + 6.0;
+      const outerR = motorR + 4.5;
+      // Keep outer arch strictly inside [-(boltDY - chHW - 0.5) .. +(boltDY - chHW - 0.5)] so it never crosses bolt edges!
+      const aEarMin = Math.asin(Math.max(-0.9, Math.min(0.9, (zEarTop - zCenter) / outerR)));
+      const aEarLim = Math.acos(Math.max(-0.95, Math.min(0.95, (boltDY - chHW - 0.6) / outerR)));
+      const aEar = Math.max(aEarMin, aEarLim);
+
+      const innerArcPts = [];
+      for (let i = 0; i <= segs; i++) {
+        const a = Math.PI - (i / segs) * Math.PI;
+        const px = Math.cos(a) * motorR;
+        const pz = zCenter + Math.sin(a) * motorR;
+        if (pz > zCapBot + 0.05) innerArcPts.push({ x: px, y: pz });
+      }
+      const xInnerStart = Math.sqrt(Math.max(1, motorR * motorR - (zCapBot - zCenter) ** 2));
+      const innerArch = [{ x: -xInnerStart, y: zCapBot }, ...innerArcPts, { x: xInnerStart, y: zCapBot }];
+
+      const outerArch = Array.from({ length: segs + 1 }, (_, i) => {
+        const a = aEar + (i / segs) * (Math.PI - 2 * aEar);
+        return { x: Math.cos(a) * outerR, y: zCenter + Math.sin(a) * outerR };
+      });
+
+      const strapMidCenter = ensureCCW2D([
+        { x: -boltDY + chHW, y: zCapBot },
+        ...innerArch,
+        { x: boltDY - chHW, y: zCapBot },
+        { x: boltDY - chHW, y: zEarTop },
+        ...outerArch,
+        { x: -boltDY + chHW, y: zEarTop }
+      ]);
+      const strapMidLeft = ensureCCW2D([
+        { x: -yHalf, y: zCapBot }, { x: -boltDY - chHW, y: zCapBot },
+        { x: -boltDY - chHW, y: zEarTop }, { x: -yHalf, y: zEarTop }
+      ]);
+      const strapMidRight = ensureCCW2D([
+        { x: boltDY + chHW, y: zCapBot }, { x: yHalf, y: zCapBot },
+        { x: yHalf, y: zEarTop }, { x: boltDY + chHW, y: zEarTop }
+      ]);
+      const strapSlotL = ensureCCW2D([
+        { x: -boltDY - chHW, y: zCapBot }, { x: -boltDY + chHW, y: zCapBot },
+        { x: -boltDY + chHW, y: zEarTop }, { x: -boltDY - chHW, y: zEarTop }
+      ]);
+      const strapSlotR = ensureCCW2D([
+        { x: boltDY - chHW, y: zCapBot }, { x: boltDY + chHW, y: zCapBot },
+        { x: boltDY + chHW, y: zEarTop }, { x: boltDY - chHW, y: zEarTop }
+      ]);
+
+      const strapSolidSplit = ensureCCW2D([
+        { x: -yHalf, y: zCapBot },
+        { x: -boltDY - chHW, y: zCapBot },
+        { x: -boltDY + chHW, y: zCapBot },
+        ...innerArch,
+        { x: boltDY - chHW, y: zCapBot },
+        { x: boltDY + chHW, y: zCapBot },
+        { x: yHalf, y: zCapBot },
+        { x: yHalf, y: zEarTop },
+        { x: boltDY + chHW, y: zEarTop },
+        { x: boltDY - chHW, y: zEarTop },
+        ...outerArch,
+        { x: -boltDY + chHW, y: zEarTop },
+        { x: -boltDY - chHW, y: zEarTop },
+        { x: -yHalf, y: zEarTop }
+      ]);
+
+      mbCap.addTriangulatedZ(strapSolidSplit, [], 0, false);
+      mbCap.addWallLoop(strapSolidSplit, 0, capMid0, false);
+      mbCap.addTriangulatedZ(strapSlotL, [], capMid0, true);
+      mbCap.addTriangulatedZ(strapSlotR, [], capMid0, true);
+      mbCap.addWallLoop(strapMidLeft, capMid0, capMid1, false);
+      mbCap.addWallLoop(strapMidCenter, capMid0, capMid1, false);
+      mbCap.addWallLoop(strapMidRight, capMid0, capMid1, false);
+      mbCap.addTriangulatedZ(strapSlotL, [], capMid1, false);
+      mbCap.addTriangulatedZ(strapSlotR, [], capMid1, false);
+      mbCap.addWallLoop(strapSolidSplit, capMid1, capW, false);
+      mbCap.addTriangulatedZ(strapSolidSplit, [], capW, true);
+      mbCap.ensureOutwardWinding();
+
+      parts.push(createPart({
+        id: 'motor_clamp_strap',
+        name: `${params.motorName} Bolted Top Retention Clamp Strap`,
+        category: 'motor',
+        filename: '11b_motor_clamp_strap.stl',
+        mesh: mbCap,
+        printable: true,
+        qty: 1,
+        color: 0x38bdf8,
+        roughness: 0.42,
+        metalness: 0.14,
+        assemblyTransform: {
+          position: [mc.centerX - capW * 0.5, kin.motorY, 0],
+          rotation: SIDE_PROFILE_POS
+        },
+        explodedOffset: [-28, 38, 56],
+        printOrientationNote: 'Print flat on its side at Z=0 (ZERO supports!). Bolts down into 11_motor_rear_cradle.stl with 2x M4×16 bolts + captive hex nuts to lock the heavy motor tail rigidly in 360 deg.'
+      }));
+    }
   }
 
   // =========================================================================
-  // 2. PRINTABLE (Optional): Dry Upper-Right Secondary GT2 Belt Safety Cover
-  //    Encloses the 60T driven pulley, ±6 mm slotted 20T motor pulley, AND full
-  //    vertical stroke of the GT2 backside idler tensioner while staying strictly
-  //    below zMotorTop so the top amber GT2 tensioner knob stays 100% accessible!
+  // 2. PRINTABLE (Optional): Bolted 3-Point Dry Upper-Right Secondary GT2 Belt Safety Cover
+  //    Encloses the 60T driven pulley, ±3.5 mm slotted 20T motor pulley, drive shaft end,
+  //    AND GT2 backside idler tensioner with >= 2.8 mm internal clearance, and bolts solidly
+  //    onto cframe_drive_spine via 3 full-depth corner mounting bosses (ZERO floating!).
   // =========================================================================
   if (params.includeBeltCover) {
     const mb = new ManifoldMeshBuilder();
     const wallT = 3.2;
     const coverDepth = kin.beltCoverOuterX - kin.spineOuterX;
     const gt = kin.gt2Tensioner;
+    const [bRearTop, bRearBot, bFrontTop] = kin.beltCoverBolts;
 
-    const rDrvClear = kin.drivenPulleyFlangeR + 5.5;
+    const rDrvClear = kin.drivenPulleyFlangeR + 5.0;
     const rMotClear = Math.max(kin.motorPulleyFlangeR + 6.5, 19.0);
-    const y0 = kin.pDrive.y - rDrvClear;
-    const y1 = kin.motorY + gt.motorSlotTravel + rMotClear + 2.0;
-    const z0 = kin.pDrive.z - Math.max(rDrvClear, rMotClear) - 2.0;
+    const y0 = Math.min(kin.pDrive.y - rDrvClear, bFrontTop.y - 6.0);
+    const y1 = Math.max(kin.motorY + gt.motorSlotTravel + rMotClear + 2.0, bRearTop.y + 6.0);
+    // Keep bottom cleanly clear of 03d_cframe_right_clamp (top = tableBottomZ + flangeH)!
+    const z0 = Math.max(
+      kin.tableBottomZ + kin.cframeSaddle.flangeH + 1.6,
+      Math.min(kin.pDrive.z - Math.max(rDrvClear, rMotClear) - 1.5, bRearBot.z - 5.5)
+    );
     const z1 = Math.min(
-      kin.zMotorTop - 1.2,
+      kin.zMotorTop - 0.6,
       Math.max(
         kin.pDrive.z + Math.max(rDrvClear, rMotClear) + 2.0,
-        gt.zMax + gt.idlerFlangeR + wallT + 1.8
+        gt.zMax + gt.idlerFlangeR + wallT + 1.8,
+        bRearTop.z + 5.5,
+        bFrontTop.z + 5.5
       )
     );
 
@@ -119,17 +415,37 @@ export function buildMotorMount(params, kin) {
       0.5 * (z0 + z1),
       y1 - y0,
       z1 - z0,
-      14.0,
-      8
+      6.0,
+      6
     );
-    const innerCavity = makeRoundedRect2D(
-      0.5 * (y0 + y1),
-      0.5 * (z0 + z1),
-      (y1 - y0) - wallT * 2,
-      (z1 - z0) - wallT * 2,
-      Math.max(4.0, 14.0 - wallT),
-      8
-    );
+
+    // Notched inner cavity leaves 3 solid full-depth perimeter mounting boss pads around
+    // bRearTop, bRearBot, and bFrontTop while clearing the 20T & 60T pulleys by >= 4.5 mm!
+    const inY0 = y0 + wallT;
+    const inY1 = y1 - wallT;
+    const inZ0 = z0 + wallT;
+    const inZ1 = z1 - wallT;
+    const bossPad = 5.2; // >= 3.0 mm solid PETG wall around M4 through-bore!
+    const notchRearY = Math.min(inY1 - 4.0, bRearTop.y - bossPad);
+    const notchRearTopZ = Math.min(inZ1 - 4.0, bRearTop.z - bossPad);
+    const notchRearBotZ = Math.max(inZ0 + 4.0, bRearBot.z + bossPad);
+    const notchFrontY = Math.max(inY0 + 4.0, bFrontTop.y + bossPad);
+    const notchFrontTopZ = Math.min(inZ1 - 4.0, bFrontTop.z - bossPad);
+
+    const innerCavity = ensureCCW2D([
+      { x: inY0,        y: inZ0 },
+      { x: notchRearY,  y: inZ0 },
+      { x: notchRearY,  y: notchRearBotZ },
+      { x: inY1,        y: notchRearBotZ },
+      { x: inY1,        y: notchRearTopZ },
+      { x: notchRearY,  y: notchRearTopZ },
+      { x: notchRearY,  y: inZ1 },
+      { x: notchFrontY, y: inZ1 },
+      { x: notchFrontY, y: notchFrontTopZ },
+      { x: inY0,        y: notchFrontTopZ }
+    ]);
+
+    const coverBoltHoles = kin.beltCoverBolts.map(b => makeCircle2D(b.y, b.z, kin.boltHoleR, 22));
 
     const ventSlots = [
       makeSlot2D(kin.pDrive.y + 18, kin.pDrive.z - 9, kin.motorY - 16, kin.pDrive.z - 9, 4.0, 6),
@@ -138,8 +454,8 @@ export function buildMotorMount(params, kin) {
     ];
 
     addStackedZLayers(mb, [
-      { zLow: 0, zHigh: wallT, outer: outerCover, holes: ventSlots },
-      { zLow: wallT, zHigh: coverDepth, outer: outerCover, holes: [innerCavity] }
+      { zLow: 0, zHigh: wallT, outer: outerCover, holes: [...ventSlots, ...coverBoltHoles] },
+      { zLow: wallT, zHigh: coverDepth, outer: outerCover, holes: [innerCavity, ...coverBoltHoles] }
     ]);
     mb.ensureOutwardWinding();
     mb.transformInPlace((x, y, z) => [-x, y, z]);
@@ -147,7 +463,7 @@ export function buildMotorMount(params, kin) {
 
     parts.push(createPart({
       id: 'belt_safety_cover',
-      name: 'Secondary GT2 Motor Belt Safety Cover',
+      name: 'Bolted 3-Point Secondary GT2 Motor Belt Safety Cover',
       category: 'motor',
       filename: '12_upper_belt_cover.stl',
       mesh: mb,
@@ -163,7 +479,7 @@ export function buildMotorMount(params, kin) {
         rotation: SIDE_PROFILE_NEG
       },
       explodedOffset: [98, 0, 0],
-      printOrientationNote: 'Print flat on its closed outer face (Z=0, zero supports). Encloses the 20T->60T GT2 motor belt and tensioner idler while leaving the top amber GT2 tensioner knob fully accessible!'
+      printOrientationNote: 'Print flat on its closed outer face (Z=0, ZERO supports!). Features 3 full-depth corner mounting bosses bolting rigidly to cframe_drive_spine while clearing the drive shaft end and leaving the top GT2 knob accessible.'
     }));
   }
 

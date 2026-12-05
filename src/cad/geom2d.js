@@ -364,6 +364,26 @@ export function makeCircle2D(cx, cy, radius, segments = 48, startAngle = 0) {
   return pts;
 }
 
+/**
+ * Creates a CCW D-shaped shaft/bore profile (circle of radius `radius` with a planar flat
+ * cut inward by `flatDepth` perpendicular to `flatAngle`, e.g., for positive torque lock on D-shafts).
+ */
+export function makeDFlatCircle2D(cx, cy, radius, flatDepth = 0, segments = 48, flatAngle = 0) {
+  const fd = Math.max(0, Math.min(flatDepth, radius * 0.45));
+  if (fd < 0.05) return makeCircle2D(cx, cy, radius, segments, flatAngle);
+  const d = radius - fd;
+  const alpha = Math.acos(Math.max(-0.99, Math.min(0.99, d / radius)));
+  const aStart = flatAngle + alpha;
+  const aEnd = flatAngle + Math.PI * 2 - alpha;
+  const n = Math.max(12, Math.round(segments));
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const a = aStart + (i / n) * (aEnd - aStart);
+    pts.push({ x: cx + Math.cos(a) * radius, y: cy + Math.sin(a) * radius });
+  }
+  return ensureCCW2D(pts);
+}
+
 export function makeRect2D(cx, cy, width, height) {
   const hw = width * 0.5;
   const hh = height * 0.5;

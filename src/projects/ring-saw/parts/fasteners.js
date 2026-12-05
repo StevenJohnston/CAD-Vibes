@@ -411,9 +411,9 @@ export function buildFasteners(params, kin) {
         [-42, -74, 24]
       );
 
-      // M4×40 Clamp Lock Hex Bolt (head pressed into 15c_stabilizer_lock_knob)
+      // M4×45 Clamp Lock Hex Bolt (head pressed into 15c_stabilizer_lock_knob)
       // + Captive M4 Hex Nut recessed flush inside the spine's -X anti-rotation nut channel (w = 0..wCore0)
-      const clampOuterX = kin.spineOuterX + 14.5;
+      const clampOuterX = kin.stabClampOuterX;
       const xHeadSeat = clampOuterX + 11.5 - 3.6; // Seated on knob's hex pocket floor
       const xNutSeat = kin.spineInnerX + kin.wCore0;
       const lockShankLen = xHeadSeat - (xNutSeat - spec.nutH - 0.8);
@@ -422,7 +422,7 @@ export function buildFasteners(params, kin) {
 
       parts.push(makeBoltPart(
         'ref_stabilizer_lock_bolt',
-        'Upper Stabilizer Lock Hex Bolt (M4×40)',
+        `Upper Stabilizer Lock Hex Bolt (M4×${Math.ceil(lockShankLen / 5) * 5})`,
         lockBoltMesh,
         [xHeadSeat, ph.slotY, ph.clampZ],
         ROT_NEG_X,
@@ -560,23 +560,35 @@ export function buildFasteners(params, kin) {
   }
 
   // =========================================================================
-  // 7. 4x Dry Rear Deck Mount Hex Bolts + 4x Captive Hex Nuts (anchoring C-Frame & Rear Deck)
+  // 7. 4x Dry Rear Deck Mount Hex Bolts + 4x Captive Hex Nuts (anchoring 03c Portal Saddle & 03d Right Clamp!)
+  //    + 3x Horizontal C-Frame Portal Saddle Cross-Bolts & Nyloc Nuts (tying spine + left bridge + saddle!)
+  //    + 2x Slotted Motor Cradle Deck Bolts + 2x Top Motor Clamp Strap Bolts & Captive Nuts!
   // =========================================================================
   {
     const bDia = params.boltSize;
+    const spec = getMetricSpec(bDia);
     const zTop = kin.tableBottomZ;
     const zDeckNut = zTop - 3.8; // Exact floor of deckNutHoles in 01_water_sump_base.stl
-    const deckBoltMesh = buildHexBoltMesh(bDia, 14.5, { hexRot: 0 });
+    const cs = kin.cframeSaddle;
+    const chHW = Math.max(2.3, kin.boltHoleR + 0.1);
+    const zSadSeat = zTop + Math.min(cs.height - 2.4, (cs.crossBoltZ - zTop) + chHW); // Counterbore floor in 03c
+    const zRightSeat = zTop + Math.max(2.0, cs.flangeH - 3.0);                        // Counterbore floor in 03d
+
     const deckNutMesh = buildNutMesh(bDia, { nyloc: false, hexRot: 0 });
+    const sadBoltMesh = buildHexBoltMesh(bDia, (zSadSeat - zDeckNut) + 8.0, { hexRot: 0 });
+    const rightBoltMesh = buildHexBoltMesh(bDia, (zRightSeat - zDeckNut) + 8.0, { hexRot: 0 });
 
     kin.cframeMountBolts.forEach((b, idx) => {
+      const isRightClamp = idx === 1 || idx === 3;
+      const zSeat = isRightClamp ? zRightSeat : zSadSeat;
+      const bLen = Math.ceil(((zSeat - zDeckNut) + 8.0) / 5) * 5;
       parts.push(makeBoltPart(
         `ref_deck_mount_bolt_${idx + 1}`,
-        `Rear Deck Mount Hex Bolt #${idx + 1} (M${Math.round(bDia)}×16)`,
-        deckBoltMesh,
-        [b.x, b.y, zTop],
+        `Rear Deck Saddle Mount Hex Bolt #${idx + 1} (M${Math.round(bDia)}×${bLen})`,
+        isRightClamp ? rightBoltMesh : sadBoltMesh,
+        [b.x, b.y, zSeat],
         ROT_NEG_Z,
-        [b.x > 0 ? 18 : -8, 0, 4]
+        [isRightClamp ? 58 : -18, 12, 42]
       ));
 
       parts.push(makeNutPart(
@@ -588,6 +600,81 @@ export function buildFasteners(params, kin) {
         [0, 0, -18]
       ));
     });
+
+    // 7b. 3x Horizontal C-Frame Portal Saddle Cross-Bolts (heads flush inside spine +X hex pockets at motorMountFaceX!)
+    const xCrossHeadSeat = kin.motorMountFaceX; // spineInnerX + zFlangeStart
+    const crossNutMesh = buildNutMesh(bDia, { nyloc: true, hexRot: Math.PI / 6 });
+    cs.crossBolts.forEach((cb, idx) => {
+      const xNut = cb.throughLeftBridge ? cs.leftWingOuterX : cs.rearLeftOuterX;
+      const shankLen = Math.ceil(((xCrossHeadSeat - xNut) + spec.nylocH + 1.5) / 5) * 5;
+      const crossBoltMesh = buildHexBoltMesh(bDia, shankLen, { hexRot: Math.PI / 6 });
+
+      parts.push(makeBoltPart(
+        `ref_saddle_cross_bolt_${idx + 1}`,
+        `C-Frame Portal Cross-Bolt #${idx + 1} (M${Math.round(bDia)}×${shankLen})`,
+        crossBoltMesh,
+        [xCrossHeadSeat, cb.y, cb.z],
+        ROT_NEG_X,
+        [52, 12, 14]
+      ));
+      parts.push(makeNutPart(
+        `ref_saddle_cross_nut_${idx + 1}`,
+        `C-Frame Portal Cross Nyloc Nut #${idx + 1} (M${Math.round(bDia)})`,
+        crossNutMesh,
+        [xNut, cb.y, cb.z],
+        ROT_NEG_X,
+        [-48, 12, 14]
+      ));
+    });
+
+    // 7c. 2x Slotted Motor Cradle Deck Mount Bolts + 2x Captive Deck Hex Nuts
+    const zCradleEarTop = zTop + 5.8;
+    const cradleDeckLen = Math.ceil(((zCradleEarTop - zDeckNut) + 6.5) / 5) * 5;
+    const cradleDeckBoltMesh = buildHexBoltMesh(bDia, cradleDeckLen, { hexRot: 0 });
+    kin.motorCradleBolts.forEach((b, idx) => {
+      parts.push(makeBoltPart(
+        `ref_motor_cradle_deck_bolt_${idx + 1}`,
+        `Motor Cradle Slotted Deck Bolt #${idx + 1} (M${Math.round(bDia)}×${cradleDeckLen})`,
+        cradleDeckBoltMesh,
+        [b.x, b.y, zCradleEarTop],
+        ROT_NEG_Z,
+        [-28, 38, 36]
+      ));
+      parts.push(makeNutPart(
+        `ref_motor_cradle_deck_nut_${idx + 1}`,
+        `Motor Cradle Deck Captive Nut #${idx + 1} (M${Math.round(bDia)})`,
+        deckNutMesh,
+        [b.x, b.y, zDeckNut],
+        ROT_POS_Z,
+        [-28, 38, -18]
+      ));
+    });
+
+    // 7d. 2x Top Motor Clamp Strap Bolts + 2x Captive Hex Nuts inside 11_motor_rear_cradle
+    const mc = kin.motorCradle;
+    const zStrapTop = kin.motorZ + 1.5 + 0.4 + 6.0;
+    const zStrapNutBot = Math.max(zTop + 2.5, (kin.motorZ + 1.5) - 17.5);
+    const strapBoltLen = Math.ceil(((zStrapTop - zStrapNutBot) + 1.5) / 5) * 5;
+    const strapBoltMesh = buildHexBoltMesh(bDia, strapBoltLen, { hexRot: 0 });
+    [-1, +1].forEach((s, idx) => {
+      const by = kin.motorY + s * mc.boltOffsetY;
+      parts.push(makeBoltPart(
+        `ref_motor_clamp_bolt_${idx + 1}`,
+        `Motor Top Clamp Strap Hex Bolt #${idx + 1} (M${Math.round(bDia)}×${strapBoltLen})`,
+        strapBoltMesh,
+        [mc.centerX, by, zStrapTop],
+        ROT_NEG_Z,
+        [-28, 38, 72]
+      ));
+      parts.push(makeNutPart(
+        `ref_motor_clamp_nut_${idx + 1}`,
+        `Motor Top Clamp Captive Nut #${idx + 1} (M${Math.round(bDia)})`,
+        deckNutMesh,
+        [mc.centerX, by, zStrapNutBot + 0.4],
+        ROT_POS_Z,
+        [-14, 38, 18]
+      ));
+    });
   }
 
   // =========================================================================
@@ -597,7 +684,7 @@ export function buildFasteners(params, kin) {
   if (params.includeSplashHood) {
     const bDia = params.boltSize;
     const spec = getMetricSpec(bDia);
-    const xHeadSeat = kin.spineInnerX - 3.2; // Outer -X face of splash guard mounting ear (wallT = 3.2 mm)
+    const xHeadSeat = kin.spineInnerX - 4.2; // Outer -X face of reinforced 4.2 mm splash guard mounting ear
     const xNutSeat = kin.spineInnerX + kin.wCore1;
     const shankLen = (xNutSeat + spec.nutH + 1.2) - xHeadSeat;
     const boltMesh = buildHexBoltMesh(bDia, shankLen, { hexRot: Math.PI / 6 });
@@ -606,7 +693,7 @@ export function buildFasteners(params, kin) {
     kin.splashGuardBolts.forEach((b, idx) => {
       parts.push(makeBoltPart(
         `ref_splash_guard_bolt_${idx + 1}`,
-        `Splash Guard Mount Hex Bolt #${idx + 1} (M${Math.round(bDia)}×20)`,
+        `Splash Guard Mount Hex Bolt #${idx + 1} (M${Math.round(bDia)}×${Math.ceil(shankLen / 5) * 5})`,
         boltMesh,
         [xHeadSeat, b.y, b.z],
         ROT_POS_X,
@@ -625,30 +712,32 @@ export function buildFasteners(params, kin) {
   }
 
   // =========================================================================
-  // 9. 2x Rear Belt Cover Mounting Hex Bolts + 2x Nyloc Nuts (Optional)
+  // 9. 3x Bolted Belt Safety Cover Mounting Hex Bolts + 3x Flush Captive Hex Nuts (Optional)
+  //    Heads sit cleanly on the OUTER +X face of 12_upper_belt_cover.stl (X = beltCoverOuterX)
+  //    passing through 3 full-depth perimeter bosses into flush -X captive nuts in cframe_drive_spine!
   // =========================================================================
   if (params.includeBeltCover) {
     const bDia = params.boltSize;
     const spec = getMetricSpec(bDia);
-    const xHeadSeat = kin.spineOuterX;
-    const xNutSeat = kin.spineInnerX;
-    const shankLen = xHeadSeat - (xNutSeat - spec.nylocH - 1.5);
+    const xHeadSeat = kin.beltCoverOuterX;
+    const xNutSeat = kin.spineInnerX + kin.wCore0; // Recessed flush inside spine -X hex pockets [0..wCore0]!
+    const shankLen = Math.ceil(((xHeadSeat - (xNutSeat - spec.nutH)) + 1.0) / 5) * 5;
     const boltMesh = buildHexBoltMesh(bDia, shankLen, { hexRot: Math.PI / 6 });
-    const nutMesh = buildNutMesh(bDia, { nyloc: true, hexRot: Math.PI / 6 });
+    const nutMesh = buildNutMesh(bDia, { nyloc: false, hexRot: Math.PI / 6 });
 
     kin.beltCoverBolts.forEach((b, idx) => {
       parts.push(makeBoltPart(
         `ref_belt_cover_bolt_${idx + 1}`,
-        `Belt Cover Mount Hex Bolt #${idx + 1} (M${Math.round(bDia)})`,
+        `Belt Cover Mount Hex Bolt #${idx + 1} (M${Math.round(bDia)}×${shankLen})`,
         boltMesh,
         [xHeadSeat, b.y, b.z],
         ROT_NEG_X,
-        [64, 0, 12]
+        [118, 0, 12]
       ));
 
       parts.push(makeNutPart(
         `ref_belt_cover_nut_${idx + 1}`,
-        `Belt Cover Mount Nyloc Nut #${idx + 1} (M${Math.round(bDia)})`,
+        `Belt Cover Flush Captive Nut #${idx + 1} (M${Math.round(bDia)})`,
         nutMesh,
         [xNutSeat, b.y, b.z],
         ROT_NEG_X,

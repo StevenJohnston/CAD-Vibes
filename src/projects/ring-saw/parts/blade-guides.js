@@ -169,10 +169,10 @@ export function buildBladeGuides(params, kin) {
   if (params.includeUpperStabilizer) {
     const ph = kin.pinchHigh;
     const armSpanZ = kin.p6.z - ph.nomZ; // Fixed printed arm height (invariant as stabilizer slides!)
-    const footHeadHalfZ = 10.5;
+    const footHeadHalfZ = 11.5;
     const stemInnerX = kin.spineOuterX + 0.35;
-    const stemOuterX = kin.spineOuterX + 7.15;
-    const tHeadOuterX = kin.spineOuterX + 10.2;
+    const stemOuterX = stemInnerX + kin.stabStemWidth;
+    const tHeadOuterX = stemOuterX + 3.25;
 
     // 2a. Upper Stabilizer Foot (15b_upper_stabilizer_foot.stl)
     //     Built with local y = 0 at bearing centerline so assemblyTransform slides cleanly to ph.z!
@@ -183,7 +183,9 @@ export function buildBladeGuides(params, kin) {
       const forkTopZ = +7.3;
       const headBotZ = armSpanZ - footHeadHalfZ;
       const headTopZ = armSpanZ + footHeadHalfZ;
-      const cornerArmX = stemInnerX - 5.5; // Neat 45-deg structural gusset knee!
+      // Generous 45-deg structural knee gusset clearing right pinch bearing cleanly
+      const cornerArmX = Math.max(ph.xRight + 6.8, stemInnerX - 11.5);
+      const gussetRise = Math.max(5.5, stemInnerX - cornerArmX);
 
       // Outer L-profile + top T-head in (x_local = -X_saw, y_local = Z_saw - ph.z)
       const footPoly = ensureCCW2D([
@@ -193,7 +195,7 @@ export function buildBladeGuides(params, kin) {
         { x: -tHeadOuterX, y: headBotZ },
         { x: -tHeadOuterX, y: headTopZ },
         { x: -stemInnerX, y: headTopZ },
-        { x: -stemInnerX, y: forkTopZ + 5.5 },
+        { x: -stemInnerX, y: forkTopZ + gussetRise },
         { x: -cornerArmX, y: forkTopZ },
         { x: -forkLeftX, y: forkTopZ }
       ]);
@@ -237,14 +239,14 @@ export function buildBladeGuides(params, kin) {
     {
       const mb = new ManifoldMeshBuilder();
       const capT = 4.0;
-      const shoulderDepth = 3.2; // Captures tHeadOuterX..stemOuterX (3.05 mm shoulder + clearance)
-      const stemDepth = 7.3;     // Captures stemOuterX..spineOuterX (7.15 mm stem)
-      const keyDepth = 4.0;      // Anti-rotation guide key sliding inside cframe_drive_spine's slot!
+      const shoulderDepth = 3.2;                   // Captures tHeadOuterX..stemOuterX shoulder + clearance
+      const stemDepth = kin.stabStemWidth + 0.5;   // Captures reinforced 9.2 mm vertical stem + clearance
+      const keyDepth = 4.0;                        // Anti-rotation guide key sliding inside cframe_drive_spine's slot!
       const w1 = capT;
       const w2 = w1 + shoulderDepth;
       const w3 = w2 + stemDepth;
       const w4 = w3 + keyDepth;
-      const clampOuterX = kin.spineOuterX + w3; // w = w3 sits flush against spineOuterX!
+      const clampOuterX = kin.stabClampOuterX;     // w = w3 sits flush against spineOuterX!
 
       // Local (u = -Y_saw, v = Z_saw - clampZ) because SIDE_PROFILE_NEG maps (u, v, w) -> (-w, -u, +v)!
       const uFrontEar = -(ph.slotY - 6.0);
@@ -300,7 +302,7 @@ export function buildBladeGuides(params, kin) {
 
       // Anti-rotation guide key on Layer 2 (w3..w4), centered on M4 bolt at (-ph.slotY, 0)
       const keyW = 7.4; // Slides smoothly inside 8.0 mm slot in cframe_drive_spine!
-      const keyH = 14.0;
+      const keyH = 20.0; // Tall 20 mm key resists lateral twisting torque from side-cutting!
       const keyPoly = makeRoundedRect2D(-ph.slotY, 0, keyW, keyH, 1.5, 4);
       const boltHole = makeCircle2D(-ph.slotY, 0, kin.m4HoleR, 24);
 
@@ -371,7 +373,7 @@ export function buildBladeGuides(params, kin) {
       mb.ensureOutwardWinding();
       mb.shiftToBedOrigin(true);
 
-      const clampOuterX = kin.spineOuterX + 14.5;
+      const clampOuterX = kin.stabClampOuterX;
       parts.push(createPart({
         id: 'stabilizer_lock_knob',
         name: 'Knurled Upper Stabilizer Lock Knob (M4)',
@@ -388,87 +390,78 @@ export function buildBladeGuides(params, kin) {
           rotation: [0, -Math.PI * 0.5, 0]
         },
         explodedOffset: [86, -22, 22],
-        printOrientationNote: 'Print flat on Z=0. Press an M4×40 hex bolt head into the hexagonal socket for tool-free stabilizer height adjustment (M4 hex nut sits flush inside the spine slot).'
+        printOrientationNote: 'Print flat on Z=0. Press an M4×45 hex bolt head into the hexagonal socket for tool-free stabilizer height adjustment (M4 hex nut sits flush inside the spine slot).'
       }));
     }
   }
 
   // =========================================================================
-  // 3. PRINTABLE: Snap-In Zero-Clearance Worktable Throat Insert
-  //    Seats flush from underneath into 02_removable_worktable.stl's stepped pocket.
-  //    Narrows the 7.4 mm table slot down to a crisp ~2.7 mm kerf right around the blade,
-  //    keeping glass chips off the under-table pinch bearings! Prints flat on Z=0, ZERO supports!
+  // 3. PRINTABLE: Top-Drop-In 45-deg Beveled Zero-Clearance Worktable Throat Insert
+  //    Drops in from ABOVE into 02_removable_worktable.stl's 45-deg beveled seat so
+  //    downward glass cutting force & blade drag wedge it TIGHTER (never falls into sump!).
+  //    Pre-flipped upside down on Z=0 so the top glass face prints mirror-smooth with ZERO supports!
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
     const ti = kin.throatInsert;
     const fitTol = Math.min(0.20, tol * 0.8);
 
-    const bHW = ti.outerHW - fitTol;
-    const bYMin = ti.yMin - ti.brimPadY + fitTol;
-    const bYMax = ti.yMax + ti.brimPadY - fitTol;
+    const outHW = ti.outerHW - fitTol;
+    const outYMin = ti.yMin - ti.brimPadY + fitTol;
+    const outYMax = ti.yMax + ti.brimPadY - fitTol;
 
-    const pHW = ti.innerHW - fitTol;
-    const pYMin = ti.yMin + fitTol;
-    const pYMax = ti.yMax - fitTol;
+    const inHW = ti.innerHW - fitTol;
+    const inYMin = ti.yMin + fitTol;
+    const inYMax = ti.yMax - fitTol;
 
     const kHW = ti.kerfHW;
-    const kFrontY = Math.max(pYMin + 3.2, kin.frontCutY - 3.6);
-    const zBrim = ti.stepZ - 0.15;
-    const zTop = kin.tableThickness;
+    const kFrontY = Math.max(inYMin + 3.2, kin.frontCutY - 3.6);
+    const zBevel = ti.bevelH;
+    const zEnd = kin.tableThickness - 0.20; // 0.2 mm clear of under-table pinch bridge!
 
-    // Lower retaining brim (z = 0..zBrim) — shares exact kerf edge at (±kHW, pYMax) -> (bYMax)
-    const brimPoly = ensureCCW2D([
-      { x: -bHW, y: bYMin },
-      { x:  bHW, y: bYMin },
-      { x:  bHW, y: bYMax },
-      { x:  kHW, y: bYMax },
-      { x:  kHW, y: pYMax },
-      { x:  kHW, y: kFrontY },
-      { x: -kHW, y: kFrontY },
-      { x: -kHW, y: pYMax },
-      { x: -kHW, y: bYMax },
-      { x: -bHW, y: bYMax }
+    // Print orientation: z=0 is glass work surface (tableTopZ), z=zEnd is underside (tableBottomZ+0.2)
+    // Exact 8-vertex CCW top & lower contours for clean 45-deg support-free loft!
+    const topPoly = ensureCCW2D([
+      { x: -outHW, y: outYMin },
+      { x:  outHW, y: outYMin },
+      { x:  outHW, y: outYMax },
+      { x:  kHW,   y: outYMax },
+      { x:  kHW,   y: kFrontY },
+      { x: -kHW,   y: kFrontY },
+      { x: -kHW,   y: outYMax },
+      { x: -outHW, y: outYMax }
     ]);
 
-    // Upper flush work-surface plug (z = zBrim..zTop)
-    const plugPoly = ensureCCW2D([
-      { x: -pHW, y: pYMin },
-      { x:  pHW, y: pYMin },
-      { x:  pHW, y: pYMax },
-      { x:  kHW, y: pYMax },
-      { x:  kHW, y: kFrontY },
-      { x: -kHW, y: kFrontY },
-      { x: -kHW, y: pYMax },
-      { x: -pHW, y: pYMax }
+    const lowerPoly = ensureCCW2D([
+      { x: -inHW, y: inYMin },
+      { x:  inHW, y: inYMin },
+      { x:  inHW, y: inYMax },
+      { x:  kHW,  y: inYMax },
+      { x:  kHW,  y: kFrontY },
+      { x: -kHW,  y: kFrontY },
+      { x: -kHW,  y: inYMax },
+      { x: -inHW, y: inYMax }
     ]);
 
-    // Exact upward-facing U-step ledge polygon at z = zBrim (brimPoly minus plugPoly — zero T-junctions!)
-    const brimLedgePoly = ensureCCW2D([
-      { x: -bHW, y: bYMin },
-      { x:  bHW, y: bYMin },
-      { x:  bHW, y: bYMax },
-      { x:  kHW, y: bYMax },
-      { x:  kHW, y: pYMax },
-      { x:  pHW, y: pYMax },
-      { x:  pHW, y: pYMin },
-      { x: -pHW, y: pYMin },
-      { x: -pHW, y: pYMax },
-      { x: -kHW, y: pYMax },
-      { x: -kHW, y: bYMax },
-      { x: -bHW, y: bYMax }
-    ]);
-
-    mb.addTriangulatedZ(brimPoly, [], 0, false);
-    mb.addWallLoop(brimPoly, 0, zBrim, false);
-    mb.addTriangulatedZ(brimLedgePoly, [], zBrim, true);
-    mb.addWallLoop(plugPoly, zBrim, zTop, false);
-    mb.addTriangulatedZ(plugPoly, [], zTop, true);
+    // Bottom cap at z=0 (top glass face in assembled saw!)
+    mb.addTriangulatedZ(topPoly, [], 0, false);
+    // 45-deg beveled loft from topPoly (z=0) inward to lowerPoly (z=zBevel)
+    for (let i = 0; i < topPoly.length; i++) {
+      const nxt = (i + 1) % topPoly.length;
+      const v00 = mb.addVertex(topPoly[i].x, topPoly[i].y, 0);
+      const v01 = mb.addVertex(topPoly[nxt].x, topPoly[nxt].y, 0);
+      const v11 = mb.addVertex(lowerPoly[nxt].x, lowerPoly[nxt].y, zBevel);
+      const v10 = mb.addVertex(lowerPoly[i].x, lowerPoly[i].y, zBevel);
+      mb.addQuadIdx(v00, v01, v11, v10);
+    }
+    // Straight lower skirt [zBevel .. zEnd] + top cap
+    mb.addWallLoop(lowerPoly, zBevel, zEnd, false);
+    mb.addTriangulatedZ(lowerPoly, [], zEnd, true);
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
       id: 'worktable_throat_insert',
-      name: `Zero-Clearance Worktable Throat Insert (${(kHW * 2).toFixed(1)} mm kerf)`,
+      name: `Top-Drop 45° Zero-Clearance Throat Insert (${(kHW * 2).toFixed(1)} mm kerf)`,
       category: 'table',
       filename: '16_worktable_throat_insert.stl',
       mesh: mb,
@@ -479,11 +472,11 @@ export function buildBladeGuides(params, kin) {
       metalness: 0.1,
       cutawayGroup: true,
       assemblyTransform: {
-        position: [0, 0, kin.tableBottomZ],
-        rotation: [0, 0, 0]
+        position: [0, 0, kin.tableTopZ],
+        rotation: [0, Math.PI, 0]
       },
       explodedOffset: [0, -108, 64],
-      printOrientationNote: 'Print flat on its wide brim (Z=0, ZERO supports!). Snaps up from underneath into 02_removable_worktable.stl to seal glass chips away from the pinch bearings.'
+      printOrientationNote: 'Pre-flipped flat on its top glass face (Z=0, ZERO supports!). Drops in from ABOVE into the worktable 45° beveled seat so downward glass pressure locks it rigidly in place.'
     }));
   }
 

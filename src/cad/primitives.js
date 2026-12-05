@@ -10,6 +10,7 @@ import {
   ensureCCW2D,
   signedArea2D,
   makeCircle2D,
+  makeDFlatCircle2D,
   makeRect2D,
   makeRoundedRect2D,
   makeHex2D,
@@ -323,6 +324,7 @@ export function addToothedPulley(mb, opts) {
     flangeThick = 1.6,
     flangeMargin = 2.2,
     boreR = 4.05,
+    boreFlatDepth = 0,
     bearingPocketR = 0,
     bearingPocketDepth = 0,
     hubR = 0,
@@ -338,7 +340,9 @@ export function addToothedPulley(mb, opts) {
 
   const flangePoly = makeCircle2D(cx, cy, flangeR, flangeSegs);
   const teethPoly = makeToothedRing2D(cx, cy, teeth, outerToothR, rootR, 0.52);
-  const borePoly = makeCircle2D(cx, cy, boreR, boreSegs);
+  const borePoly = boreFlatDepth > 0.05
+    ? makeDFlatCircle2D(cx, cy, boreR, boreFlatDepth, boreSegs)
+    : makeCircle2D(cx, cy, boreR, boreSegs);
 
   const z0 = zBase;
   const z1 = z0 + flangeThick;
