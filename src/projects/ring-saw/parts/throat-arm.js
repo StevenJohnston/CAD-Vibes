@@ -78,14 +78,19 @@ export function buildThroatArm(params, kin) {
     const zP2Bot = kin.sumpCradle.zSeat;
     const yP1Front = p1.y - rBossIdler;
     const zP1Top = Math.min(kin.pinchLow.bottomZ - 2.0, p1.z + rBossIdler);
+    const stabGuideMinY = ph.slotMinY - ph.tanY * 4.0;
+    const stabGuideMinZ = ph.slotMinZ - ph.tanZ * 4.0;
+    const stabGuideMaxY = ph.slotMaxY + ph.tanY * 4.0;
+    const stabGuideMaxZ = ph.slotMaxZ + ph.tanZ * 4.0;
+
     const yP6Front = params.includeUpperStabilizer
-      ? Math.min(p6.y - rBossIdler, ph.slotY - 9.0)
+      ? Math.min(p6.y - rBossIdler, Math.min(stabGuideMinY, stabGuideMaxY) - 4.0 - 6.5)
       : (p6.y - rBossIdler);
     const zP6Top = params.includeUpperStabilizer
-      ? Math.max(p6.z + rBossIdler + 14.0, ph.slotZMax + 12.5)
+      ? Math.max(p6.z + rBossIdler + 14.0, Math.max(stabGuideMinZ, stabGuideMaxZ) + 4.0 + 7.5)
       : (p6.z + rBossIdler + 14.0);
     const zP6Bot = params.includeUpperStabilizer
-      ? Math.min(zMouthTop, ph.slotZMin - 12.5)
+      ? Math.min(zMouthTop, Math.min(stabGuideMinZ, stabGuideMaxZ) - 4.0 - 7.0)
       : (p6.z - 10.0);
 
     // Sleek raised crown plateau around P5 tensioner + clean rear step clearing the GT2 amber knob!
@@ -316,16 +321,24 @@ export function buildThroatArm(params, kin) {
       )
     );
 
-    // 2c. Vertical M4 through-slot + outer 8.0 mm anti-rotation guide channel (+X)
+    // 2c. Blade-tangent M4 through-slot + outer 8.0 mm anti-rotation guide channel (+X)
     //     + inner flush anti-rotation M4 hex-nut channel (-X, w = 0..wCore0, zero visor interference!)
     const stabBoltSlot = params.includeUpperStabilizer
-      ? makeSlot2D(ph.slotY, ph.slotZMin, ph.slotY, ph.slotZMax, kin.m4HoleR * 2, 8)
+      ? makeSlot2D(ph.slotMinY, ph.slotMinZ, ph.slotMaxY, ph.slotMaxZ, kin.m4HoleR * 2, 8)
       : null;
     const stabNutTrack = params.includeUpperStabilizer
-      ? makeSlot2D(ph.slotY, ph.slotZMin - 2.0, ph.slotY, ph.slotZMax + 2.0, kin.m4HexAF, 10)
+      ? makeSlot2D(
+          ph.slotMinY - ph.tanY * 2.0, ph.slotMinZ - ph.tanZ * 2.0,
+          ph.slotMaxY + ph.tanY * 2.0, ph.slotMaxZ + ph.tanZ * 2.0,
+          kin.m4HexAF, 10
+        )
       : null;
     const stabGuideTrack = params.includeUpperStabilizer
-      ? makeSlot2D(ph.slotY, ph.slotZMin - 4.0, ph.slotY, ph.slotZMax + 4.0, 8.0, 10)
+      ? makeSlot2D(
+          stabGuideMinY, stabGuideMinZ,
+          stabGuideMaxY, stabGuideMaxZ,
+          8.0, 10
+        )
       : null;
 
     // 3. High-and-dry 775 DC Motor Mount (recessed wide body pocket on inner -X side,

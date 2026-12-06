@@ -32,10 +32,30 @@ const FRONT_PROFILE = [-Math.PI * 0.5, 0, Math.PI];
 const SIDE_PROFILE_NEG = [Math.PI * 0.5, -Math.PI * 0.5, 0];
 
 /**
+ * Watertight vertex-for-vertex quad loft between two matching CCW polygons at zBot -> zTop.
+ */
+function addLoftWallLoop(mb, polyBot, polyTop, zBot, zTop, invert = false) {
+  const n = polyBot.length;
+  if (n !== polyTop.length || n < 3) return;
+  for (let i = 0; i < n; i++) {
+    const nxt = (i + 1) % n;
+    const v00 = mb.addVertex(polyBot[i].x, polyBot[i].y, zBot);
+    const v01 = mb.addVertex(polyBot[nxt].x, polyBot[nxt].y, zBot);
+    const v11 = mb.addVertex(polyTop[nxt].x, polyTop[nxt].y, zTop);
+    const v10 = mb.addVertex(polyTop[i].x, polyTop[i].y, zTop);
+    if (!invert) mb.addQuadIdx(v00, v01, v11, v10);
+    else mb.addQuadIdx(v01, v00, v10, v11);
+  }
+}
+
+/**
  * Helper: Builds a watertight flat-printed pinch-bearing plate (local z = 0..thickY) with:
  *   - Front hex/washer recesses at z = 0..hexD
  *   - Left fixed M4 bore + Right horizontal M4 adjustment slot (±slotHalfTravel along X)
  *   - Rear raised bearing inner-race standoff bosses at z = thickY..thickY+standoffY (ZERO overhangs!)
+ *   - Optional `tanTilt` shears the outer contour linearly in local Y (`-z * tanTilt`) so world-horizontal
+ *     ledges (top edge, sump saddle ears, bottom edge) stay 100% horizontal while the bearing face tilts
+ *     radially to align with the curved ring blade!
  */
 function buildPinchBearingBody(mb, outerPoly, opts) {
   const {
@@ -44,11 +64,17 @@ function buildPinchBearingBody(mb, outerPoly, opts) {
     hexD,
     leftX,       // local x (= -worldX) of fixed left bearing
     rightX,      // local x (= -worldX) of slotted right bearing
-    bearingZ,    // local y (= +worldZ) of both bearings
+    bearingZ,    // local y (= tilted tangent coord) of both bearings
     m4HoleR,
     m4HexAF,
-    slotHalfTravel = 1.5
+    slotHalfTravel = 1.5,
+    tanTilt = 0
   } = opts;
+
+  const shiftY = (poly, dy) => Math.abs(dy) < 1e-7 ? poly : poly.map(p => ({ x: p.x, y: p.y + dy }));
+  const outer0 = outerPoly;
+  const outerHex = shiftY(outerPoly, -hexD * tanTilt);
+  const outerTop = shiftY(outerPoly, -thickY * tanTilt);
 
   const boreL = makeCircle2D(leftX, bearingZ, m4HoleR, 24);
   const hexL = makeHex2D(leftX, bearingZ, m4HexAF);
@@ -59,8 +85,9 @@ function buildPinchBearingBody(mb, outerPoly, opts) {
   const bossR = makeSlot2D(rightX - slotHalfTravel, bearingZ, rightX + slotHalfTravel, bearingZ, 7.6, 10);
 
   // Layer 0 [0 .. hexD]: front face with hex trap (left) + nut/washer slot recess (right)
-  mb.addTriangulatedZ(outerPoly, [hexL, recessR], 0, false);
-  mb.addWallLoop(outerPoly, 0, hexD, false);
+  mb.addTriangulatedZ(outer0, [hexL, recessR], 0, false);
+  if (Math.abs(tanTilt) > 1e-7) addLoftWallLoop(mb, outer0, outerHex, 0, hexD, false);
+  else mb.addWallLoop(outer0, 0, hexD, false);
   mb.addWallLoop(hexL, 0, hexD, true);
   mb.addWallLoop(recessR, 0, hexD, true);
 
@@ -69,12 +96,13 @@ function buildPinchBearingBody(mb, outerPoly, opts) {
   mb.addTriangulatedZ(recessR, [slotR], hexD, false);
 
   // Layer 1 [hexD .. thickY]: solid body with M4 bore (left) & M4 slot (right)
-  mb.addWallLoop(outerPoly, hexD, thickY, false);
+  if (Math.abs(tanTilt) > 1e-7) addLoftWallLoop(mb, outerHex, outerTop, hexD, thickY, false);
+  else mb.addWallLoop(outer0, hexD, thickY, false);
   mb.addWallLoop(boreL, hexD, thickY, true);
   mb.addWallLoop(slotR, hexD, thickY, true);
 
   // Top face of main body at z = thickY EXCLUDING the two raised boss footprints (exact edge matching!)
-  mb.addTriangulatedZ(outerPoly, [bossL, bossR], thickY, true);
+  mb.addTriangulatedZ(outerTop, [bossL, bossR], thickY, true);
 
   // Layer 2 [thickY .. thickY + standoffY]: two raised inner-race standoff bosses (pure upward islands!)
   const zTop = thickY + standoffY;
@@ -97,10 +125,11 @@ export function buildBladeGuides(params, kin) {
   const vGuideSpinRatio = (kin.driveBeltPulleyR / kin.vGuideContactR) * (kin.bladeInnerR / kin.bladeR);
 
   // =========================================================================
-  // 1. PRINTABLE: Fixed Under-Table Twin Pinch-Bearing Bridge (2x 624-2RS)
-  //    Drops flush into the left & right top-rim saddle notches of 01_water_sump_base.stl
-  //    right below the worktable slot. Reacts lateral (+/-X) cutting forces straight into
-  //    compression against both monolithic sump walls!
+  // 1. PRINTABLE: Fixed Under-Table Twin Pinch-Bearing Bridge (2x 624ZZ)
+  //    Tilted radially by pl.tiltRad (~+12.6 deg) so the 624ZZ bearings point straight
+  //    at the ring center and roll 100% tangent to the blade with ZERO axial friction!
+  //    Slides cleanly into the matching angled top-rim saddle notches of 01_water_sump_base.stl
+  //    while keeping its top, saddle ears, and bottom edge 100% world-horizontal!
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
@@ -111,20 +140,22 @@ export function buildBladeGuides(params, kin) {
     const xInnerR = kin.sumpInnerMaxX - tol;
     const xOuterR = kin.sumpRightOuterX - 0.15;
 
-    const zTop = kin.tableBottomZ - 0.15;
-    const zSaddle = pl.saddleZ + 0.15;
-    const zBot = pl.bottomZ;
+    // Project world-horizontal planes onto the front face (z_local = 0) of the tilted bridge frame
+    const yAtFront = (zWorld) => (zWorld - pl.originZ) / pl.cos;
+    const yTop0 = yAtFront(kin.tableBottomZ - 0.15);
+    const ySaddle0 = yAtFront(pl.saddleZ + 0.15);
+    const yBot0 = yAtFront(pl.bottomZ);
 
-    // Remember FRONT_PROFILE maps x_local = -X_saw, y_local = +Z_saw!
+    // Tilted FRONT_PROFILE maps x_local = -X_saw, y_local = tangent along blade, z_local = radial toward ring center!
     const bridgePoly = ensureCCW2D([
-      { x: -xOuterR, y: zTop },
-      { x: -xOuterL, y: zTop },
-      { x: -xOuterL, y: zSaddle },
-      { x: -xInnerL, y: zSaddle },
-      { x: -xInnerL, y: zBot },
-      { x: -xInnerR, y: zBot },
-      { x: -xInnerR, y: zSaddle },
-      { x: -xOuterR, y: zSaddle }
+      { x: -xOuterR, y: yTop0 },
+      { x: -xOuterL, y: yTop0 },
+      { x: -xOuterL, y: ySaddle0 },
+      { x: -xInnerL, y: ySaddle0 },
+      { x: -xInnerL, y: yBot0 },
+      { x: -xInnerR, y: yBot0 },
+      { x: -xInnerR, y: ySaddle0 },
+      { x: -xOuterR, y: ySaddle0 }
     ]);
 
     buildPinchBearingBody(mb, bridgePoly, {
@@ -133,16 +164,17 @@ export function buildBladeGuides(params, kin) {
       hexD: 3.4,
       leftX: -pl.xLeft,
       rightX: -pl.xRight,
-      bearingZ: pl.z,
+      bearingZ: 0,
       m4HoleR: kin.m4HoleR,
       m4HexAF: kin.m4HexAF,
-      slotHalfTravel: 1.5
+      slotHalfTravel: 1.5,
+      tanTilt: pl.tan
     });
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
       id: 'under_table_pinch_bridge',
-      name: 'Under-Table Twin Pinch-Bearing Bridge (2× 624ZZ)',
+      name: `Under-Table Radially Aligned Pinch Bridge (2× 624ZZ, ${pl.tiltDeg.toFixed(1)}°)`,
       category: 'guides',
       filename: '14_under_table_pinch_bridge.stl',
       mesh: mb,
@@ -152,42 +184,42 @@ export function buildBladeGuides(params, kin) {
       roughness: 0.36,
       metalness: 0.14,
       assemblyTransform: {
-        position: [0, pl.bridgeFrontY, 0],
-        rotation: FRONT_PROFILE
+        position: [0, pl.originY, pl.originZ],
+        rotation: [-Math.PI * 0.5 + pl.tiltRad, 0, Math.PI]
       },
       explodedOffset: [0, -48, -14],
-      printOrientationNote: 'Print flat on Z=0 (front face down, raised bearing standoffs UP — ZERO supports!). Drops flush into the sump top-rim saddle notches beneath the worktable.'
+      printOrientationNote: `Print flat on Z=0 (front face down, raised bearing standoffs UP — ZERO supports!). Outer walls slope ${pl.tiltDeg.toFixed(1)}° so the 624ZZ axles point directly at the ring center for pure-tangent zero-friction rolling when dropped into the angled sump saddle notches.`
     }));
   }
 
   // =========================================================================
-  // 2. PRINTABLE (Optional): Height-Adjustable Upper Blade Stabilizer System
-  //    - 15a_upper_stabilizer_clamp.stl (slides vertically on P6 horn + traps foot T-head)
-  //    - 15b_upper_stabilizer_foot.stl  (2x 624-2RS pinch bearings hovering just above glass!)
+  // 2. PRINTABLE (Optional): Height-Adjustable Tangent-Tracking Upper Blade Stabilizer
+  //    - 15a_upper_stabilizer_clamp.stl (slides along tilted blade-tangent slot + traps foot T-head)
+  //    - 15b_upper_stabilizer_foot.stl  (2x 624ZZ pinch bearings radially aligned to ring center!)
   //    - 15c_stabilizer_lock_knob.stl   (knurled M4 tool-free height lock thumbscrew)
   // =========================================================================
   if (params.includeUpperStabilizer) {
     const ph = kin.pinchHigh;
-    const armSpanZ = kin.p6.z - ph.nomZ; // Fixed printed arm height (invariant as stabilizer slides!)
+    const armSpanS = ph.armSpanS; // Fixed printed arm span along the tilted blade tangent!
     const footHeadHalfZ = 11.5;
     const stemInnerX = kin.spineOuterX + 0.35;
     const stemOuterX = stemInnerX + kin.stabStemWidth;
     const tHeadOuterX = stemOuterX + 3.25;
 
     // 2a. Upper Stabilizer Foot (15b_upper_stabilizer_foot.stl)
-    //     Built with local y = 0 at bearing centerline so assemblyTransform slides cleanly to ph.z!
+    //     Built with local y = 0 at tilted bearing centerline so assemblyTransform tracks along the blade tangent!
     {
       const mb = new ManifoldMeshBuilder();
       const forkLeftX = ph.xLeft - 7.5;
       const forkBotZ = -7.3;
       const forkTopZ = +7.3;
-      const headBotZ = armSpanZ - footHeadHalfZ;
-      const headTopZ = armSpanZ + footHeadHalfZ;
+      const headBotZ = armSpanS - footHeadHalfZ;
+      const headTopZ = armSpanS + footHeadHalfZ;
       // Generous 45-deg structural knee gusset clearing right pinch bearing cleanly
       const cornerArmX = Math.max(ph.xRight + 6.8, stemInnerX - 11.5);
       const gussetRise = Math.max(5.5, stemInnerX - cornerArmX);
 
-      // Outer L-profile + top T-head in (x_local = -X_saw, y_local = Z_saw - ph.z)
+      // Outer L-profile + top T-head in (x_local = -X_saw, y_local = tangent coord along blade)
       const footPoly = ensureCCW2D([
         { x: -forkLeftX, y: forkBotZ },
         { x: -stemOuterX, y: forkBotZ },
@@ -215,7 +247,7 @@ export function buildBladeGuides(params, kin) {
 
       parts.push(createPart({
         id: 'upper_stabilizer_foot',
-        name: 'Adjustable Upper Blade Stabilizer Foot (2× 624ZZ)',
+        name: `Adjustable Radially Aligned Upper Stabilizer Foot (2× 624ZZ, ${Math.abs(ph.tiltDeg).toFixed(1)}°)`,
         category: 'guides',
         filename: '15b_upper_stabilizer_foot.stl',
         mesh: mb,
@@ -225,34 +257,35 @@ export function buildBladeGuides(params, kin) {
         roughness: 0.36,
         metalness: 0.14,
         assemblyTransform: {
-          position: [0, ph.frontY, ph.z],
-          rotation: FRONT_PROFILE
+          position: [0, ph.originY, ph.originZ],
+          rotation: [-Math.PI * 0.5 + ph.tiltRad, 0, Math.PI]
         },
         explodedOffset: [-42, -74, 24],
-        printOrientationNote: 'Print flat on Z=0 (front face down, raised bearing standoffs UP — ZERO supports!). Slide down to hover 2–4 mm above your glass for maximum lateral stiffness.'
+        printOrientationNote: `Print flat on Z=0 (front face down, raised bearing standoffs UP — ZERO supports!). Tilted ${Math.abs(ph.tiltDeg).toFixed(1)}° along the ring tangent so the 624ZZ pinch bearings roll inline with the blade and track the ring curve as height adjusts.`
       }));
     }
 
     // 2b. Upper Stabilizer Clamp Block (15a_upper_stabilizer_clamp.stl)
     //     Prints flat on its +X outer backplate (w = 0..18.5 mm, ZERO overhangs, ZERO supports!)
-    //     Traps 15b's T-head positively on all 6 axes and rides cleanly in cframe_drive_spine's vertical slot!
+    //     Traps 15b's T-head positively on all 6 axes and rides cleanly in cframe_drive_spine's tilted tangent slot!
     {
       const mb = new ManifoldMeshBuilder();
       const capT = 4.0;
       const shoulderDepth = 3.2;                   // Captures tHeadOuterX..stemOuterX shoulder + clearance
       const stemDepth = kin.stabStemWidth + 0.5;   // Captures reinforced 9.2 mm vertical stem + clearance
-      const keyDepth = 4.0;                        // Anti-rotation guide key sliding inside cframe_drive_spine's slot!
+      const keyDepth = 4.0;                        // Anti-rotation guide key sliding inside cframe_drive_spine's tilted slot!
       const w1 = capT;
       const w2 = w1 + shoulderDepth;
       const w3 = w2 + stemDepth;
       const w4 = w3 + keyDepth;
       const clampOuterX = kin.stabClampOuterX;     // w = w3 sits flush against spineOuterX!
 
-      // Local (u = -Y_saw, v = Z_saw - clampZ) because SIDE_PROFILE_NEG maps (u, v, w) -> (-w, -u, +v)!
-      const uFrontEar = -(ph.slotY - 6.0);
-      const uBackWall = -(ph.backY + 4.2);
-      const uPockFront = -(ph.frontY - tol);
-      const uPockBack = -(ph.backY + tol);
+      // Centered on the clamp bolt (u = 0, v = 0) in tilted SIDE_PROFILE_NEG frame:
+      //   rotation = [PI/2 + tiltRad, -PI/2, 0] maps (-u) -> +R_hat (front->back), (+v) -> +T_hat (up along blade), (+w) -> -X_saw!
+      const uFrontEar = +6.0;
+      const uPockFront = -(ph.slotFrontOffset - tol);
+      const uPockBack = -(ph.slotFrontOffset + ph.thickY + tol);
+      const uBackWall = -(ph.slotFrontOffset + ph.thickY + 4.2);
       const vBot = -(footHeadHalfZ + 4.0);
       const vTop = +(footHeadHalfZ + 4.0);
       const vPockBot = -(footHeadHalfZ + tol);
@@ -300,11 +333,11 @@ export function buildBladeGuides(params, kin) {
         { x: uPockBack, y: vPockBot }
       ]);
 
-      // Anti-rotation guide key on Layer 2 (w3..w4), centered on M4 bolt at (-ph.slotY, 0)
-      const keyW = 7.4; // Slides smoothly inside 8.0 mm slot in cframe_drive_spine!
+      // Anti-rotation guide key on Layer 2 (w3..w4), centered on M4 bolt at (0, 0)
+      const keyW = 7.4; // Slides smoothly inside 8.0 mm tilted slot in cframe_drive_spine!
       const keyH = 20.0; // Tall 20 mm key resists lateral twisting torque from side-cutting!
-      const keyPoly = makeRoundedRect2D(-ph.slotY, 0, keyW, keyH, 1.5, 4);
-      const boltHole = makeCircle2D(-ph.slotY, 0, kin.m4HoleR, 24);
+      const keyPoly = makeRoundedRect2D(0, 0, keyW, keyH, 1.5, 4);
+      const boltHole = makeCircle2D(0, 0, kin.m4HoleR, 24);
 
       // Layer 0 [0 .. w1]: Solid outer backplate
       mb.addTriangulatedZ(outerClosed, [boltHole], 0, false);
@@ -322,7 +355,7 @@ export function buildBladeGuides(params, kin) {
       // Step at w2: bottom stem exit opens (upward-facing ledge in +w — zero overhang!)
       mb.addTriangulatedZ(stemExitRect, [], w2, true);
 
-      // Layer 1b [w2 .. w3]: Open-bottom channel allowing foot vertical stem to exit downward
+      // Layer 1b [w2 .. w3]: Open-bottom channel allowing foot stem to exit downward along tangent
       mb.addWallLoop(outerStemOpen, w2, w3, false);
       mb.addWallLoop(boltHole, w2, w3, true);
 
@@ -338,7 +371,7 @@ export function buildBladeGuides(params, kin) {
 
       parts.push(createPart({
         id: 'upper_stabilizer_clamp',
-        name: 'Upper Stabilizer Vertical Slide Clamp',
+        name: 'Upper Stabilizer Tangent-Slide Clamp',
         category: 'guides',
         filename: '15a_upper_stabilizer_clamp.stl',
         mesh: mb,
@@ -348,11 +381,11 @@ export function buildBladeGuides(params, kin) {
         roughness: 0.38,
         metalness: 0.14,
         assemblyTransform: {
-          position: [clampOuterX, 0, ph.clampZ],
-          rotation: SIDE_PROFILE_NEG
+          position: [clampOuterX, ph.clampY, ph.clampZ],
+          rotation: [Math.PI * 0.5 + ph.tiltRad, -Math.PI * 0.5, 0]
         },
         explodedOffset: [54, -22, 22],
-        printOrientationNote: 'Print flat on Z=0 (outer clamp plate down, T-pocket and anti-rotation guide key facing UP — ZERO supports!). Locks the stabilizer foot against the C-frame spine.'
+        printOrientationNote: 'Print flat on Z=0 (outer clamp plate down, T-pocket and anti-rotation guide key facing UP — ZERO supports!). Locks the tilted stabilizer foot cleanly into the blade-tangent slide track on the C-frame spine.'
       }));
     }
 
@@ -386,11 +419,11 @@ export function buildBladeGuides(params, kin) {
         roughness: 0.38,
         metalness: 0.12,
         assemblyTransform: {
-          position: [clampOuterX + 11.5, ph.slotY, ph.clampZ],
+          position: [clampOuterX + 11.5, ph.clampY, ph.clampZ],
           rotation: [0, -Math.PI * 0.5, 0]
         },
         explodedOffset: [86, -22, 22],
-        printOrientationNote: 'Print flat on Z=0. Press an M4×45 hex bolt head into the hexagonal socket for tool-free stabilizer height adjustment (M4 hex nut sits flush inside the spine slot).'
+        printOrientationNote: 'Print flat on Z=0. Press an M4×45 hex bolt head into the hexagonal socket for tool-free stabilizer height adjustment (M4 hex nut sits flush inside the tilted spine slot).'
       }));
     }
   }
@@ -604,14 +637,17 @@ export function buildBladeGuides(params, kin) {
   }
 
   // =========================================================================
-  // 5. NON-PRINTED REFERENCE: 7x Standard 624ZZ Bearings (4x Pinch + 3x Inside V-Rollers)
+  // 5. NON-PRINTED REFERENCE: 7x Standard 624ZZ Bearings (4x Radially Aligned Pinch + 3x Inside V-Rollers)
   //    (All M4 bolts & Nyloc/hex nuts are rendered in fasteners.js)
   // =========================================================================
-  const addPinchPairRefs = (prefix, label, xL, xR, bearingCenterY, zPos, expBase) => {
-    const yStart = bearingCenterY - kin.pinchBearingW * 0.5;
+  const addPinchPairRefs = (prefix, label, cfg, thickY, expBase) => {
+    const startDist = thickY + cfg.standoffY;
+    const yStart = cfg.originY + startDist * cfg.cos;
+    const zStart = cfg.originZ + startDist * cfg.sin;
+    const rot = [-Math.PI * 0.5 + cfg.tiltRad, 0, 0];
     const specs = [
-      { side: 'l', tag: 'Left',  x: xL, spin: +pinchSpinRatio, expX: -12 },
-      { side: 'r', tag: 'Right', x: xR, spin: -pinchSpinRatio, expX: +12 }
+      { side: 'l', tag: 'Left',  x: cfg.xLeft,  spin: +pinchSpinRatio, expX: -12 },
+      { side: 'r', tag: 'Right', x: cfg.xRight, spin: -pinchSpinRatio, expX: +12 }
     ];
 
     specs.forEach(({ side, tag, x, spin, expX }) => {
@@ -622,7 +658,7 @@ export function buildBladeGuides(params, kin) {
 
       parts.push(createPart({
         id: `ref_pinch_bearing_${prefix}_${side}`,
-        name: `${label} ${tag} Pinch Bearing (624ZZ)`,
+        name: `${label} ${tag} Pinch Bearing (624ZZ, ${cfg.tiltDeg.toFixed(1)}° radial)`,
         category: 'hardware',
         filename: `ref_pinch_bearing_${prefix}_${side}.stl`,
         mesh: mb,
@@ -632,8 +668,8 @@ export function buildBladeGuides(params, kin) {
         roughness: 0.22,
         metalness: 0.88,
         assemblyTransform: {
-          position: [x, yStart, zPos],
-          rotation: [-Math.PI * 0.5, 0, 0]
+          position: [x, yStart, zStart],
+          rotation: rot
         },
         explodedOffset: [expBase[0] + expX, expBase[1] + 8, expBase[2]],
         animation: {
@@ -645,27 +681,22 @@ export function buildBladeGuides(params, kin) {
     });
   };
 
-  // Under-table 624ZZ pinch pair
+  // Under-table 624ZZ pinch pair (radially aligned!)
   addPinchPairRefs(
     'low',
     'Under-Table',
-    kin.pinchLow.xLeft,
-    kin.pinchLow.xRight,
-    kin.pinchLow.bearingCenterY,
-    kin.pinchLow.z,
+    kin.pinchLow,
+    kin.pinchLow.bridgeThickY,
     [0, -48, -14]
   );
 
-  // Adjustable upper stabilizer 624ZZ pinch pair
+  // Adjustable upper stabilizer 624ZZ pinch pair (radially aligned!)
   if (params.includeUpperStabilizer) {
-    const ph = kin.pinchHigh;
     addPinchPairRefs(
       'high',
       'Upper Stabilizer',
-      ph.xLeft,
-      ph.xRight,
-      ph.bearingCenterY,
-      ph.z,
+      kin.pinchHigh,
+      kin.pinchHigh.thickY,
       [-42, -74, 24]
     );
   }

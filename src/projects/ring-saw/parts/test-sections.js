@@ -1472,7 +1472,7 @@ function buildTestSection4MotorAndGt2(params, kin) {
 }
 
 // =========================================================================
-// T5 · Blade Guidance Stack: Pinch Bridge, 45° Throat Insert & Blade Arc Kit
+// T5 · Blade Guidance Stack: Radially Aligned Pinch Bridge, 45° Throat Insert & Blade Arc Kit
 // =========================================================================
 function buildTestSection5BladeGuides(params, kin) {
   const items = [];
@@ -1484,10 +1484,15 @@ function buildTestSection5BladeGuides(params, kin) {
   const innerSpanHalf = Math.max(24.0, kin.pinchAxisX + kin.pinchBearingR + 6.5);
   const wallW = Math.max(4.5, kin.wallT || params.wallThickness || 4.0);
   const outerSpanHalf = innerSpanHalf + wallW;
-  const standH = 19.0;
-  const bridgeH = 16.0;
-  const bearingCenterY = -(pl.bridgeThickY * 0.5 + pl.standoffY + kin.pinchBearingW * 0.5);
-  const bearingCenterZ = standH - bridgeH * 0.5;
+  const standH = Math.ceil((kin.tableBottomZ - pl.bottomZ) + 4.5);
+  const dzShift = standH - kin.tableBottomZ;
+  const dyShift = -0.5 * (pl.frontYAtTop + pl.backYAtSaddle);
+  const tolY = tol / pl.cos;
+  const yNMinBot = pl.frontYAtSaddle - tolY + dyShift;
+  const yNMaxBot = pl.backYAtSaddle + tolY + dyShift;
+  const yNMinTop = pl.frontYAtTop - tolY + dyShift;
+  const yNMaxTop = pl.backYAtTop + tolY + dyShift;
+  const yDeckCenter = kin.frontCutY + dyShift;
 
   // 1. Mini Worktable Deck Slice with EXACT 45° Beveled Top-Drop Throat Pocket!
   {
@@ -1545,7 +1550,7 @@ function buildTestSection5BladeGuides(params, kin) {
       mesh: mb,
       color: 0x64748b,
       cutawayGroup: true,
-      assemblyTransform: { position: [0, bearingCenterY, standH + tH], rotation: [0, Math.PI, 0] },
+      assemblyTransform: { position: [0, yDeckCenter, standH + tH], rotation: [0, Math.PI, 0] },
       explodedOffset: [0, 0, 38],
       printOrientationNote: 'Mirrors 02_removable_worktable 45° beveled throat pocket.'
     }));
@@ -1564,7 +1569,7 @@ function buildTestSection5BladeGuides(params, kin) {
     const y1Top = y1Low + ti.brimPadY;
     const xLow = ti.innerHW - tol;
     const xTop = ti.outerHW - tol;
-    const ySlotEnd = 0;
+    const ySlotEnd = -3.6;
 
     const topPoly = ensureCCW2D([
       { x: -xTop, y: y0Top }, { x: xTop, y: y0Top },
@@ -1590,51 +1595,56 @@ function buildTestSection5BladeGuides(params, kin) {
       name: `45° Top-Drop Throat Insert (${(kHW * 2).toFixed(1)} mm kerf)`,
       mesh: mb,
       color: 0xf59e0b,
-      assemblyTransform: { position: [0, bearingCenterY, standH + kin.tableThickness], rotation: [0, Math.PI, 0] },
+      assemblyTransform: { position: [0, yDeckCenter, standH + kin.tableThickness], rotation: [0, Math.PI, 0] },
       explodedOffset: [0, 0, 66],
       printOrientationNote: 'Drops from ABOVE into the 45° bevel seat so glass cutting pressure locks it tightly.'
     }));
   }
 
-  // 3. Compact Under-Table Twin Pinch-Bearing Bridge
+  // 3. Compact Radially Aligned Under-Table Twin Pinch-Bearing Bridge (exact tiltRad!)
   {
     const mb = new ManifoldMeshBuilder();
     const xOuterL = -outerSpanHalf + 0.15;
     const xInnerL = -innerSpanHalf + tol;
     const xInnerR = +innerSpanHalf - tol;
     const xOuterR = +outerSpanHalf - 0.15;
-    const saddleDrop = pl.saddleDepth;
-    const zTop = bridgeH * 0.5;
-    const zSaddle = zTop - saddleDrop + 0.15;
-    const zBot = -bridgeH * 0.5;
 
-    const bridgePoly = ensureCCW2D([
-      { x: xOuterL, y: zSaddle }, { x: xInnerL, y: zSaddle },
-      { x: xInnerL, y: zBot }, { x: xInnerR, y: zBot },
-      { x: xInnerR, y: zSaddle }, { x: xOuterR, y: zSaddle },
-      { x: xOuterR, y: zTop }, { x: xOuterL, y: zTop }
+    const yAtFront = (zWorld) => (zWorld - pl.originZ) / pl.cos;
+    const yTop0 = yAtFront(kin.tableBottomZ - 0.15);
+    const ySaddle0 = yAtFront(pl.saddleZ + 0.15);
+    const yBot0 = yAtFront(pl.bottomZ);
+
+    const bridgePoly0 = ensureCCW2D([
+      { x: -xOuterR, y: yTop0 }, { x: -xOuterL, y: yTop0 },
+      { x: -xOuterL, y: ySaddle0 }, { x: -xInnerL, y: ySaddle0 },
+      { x: -xInnerL, y: yBot0 }, { x: -xInnerR, y: yBot0 },
+      { x: -xInnerR, y: ySaddle0 }, { x: -xOuterR, y: ySaddle0 }
     ]);
+    const shiftY = (poly, dy) => poly.map(p => ({ x: p.x, y: p.y + dy }));
 
     const hexD = 3.4;
     const thickY = pl.bridgeThickY;
     const zBossTop = thickY + pl.standoffY;
-    const boreL = makeCircle2D(-kin.pinchAxisX, 0, kin.m4HoleR, 24);
-    const hexL = makeHex2D(-kin.pinchAxisX, 0, kin.m4HexAF);
-    const bossL = makeCircle2D(-kin.pinchAxisX, 0, 3.8, 24);
-    const slotR = makeSlot2D(kin.pinchAxisX - 1.5, 0, kin.pinchAxisX + 1.5, 0, kin.m4HoleR * 2, 8);
-    const recR = makeSlot2D(kin.pinchAxisX - 1.5, 0, kin.pinchAxisX + 1.5, 0, kin.m4HexAF + 0.4, 8);
-    const bossR = makeSlot2D(kin.pinchAxisX - 1.5, 0, kin.pinchAxisX + 1.5, 0, 7.6, 8);
+    const bridgePolyHex = shiftY(bridgePoly0, -hexD * pl.tan);
+    const bridgePolyTop = shiftY(bridgePoly0, -thickY * pl.tan);
 
-    mb.addTriangulatedZ(bridgePoly, [hexL, recR], 0, false);
-    mb.addWallLoop(bridgePoly, 0, hexD, false);
+    const boreL = makeCircle2D(-pl.xLeft, 0, kin.m4HoleR, 24);
+    const hexL = makeHex2D(-pl.xLeft, 0, kin.m4HexAF);
+    const bossL = makeCircle2D(-pl.xLeft, 0, 3.8, 24);
+    const slotR = makeSlot2D(-pl.xRight - 1.5, 0, -pl.xRight + 1.5, 0, kin.m4HoleR * 2, 8);
+    const recR = makeSlot2D(-pl.xRight - 1.5, 0, -pl.xRight + 1.5, 0, kin.m4HexAF + 0.4, 8);
+    const bossR = makeSlot2D(-pl.xRight - 1.5, 0, -pl.xRight + 1.5, 0, 7.6, 8);
+
+    mb.addTriangulatedZ(bridgePoly0, [hexL, recR], 0, false);
+    addLoftWallLoop(mb, bridgePoly0, bridgePolyHex, 0, hexD, false);
     mb.addWallLoop(hexL, 0, hexD, true);
     mb.addWallLoop(recR, 0, hexD, true);
     mb.addTriangulatedZ(hexL, [boreL], hexD, false);
     mb.addTriangulatedZ(recR, [slotR], hexD, false);
-    mb.addWallLoop(bridgePoly, hexD, thickY, false);
+    addLoftWallLoop(mb, bridgePolyHex, bridgePolyTop, hexD, thickY, false);
     mb.addWallLoop(boreL, hexD, thickY, true);
     mb.addWallLoop(slotR, hexD, thickY, true);
-    mb.addTriangulatedZ(bridgePoly, [bossL, bossR], thickY, true);
+    mb.addTriangulatedZ(bridgePolyTop, [bossL, bossR], thickY, true);
     mb.addWallLoop(bossL, thickY, zBossTop, false);
     mb.addWallLoop(boreL, thickY, zBossTop, true);
     mb.addTriangulatedZ(bossL, [boreL], zBossTop, true);
@@ -1646,20 +1656,21 @@ function buildTestSection5BladeGuides(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't5_pinch_bridge',
-      name: 'Under-Table Twin Pinch-Bearing Bridge (2× 624ZZ)',
+      name: `Under-Table Radially Aligned Pinch Bridge (2× 624ZZ, ${pl.tiltDeg.toFixed(1)}°)`,
       mesh: mb,
       color: 0x10b981,
-      assemblyTransform: { position: [0, pl.bridgeThickY * 0.5, bearingCenterZ], rotation: [Math.PI * 0.5, 0, 0] },
-      explodedOffset: [0, 0, 18],
-      printOrientationNote: 'Drops into the saddle stand notches; left bearing is fixed, right bearing slides ±1.5 mm.'
+      assemblyTransform: {
+        position: [0, pl.originY + dyShift, pl.originZ + dzShift],
+        rotation: [-Math.PI * 0.5 + pl.tiltRad, 0, Math.PI]
+      },
+      explodedOffset: [0, -14, 18],
+      printOrientationNote: `Tilted ${pl.tiltDeg.toFixed(1)}° to point 624ZZ axles straight at ring center; slides cleanly into the angled saddle stand notches.`
     }));
   }
 
-  // 4. Mini Sump-Rim Saddle Stand
+  // 4. Mini Sump-Rim Angled Saddle Stand
   {
     const mb = new ManifoldMeshBuilder();
-    const standD = pl.bridgeThickY + 2 * tol + 11.0;
-    const notchHalfY = pl.bridgeThickY * 0.5 + tol;
     const zNotchBot = standH - pl.saddleDepth;
     const floorH = 3.0;
 
@@ -1667,36 +1678,43 @@ function buildTestSection5BladeGuides(params, kin) {
     const xLIn = -innerSpanHalf;
     const xROut = +outerSpanHalf;
     const xRIn = +innerSpanHalf;
-    const y0 = -standD * 0.5;
-    const y1 = +standD * 0.5;
+    const y0 = Math.min(yNMinBot, yNMinTop) - 6.0;
+    const y1 = Math.max(yNMaxBot, yNMaxTop) + 6.0;
 
-    const postLF = ensureCCW2D([{ x: xLOut, y: y0 }, { x: xLIn, y: y0 }, { x: xLIn, y: -notchHalfY }, { x: xLOut, y: -notchHalfY }]);
-    const postLB = ensureCCW2D([{ x: xLOut, y: notchHalfY }, { x: xLIn, y: notchHalfY }, { x: xLIn, y: y1 }, { x: xLOut, y: y1 }]);
-    const postRF = ensureCCW2D([{ x: xRIn, y: y0 }, { x: xROut, y: y0 }, { x: xROut, y: -notchHalfY }, { x: xRIn, y: -notchHalfY }]);
-    const postRB = ensureCCW2D([{ x: xRIn, y: notchHalfY }, { x: xROut, y: notchHalfY }, { x: xROut, y: y1 }, { x: xRIn, y: y1 }]);
-    const notchL = ensureCCW2D([{ x: xLOut, y: -notchHalfY }, { x: xLIn, y: -notchHalfY }, { x: xLIn, y: notchHalfY }, { x: xLOut, y: notchHalfY }]);
-    const notchR = ensureCCW2D([{ x: xRIn, y: -notchHalfY }, { x: xROut, y: -notchHalfY }, { x: xROut, y: notchHalfY }, { x: xRIn, y: notchHalfY }]);
+    const makePost = (xa, xb, ya, yb) => ensureCCW2D([
+      { x: xa, y: ya }, { x: xb, y: ya }, { x: xb, y: yb }, { x: xa, y: yb }
+    ]);
+    const postLFBot = makePost(xLOut, xLIn, y0, yNMinBot);
+    const postLFTop = makePost(xLOut, xLIn, y0, yNMinTop);
+    const postLBBot = makePost(xLOut, xLIn, yNMaxBot, y1);
+    const postLBTop = makePost(xLOut, xLIn, yNMaxTop, y1);
+    const postRFBot = makePost(xRIn, xROut, y0, yNMinBot);
+    const postRFTop = makePost(xRIn, xROut, y0, yNMinTop);
+    const postRBBot = makePost(xRIn, xROut, yNMaxBot, y1);
+    const postRBTop = makePost(xRIn, xROut, yNMaxTop, y1);
+    const notchL = makePost(xLOut, xLIn, yNMinBot, yNMaxBot);
+    const notchR = makePost(xRIn, xROut, yNMinBot, yNMaxBot);
 
     const baseSplit = ensureCCW2D([
       { x: xLOut, y: y0 }, { x: xLIn, y: y0 }, { x: xRIn, y: y0 }, { x: xROut, y: y0 },
-      { x: xROut, y: -notchHalfY }, { x: xROut, y: notchHalfY }, { x: xROut, y: y1 },
+      { x: xROut, y: yNMinBot }, { x: xROut, y: yNMaxBot }, { x: xROut, y: y1 },
       { x: xRIn, y: y1 }, { x: xLIn, y: y1 }, { x: xLOut, y: y1 },
-      { x: xLOut, y: notchHalfY }, { x: xLOut, y: -notchHalfY }
+      { x: xLOut, y: yNMaxBot }, { x: xLOut, y: yNMinBot }
     ]);
     const wallLSplit = ensureCCW2D([
       { x: xLOut, y: y0 }, { x: xLIn, y: y0 },
-      { x: xLIn, y: -notchHalfY }, { x: xLIn, y: notchHalfY }, { x: xLIn, y: y1 },
-      { x: xLOut, y: y1 }, { x: xLOut, y: notchHalfY }, { x: xLOut, y: -notchHalfY }
+      { x: xLIn, y: yNMinBot }, { x: xLIn, y: yNMaxBot }, { x: xLIn, y: y1 },
+      { x: xLOut, y: y1 }, { x: xLOut, y: yNMaxBot }, { x: xLOut, y: yNMinBot }
     ]);
     const wallRSplit = ensureCCW2D([
       { x: xRIn, y: y0 }, { x: xROut, y: y0 },
-      { x: xROut, y: -notchHalfY }, { x: xROut, y: notchHalfY }, { x: xROut, y: y1 },
-      { x: xRIn, y: y1 }, { x: xRIn, y: notchHalfY }, { x: xRIn, y: -notchHalfY }
+      { x: xROut, y: yNMinBot }, { x: xROut, y: yNMaxBot }, { x: xROut, y: y1 },
+      { x: xRIn, y: y1 }, { x: xRIn, y: yNMaxBot }, { x: xRIn, y: yNMinBot }
     ]);
     const floorCenterSplit = ensureCCW2D([
       { x: xLIn, y: y0 }, { x: xRIn, y: y0 },
-      { x: xRIn, y: -notchHalfY }, { x: xRIn, y: notchHalfY }, { x: xRIn, y: y1 },
-      { x: xLIn, y: y1 }, { x: xLIn, y: notchHalfY }, { x: xLIn, y: -notchHalfY }
+      { x: xRIn, y: yNMinBot }, { x: xRIn, y: yNMaxBot }, { x: xRIn, y: y1 },
+      { x: xLIn, y: y1 }, { x: xLIn, y: yNMaxBot }, { x: xLIn, y: yNMinBot }
     ]);
 
     mb.addTriangulatedZ(baseSplit, [], 0, false);
@@ -1706,26 +1724,31 @@ function buildTestSection5BladeGuides(params, kin) {
     mb.addWallLoop(wallRSplit, floorH, zNotchBot, false);
     mb.addTriangulatedZ(notchL, [], zNotchBot, true);
     mb.addTriangulatedZ(notchR, [], zNotchBot, true);
-    [postLF, postLB, postRF, postRB].forEach(p => {
-      mb.addWallLoop(p, zNotchBot, standH, false);
-      mb.addTriangulatedZ(p, [], standH, true);
+    [
+      [postLFBot, postLFTop],
+      [postLBBot, postLBTop],
+      [postRFBot, postRFTop],
+      [postRBBot, postRBTop]
+    ].forEach(([pBot, pTop]) => {
+      addLoftWallLoop(mb, pBot, pTop, zNotchBot, standH, false);
+      mb.addTriangulatedZ(pTop, [], standH, true);
     });
     mb.ensureOutwardWinding();
     items.push(mb);
 
     subParts.push(makeKitSubPart({
       id: 't5_saddle_stand',
-      name: 'Mini Sump-Rim Saddle Stand',
+      name: `Mini Sump-Rim Angled Saddle Stand (${pl.tiltDeg.toFixed(1)}°)`,
       mesh: mb,
       color: 0x334155,
       cutawayGroup: true,
       assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
       explodedOffset: [0, 0, -10],
-      printOrientationNote: 'Mirrors the top-rim saddle notches of 01_water_sump_base.'
+      printOrientationNote: 'Mirrors the angled top-rim saddle notches of 01_water_sump_base.'
     }));
   }
 
-  // 5. 55° Curved Mock Blade Test Arc + 2× Ref 624ZZ Pinch Bearings + Bolts!
+  // 5. 55° Curved Mock Blade Test Arc + 2× Radially Aligned Ref 624ZZ Pinch Bearings + Bolts!
   {
     const mb = new ManifoldMeshBuilder();
     const rOut = kin.bladeR;
@@ -1735,49 +1758,58 @@ function buildTestSection5BladeGuides(params, kin) {
     const segs = 28;
     const pts = [];
     for (let i = 0; i <= segs; i++) {
-      const a = -aHalf + (i / segs) * (2 * aHalf);
+      const a = Math.PI - aHalf + (i / segs) * (2 * aHalf);
       pts.push({ x: Math.cos(a) * rOut, y: Math.sin(a) * rOut });
     }
     for (let i = segs; i >= 0; i--) {
-      const a = -aHalf + (i / segs) * (2 * aHalf);
+      const a = Math.PI - aHalf + (i / segs) * (2 * aHalf);
       pts.push({ x: Math.cos(a) * rIn, y: Math.sin(a) * rIn });
     }
     mb.addExtrudedPolygonWithHoles(ensureCCW2D(pts), [], 0, kin.bladeThickness);
     mb.ensureOutwardWinding();
     items.push(mb);
 
-    // Orient arc vertically on X=0 passing dead-center through pinch bearings & throat kerf!
-    // SIDE_PROFILE_POS maps local (u, v, w) -> world (+w, +u, +v)
-    // Shift in Y by -(kin.bladePitchR) + bearingCenterY so arc center passes right at Y = bearingCenterY!
+    // Orient arc vertically on X=0 centered at exact shifted ring center (0, dyShift, bladeCenterZ + dzShift)!
     subParts.push(makeKitSubPart({
       id: 't5_mock_blade_arc',
       name: `55° Mock Blade Arc (Ø${params.bladeOD.toFixed(1)} × ${params.bladeThickness.toFixed(2)} mm)`,
       mesh: mb,
       color: 0xe2e8f0,
       assemblyTransform: {
-        position: [-kin.bladeThickness * 0.5, bearingCenterY - kin.bladePitchR, standH + 2.0],
+        position: [-kin.bladeThickness * 0.5, dyShift, kin.bladeCenterZ + dzShift],
         rotation: SIDE_PROFILE_POS
       },
       explodedOffset: [0, -28, 12],
-      printOrientationNote: 'Sweep this curved arc between the two 624ZZ bearings and through the throat insert kerf.'
+      printOrientationNote: 'Sweep this curved arc between the radially aligned 624ZZ bearings and through the throat insert kerf.'
     }));
 
     const brg624 = makeRefBearingMesh(13.0, 4.0, 5.0);
     const boltM4 = makeRefHexBoltMesh(4.0, 18.0, 7.0, 2.8);
     const nutM4 = makeRefHexNutMesh(4.0, 7.0, 4.5);
-    [-kin.pinchAxisX, +kin.pinchAxisX].forEach((bx, idx) => {
+    const rot = [-Math.PI * 0.5 + pl.tiltRad, 0, 0];
+    const startDist = pl.bridgeThickY + pl.standoffY;
+    const headDist = 3.4;
+    const nutDist = pl.axisToFront + kin.pinchBearingW * 0.5;
+    const brgY = pl.originY + startDist * pl.cos + dyShift;
+    const brgZ = pl.originZ + startDist * pl.sin + dzShift;
+    const boltY = pl.originY + headDist * pl.cos + dyShift;
+    const boltZ = pl.originZ + headDist * pl.sin + dzShift;
+    const nutY = pl.originY + nutDist * pl.cos + dyShift;
+    const nutZ = pl.originZ + nutDist * pl.sin + dzShift;
+
+    [pl.xLeft, pl.xRight].forEach((bx, idx) => {
       const side = idx === 0 ? 'Left' : 'Right';
       subParts.push(makeKitSubPart({
         id: `t5_ref_pinch_624_${idx}`,
-        name: `Ref ${side} 624ZZ Pinch Bearing`,
+        name: `Ref ${side} 624ZZ Pinch Bearing (${pl.tiltDeg.toFixed(1)}° radial)`,
         mesh: brg624,
         printable: false,
         color: 0xcbd5e1,
         assemblyTransform: {
-          position: [bx, bearingCenterY + kin.pinchBearingW * 0.5, bearingCenterZ],
-          rotation: [Math.PI * 0.5, 0, 0]
+          position: [bx, brgY, brgZ],
+          rotation: rot
         },
-        explodedOffset: [idx === 0 ? -12 : 12, -16, 18],
+        explodedOffset: [idx === 0 ? -12 : 12, -8, 18],
         animation: { axis: 'z', pivot: [0, 0, 2.5], speedMultiplier: idx === 0 ? 2.2 : -2.2 }
       }));
       subParts.push(makeKitSubPart({
@@ -1787,10 +1819,10 @@ function buildTestSection5BladeGuides(params, kin) {
         printable: false,
         color: 0x94a3b8,
         assemblyTransform: {
-          position: [bx, pl.bridgeThickY * 0.5 - 3.0, bearingCenterZ],
-          rotation: [Math.PI * 0.5, 0, 0]
+          position: [bx, boltY, boltZ],
+          rotation: rot
         },
-        explodedOffset: [idx === 0 ? -12 : 12, 24, 18]
+        explodedOffset: [idx === 0 ? -12 : 12, -28, 18]
       }));
       subParts.push(makeKitSubPart({
         id: `t5_ref_pinch_nut_${idx}`,
@@ -1799,10 +1831,10 @@ function buildTestSection5BladeGuides(params, kin) {
         printable: false,
         color: 0x64748b,
         assemblyTransform: {
-          position: [bx, bearingCenterY - kin.pinchBearingW * 0.5, bearingCenterZ],
-          rotation: [Math.PI * 0.5, 0, 0]
+          position: [bx, nutY, nutZ],
+          rotation: rot
         },
-        explodedOffset: [idx === 0 ? -12 : 12, -32, 18]
+        explodedOffset: [idx === 0 ? -12 : 12, 16, 18]
       }));
     });
   }

@@ -453,21 +453,30 @@ export function computeSawKinematics(rawParams) {
   const m4HoleR = 2.0 + p.boltClearance;
   const m4HexAF = 7.0 + 0.35;
 
-  // Under-table fixed pinch-bearing bridge (straddles blade +/-X right underneath worktable!)
+  // Under-table fixed pinch-bearing bridge (straddles blade +/-X right underneath worktable,
+  // radially aligned toward the ring center so the 624ZZ outer races roll pure-tangent with zero skew!)
   const pinchLowZ = tableBottomZ - 8.2;
-  const pinchLowBottomZ = pinchLowZ - 7.3;
   const dzLow = pinchLowZ - bladeCenterZ;
-  const yBladeOuterAtTable = -Math.sqrt(Math.max(1, bladeR * bladeR - (tableBottomZ - bladeCenterZ) ** 2));
-  const yBladeLowOuter = -Math.sqrt(Math.max(1, bladeR * bladeR - dzLow * dzLow));
-  const yBladeLowInner = -Math.sqrt(Math.max(1, bladeInnerR * bladeInnerR - dzLow * dzLow));
-  const yPinchLowBlade = 0.5 * (yBladeLowOuter + yBladeLowInner);
+  const yPinchLowBlade = -Math.sqrt(Math.max(1, bladePitchR * bladePitchR - dzLow * dzLow));
+  const pinchLowTiltRad = Math.atan2(bladeCenterZ - pinchLowZ, -yPinchLowBlade); // ~+12.6 deg -> axle points straight to ring center
+  const lowCos = Math.cos(pinchLowTiltRad);
+  const lowSin = Math.sin(pinchLowTiltRad);
+  const lowTan = lowSin / lowCos;
   const pinchStandoffY = 1.4;
-  const pinchLowBridgeBackY = Math.min(yBladeOuterAtTable - 1.8, yPinchLowBlade - pinchBearingW * 0.5 - pinchStandoffY);
   const pinchLowBridgeThickY = 8.4;
-  const pinchLowBridgeFrontY = pinchLowBridgeBackY - pinchLowBridgeThickY;
-  const pinchLowBearingCenterY = pinchLowBridgeBackY + pinchStandoffY + pinchBearingW * 0.5;
+  const pinchLowAxisToFront = pinchLowBridgeThickY + pinchStandoffY + pinchBearingW * 0.5;
+  const pinchLowOriginY = yPinchLowBlade - pinchLowAxisToFront * lowCos;
+  const pinchLowOriginZ = pinchLowZ - pinchLowAxisToFront * lowSin;
+  const pinchLowBottomZ = pinchLowOriginZ - 7.3 * lowCos;
   const pinchLowSaddleDepth = 4.5;
   const pinchLowSaddleZ = tableBottomZ - pinchLowSaddleDepth;
+  const pinchLowFrontYAtTop = pinchLowOriginY - (tableBottomZ - pinchLowOriginZ) * lowTan;
+  const pinchLowBackYAtTop = pinchLowFrontYAtTop + pinchLowBridgeThickY / lowCos;
+  const pinchLowFrontYAtSaddle = pinchLowOriginY - (pinchLowSaddleZ - pinchLowOriginZ) * lowTan;
+  const pinchLowBackYAtSaddle = pinchLowFrontYAtSaddle + pinchLowBridgeThickY / lowCos;
+  const pinchLowBridgeFrontY = pinchLowFrontYAtTop;
+  const pinchLowBridgeBackY = pinchLowBackYAtSaddle;
+  const pinchLowBearingCenterY = yPinchLowBlade;
 
   // 4. Six Primary C-Belt Idlers (P1–P6, zero double-riding: 5× Toothed GT2 turnaround/outer-return
   //    + 1× Smooth Rear Blade-Backing Roller P4) + Rear High-Torque Toothed Drive Gear (P_drive)
@@ -666,20 +675,57 @@ export function computeSawKinematics(rawParams) {
   const g3 = makeVGuideStation('vguide_g3', 'Upper Arch Plastic V-Guide Roller (G3, 624ZZ)', 106);
   const vGuideStations = [g1, g2, g3];
 
-  // 4c. Height-Adjustable Upper Blade Stabilizer Foot (2x 624ZZ pinch bearings right above glass!)
+  // 4c. Height-Adjustable Upper Blade Stabilizer Foot (2x 624ZZ pinch bearings right above glass,
+  //     radially aligned to the ring center & sliding along the blade tangent so bearings roll
+  //     pure-tangent with zero scrubbing friction AND track the blade curve across the full stroke!)
   const p6BottomClearZ = p6.z - p6.rFlange - primaryBeltT - 2.5;
   const stabMinZ = tableTopZ + 8.0;
   const stabMaxZ = Math.max(tableTopZ + 14.0, Math.min(tableTopZ + 32.0, p6BottomClearZ - pinchBearingR - 3.5));
   const stabNomZ = Math.min(stabMaxZ, tableTopZ + 16.0);
   const stabZ = Math.max(stabMinZ, Math.min(stabMaxZ, tableTopZ + p.stabilizerHeightMm));
-  const stabBackY = -bladeR - 1.6;
+
+  const dzHighNom = stabNomZ - bladeCenterZ;
+  const yBladeHighNom = -Math.sqrt(Math.max(1, bladePitchR * bladePitchR - dzHighNom * dzHighNom));
+  const pinchHighTiltRad = Math.atan2(bladeCenterZ - stabNomZ, -yBladeHighNom); // ~-11.6 deg -> axle points straight to ring center
+  const highCos = Math.cos(pinchHighTiltRad);
+  const highSin = Math.sin(pinchHighTiltRad);
+  const stabTanY = -highSin; // Tangent unit vector pointing UP-AND-REARWARD along the circular blade
+  const stabTanZ = highCos;
+
   const stabThickY = 8.4;
-  const stabFrontY = stabBackY - stabThickY;
-  const stabBearingCenterY = stabBackY + pinchStandoffY + pinchBearingW * 0.5;
-  const stabSlotY = stabFrontY - 5.5;
-  const stabSlotZMin = p6.z - 10.0;
-  const stabSlotZMax = p6.z + 18.0;
-  const stabClampZ = Math.max(stabSlotZMin + 2.0, Math.min(stabSlotZMax - 2.0, p6.z + (stabZ - stabNomZ)));
+  const stabAxisToFront = stabThickY + pinchStandoffY + pinchBearingW * 0.5;
+  const stabSlideMinS = (stabMinZ - stabNomZ) / highCos;
+  const stabSlideMaxS = (stabMaxZ - stabNomZ) / highCos;
+  const stabSlideS = (stabZ - stabNomZ) / highCos;
+
+  const stabOriginNomY = yBladeHighNom - stabAxisToFront * highCos;
+  const stabOriginNomZ = stabNomZ - stabAxisToFront * highSin;
+
+  const stabBearingCenterY = yBladeHighNom + stabSlideS * stabTanY;
+  const stabOriginY = stabOriginNomY + stabSlideS * stabTanY;
+  const stabOriginZ = stabOriginNomZ + stabSlideS * stabTanZ;
+
+  // Fixed printed arm span along the tilted tangent from bearing centerline up to P6 clamp height
+  const stabArmSpanS = Math.max(28.0, (p6.z - stabOriginNomZ) / highCos);
+  const stabHeadNomFrontY = stabOriginNomY + stabArmSpanS * stabTanY;
+  const stabHeadNomFrontZ = stabOriginNomZ + stabArmSpanS * stabTanZ;
+
+  // Place clamp lock bolt strictly clear of P6's hex pocket on every blade/bearing preset (>= 4.5 mm solid wall!)
+  const distP6BehindFront = (p6.y - stabOriginNomY) * highCos + (p6.z - stabOriginNomZ) * highSin;
+  const minP6SlotDist = idlerHexCircumR + 4.0 + 4.5;
+  const stabSlotFrontOffset = Math.max(5.5, minP6SlotDist - distP6BehindFront);
+  const stabSlotNomY = stabHeadNomFrontY - stabSlotFrontOffset * highCos;
+  const stabSlotNomZ = stabHeadNomFrontZ - stabSlotFrontOffset * highSin;
+
+  const stabSlotMinS = stabSlideMinS - 2.0;
+  const stabSlotMaxS = stabSlideMaxS + 2.0;
+  const stabSlotMinY = stabSlotNomY + stabSlotMinS * stabTanY;
+  const stabSlotMinZ = stabSlotNomZ + stabSlotMinS * stabTanZ;
+  const stabSlotMaxY = stabSlotNomY + stabSlotMaxS * stabTanY;
+  const stabSlotMaxZ = stabSlotNomZ + stabSlotMaxS * stabTanZ;
+
+  const stabClampY = stabSlotNomY + stabSlideS * stabTanY;
+  const stabClampZ = stabSlotNomZ + stabSlideS * stabTanZ;
 
   const pinchLow = {
     z: pinchLowZ,
@@ -687,6 +733,18 @@ export function computeSawKinematics(rawParams) {
     yBlade: yPinchLowBlade,
     xLeft: -pinchAxisX,
     xRight: pinchAxisX,
+    tiltRad: pinchLowTiltRad,
+    tiltDeg: (pinchLowTiltRad * 180) / Math.PI,
+    cos: lowCos,
+    sin: lowSin,
+    tan: lowTan,
+    originY: pinchLowOriginY,
+    originZ: pinchLowOriginZ,
+    axisToFront: pinchLowAxisToFront,
+    frontYAtTop: pinchLowFrontYAtTop,
+    backYAtTop: pinchLowBackYAtTop,
+    frontYAtSaddle: pinchLowFrontYAtSaddle,
+    backYAtSaddle: pinchLowBackYAtSaddle,
     bridgeFrontY: pinchLowBridgeFrontY,
     bridgeBackY: pinchLowBridgeBackY,
     bridgeThickY: pinchLowBridgeThickY,
@@ -703,14 +761,28 @@ export function computeSawKinematics(rawParams) {
     nomZ: stabNomZ,
     xLeft: -pinchAxisX,
     xRight: pinchAxisX,
-    frontY: stabFrontY,
-    backY: stabBackY,
+    tiltRad: pinchHighTiltRad,
+    tiltDeg: (pinchHighTiltRad * 180) / Math.PI,
+    cos: highCos,
+    sin: highSin,
+    tanY: stabTanY,
+    tanZ: stabTanZ,
+    originY: stabOriginY,
+    originZ: stabOriginZ,
+    axisToFront: stabAxisToFront,
+    armSpanS: stabArmSpanS,
+    slotFrontOffset: stabSlotFrontOffset,
+    frontY: stabOriginY,
+    backY: stabOriginY + stabThickY * highCos,
     thickY: stabThickY,
     standoffY: pinchStandoffY,
     bearingCenterY: stabBearingCenterY,
-    slotY: stabSlotY,
-    slotZMin: stabSlotZMin,
-    slotZMax: stabSlotZMax,
+    slotY: stabClampY,
+    slotMinY: stabSlotMinY,
+    slotMinZ: stabSlotMinZ,
+    slotMaxY: stabSlotMaxY,
+    slotMaxZ: stabSlotMaxZ,
+    clampY: stabClampY,
     clampZ: stabClampZ
   };
 
@@ -879,7 +951,7 @@ export function computeSawKinematics(rawParams) {
 
   const sumpInnerMinY = Math.floor(Math.min(
     p1.y - idlerBeltPulleyR - primaryBeltT - 2.2,
-    pinchLowBridgeFrontY - 4.5
+    pinchLowBridgeFrontY - 5.5
   ));
   const sumpOuterMinY = sumpInnerMinY - wallT;
 
@@ -921,7 +993,7 @@ export function computeSawKinematics(rawParams) {
   const tableWings = {
     leftX: Math.min(sumpLeftOuterX, Math.max(-tableHalfW + 18.0, sumpLeftOuterX - 20.0)),
     rightX: Math.max(sumpRightOuterX, Math.min(tableHalfW - 18.0, sumpRightOuterX + 30.0)),
-    minY: pinchLowBridgeBackY + p.slidingClearance + 2.5,
+    minY: pinchLowBackYAtSaddle + p.slidingClearance / lowCos + 2.5,
     maxY: tableMaxY - 4.0
   };
 
@@ -1230,7 +1302,7 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     'MACHINE SUMMARY:',
     `  Overall Envelope:         ${m.overallWidthMm.toFixed(0)} × ${m.overallDepthMm.toFixed(0)} × ${m.overallHeightMm.toFixed(0)} mm (W × D × H)`,
     `  Diamond Ring Blade:       Ø${params.bladeOD.toFixed(1)} × ${params.bladeThickness.toFixed(1)} mm (100% open interior — rides on C-drive belt!)`,
-    `  Lateral Blade Centering:  4-Layer Lock — ${pinchQty}× 624ZZ pinch bearings (${m.unsupportedBladeSpanMm.toFixed(0)} mm free span) + 3× printed plastic V-groove tires over 624ZZ (${params.vGuideRadialGap.toFixed(2)} mm guard gap) + zero-clearance insert`,
+    `  Lateral Blade Centering:  4-Layer Lock — ${pinchQty}× radially aligned 624ZZ pinch bearings (${kin.pinchLow.tiltDeg.toFixed(1)}° lower / ${Math.abs(kin.pinchHigh.tiltDeg).toFixed(1)}° upper tangent-tracking, ${m.unsupportedBladeSpanMm.toFixed(0)} mm free span) + 3× printed plastic V-groove tires over 624ZZ (${params.vGuideRadialGap.toFixed(2)} mm guard gap) + zero-clearance insert`,
     `  Primary C-Drive Belt:     Toothed GT2 (${kin.primaryBeltPitch} mm pitch) — fits ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)} mm (now ${Math.round(m.primaryBeltLengthMm)} mm); ${m.primaryDriveWrapDeg.toFixed(0)}° wrap (~${m.primaryDriveEngagedTeeth}/${m.primaryDriveTeeth}T engaged on P_drive!), 5× ${kin.idlerBeltTeeth}T toothed idlers (single-pass, zero double-riding) + smooth P4 blade backer`,
     `  Secondary Motor GT2:      ${params.motorPulleyTeeth}T -> ${params.drivenPulleyTeeth}T (${kin.gearRatio.toFixed(2)}:1), GT2-${kin.motorBeltLengthMm}mm nominal — fits ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)} mm (${Math.round(m.gt2BeltKnobMinMm)}–${Math.round(m.gt2BeltKnobMaxMm)} mm tool-free knob + ±${kin.gt2Tensioner.motorSlotTravel} mm motor slots; ${m.gt2MotorWrapDeg.toFixed(0)}° pinion wrap)`,
     `  Motor Dry Elevation:      +${m.motorAboveWaterMm.toFixed(1)} mm ABOVE water level (zero wet-wall shaft penetrations!)`,

@@ -164,10 +164,13 @@ export function buildHousingBase(params, kin) {
     const yRear = kin.rearChassisOuterY;
     const tol = params.slidingClearance;
 
-    // Flush top-rim saddle notch bounds for Under-Table Pinch-Bearing Bridge
-    const yNotchMin = kin.pinchLow.bridgeFrontY - tol;
-    const yNotchMax = kin.pinchLow.bridgeBackY + tol;
-    const splitYs = [yNotchMin, yNotchMax];
+    // Flush angled top-rim saddle notch bounds for Radially Aligned Under-Table Pinch-Bearing Bridge
+    const tolY = tol / kin.pinchLow.cos;
+    const yNotchMinBot = kin.pinchLow.frontYAtSaddle - tolY;
+    const yNotchMaxBot = kin.pinchLow.backYAtSaddle + tolY;
+    const yNotchMinTop = kin.pinchLow.frontYAtTop - tolY;
+    const yNotchMaxTop = kin.pinchLow.backYAtTop + tolY;
+    const splitYs = [yNotchMinBot, yNotchMaxBot];
 
     // Corbelled worktable wing geometry (strictly behind pinch-bridge notch, under worktable!)
     const tw = kin.tableWings;
@@ -215,15 +218,15 @@ export function buildHousingBase(params, kin) {
 
     const sumpBaseBuilt = buildCradleSumpCavity(
       kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
-      4.0, 4, yNotchMin, yNotchMax, cy0, cy1, xCradleL_In, xCradleR_In, xCradleL_Lip, xCradleR_Lip
+      4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, xCradleL_In, xCradleR_In, xCradleL_Lip, xCradleR_Lip
     );
     const sumpLipBuilt = buildCradleSumpCavity(
       kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
-      4.0, 4, yNotchMin, yNotchMax, cy0, cy1, xCradleL_Lip, xCradleR_Lip
+      4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, xCradleL_Lip, xCradleR_Lip
     );
     const sumpFullBuilt = buildCradleSumpCavity(
       kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
-      4.0, 4, yNotchMin, yNotchMax, cy0, cy1, kin.sumpInnerMinX, kin.sumpInnerMaxX
+      4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, kin.sumpInnerMinX, kin.sumpInnerMaxX
     );
 
     // Exact upward-facing horizontal cradle shelves & shoulder tops (zero T-junctions!)
@@ -244,50 +247,58 @@ export function buildHousingBase(params, kin) {
       { x: kin.sumpInnerMaxX, y: cy1 }, { x: xCradleR_Lip, y: cy1 }
     ]);
 
-    // Upper rim polygons above zSaddle (Z = zSaddle .. zTop):
-    //   1) Front U-wall (yFront .. yNotchMin)
-    //   2) Rear U-wall + Corbelled Worktable Wings + 100% SOLID Dry Rear Pedestal Deck (yNotchMax .. yRear)
-    const frontRimPoly = ensureCCW2D([
+    // Upper rim polygons above zSaddle (Z = zSaddle .. zTop) with matching angled saddle-notch loft:
+    //   1) Front U-wall (yFront .. yNotchMinBot -> yNotchMinTop)
+    //   2) Rear U-wall + Corbelled Worktable Wings + 100% SOLID Dry Rear Pedestal Deck (yNotchMaxBot -> yNotchMaxTop .. yRear)
+    const makeFrontRimPoly = (yNMin) => ensureCCW2D([
       ...bodyWingBuilt.br,
-      { x: xR, y: yNotchMin },
-      { x: kin.sumpInnerMaxX, y: yNotchMin },
+      { x: xR, y: yNMin },
+      { x: kin.sumpInnerMaxX, y: yNMin },
       ...sumpFullBuilt.br.slice().reverse(),
       ...sumpFullBuilt.bl.slice().reverse(),
-      { x: kin.sumpInnerMinX, y: yNotchMin },
-      { x: xL, y: yNotchMin },
+      { x: kin.sumpInnerMinX, y: yNMin },
+      { x: xL, y: yNMin },
       ...bodyWingBuilt.bl
     ]);
+    const frontRimPolyBot = makeFrontRimPoly(yNotchMinBot);
+    const frontRimPolyTop = makeFrontRimPoly(yNotchMinTop);
 
-    // Extract wing outer splits strictly above yNotchMax so rearDeckPoly matches bodyWingPoly vertex-for-vertex!
-    const rightRearPts = bodyWingBuilt.rightSplits.filter(p => p.y >= yNotchMax - 1e-4);
-    const leftRearPts = bodyWingBuilt.leftSplits.filter(p => p.y >= yNotchMax - 1e-4);
-    const rearDeckPoly = ensureCCW2D([
-      ...rightRearPts,
+    // Extract wing outer splits strictly above yNotchMaxBot so rearDeckPolyBot matches bodyWingPoly vertex-for-vertex,
+    // and shift only the notch-edge vertices at zTop to yNotchMaxTop for a 1-to-1 watertight angled loft!
+    const rightRearPtsBot = bodyWingBuilt.rightSplits.filter(p => p.y >= yNotchMaxBot - 1e-4);
+    const leftRearPtsBot = bodyWingBuilt.leftSplits.filter(p => p.y >= yNotchMaxBot - 1e-4);
+    const rightRearPtsTop = rightRearPtsBot.map((p, idx) => idx === 0 ? { x: p.x, y: yNotchMaxTop } : p);
+    const leftRearPtsTop = leftRearPtsBot.map((p, idx) => idx === leftRearPtsBot.length - 1 ? { x: p.x, y: yNotchMaxTop } : p);
+
+    const makeRearDeckPoly = (rPts, lPts, yNMax) => ensureCCW2D([
+      ...rPts,
       ...bodyWingBuilt.tr,
       ...bodyWingBuilt.tl,
-      ...leftRearPts,
-      { x: kin.sumpInnerMinX, y: yNotchMax },
+      ...lPts,
+      { x: kin.sumpInnerMinX, y: yNMax },
       { x: kin.sumpInnerMinX, y: cy0 },
       { x: kin.sumpInnerMinX, y: cy1 },
       ...sumpFullBuilt.tl.slice().reverse(),
       ...sumpFullBuilt.tr.slice().reverse(),
       { x: kin.sumpInnerMaxX, y: cy1 },
       { x: kin.sumpInnerMaxX, y: cy0 },
-      { x: kin.sumpInnerMaxX, y: yNotchMax }
+      { x: kin.sumpInnerMaxX, y: yNMax }
     ]);
+    const rearDeckPolyBot = makeRearDeckPoly(rightRearPtsBot, leftRearPtsBot, yNotchMaxBot);
+    const rearDeckPolyTop = makeRearDeckPoly(rightRearPtsTop, leftRearPtsTop, yNotchMaxTop);
 
     // Exact upward-facing saddle floors at Z = zSaddle (matching split vertices 1-to-1!)
     const leftSaddleFloor = ensureCCW2D([
-      { x: xL, y: yNotchMin },
-      { x: kin.sumpInnerMinX, y: yNotchMin },
-      { x: kin.sumpInnerMinX, y: yNotchMax },
-      { x: xL, y: yNotchMax }
+      { x: xL, y: yNotchMinBot },
+      { x: kin.sumpInnerMinX, y: yNotchMinBot },
+      { x: kin.sumpInnerMinX, y: yNotchMaxBot },
+      { x: xL, y: yNotchMaxBot }
     ]);
     const rightSaddleFloor = ensureCCW2D([
-      { x: kin.sumpInnerMaxX, y: yNotchMin },
-      { x: xR, y: yNotchMin },
-      { x: xR, y: yNotchMax },
-      { x: kin.sumpInnerMaxX, y: yNotchMax }
+      { x: kin.sumpInnerMaxX, y: yNotchMinBot },
+      { x: xR, y: yNotchMinBot },
+      { x: xR, y: yNotchMaxBot },
+      { x: kin.sumpInnerMaxX, y: yNotchMaxBot }
     ]);
 
     // Top-seated flush floor drain port in open front-left sump corner (strictly clear of Left Axle Bridge!)
@@ -346,9 +357,9 @@ export function buildHousingBase(params, kin) {
     mb.addTriangulatedZ(leftSaddleFloor, [], zSaddle, true);
     mb.addTriangulatedZ(rightSaddleFloor, [], zSaddle, true);
 
-    // Layer 2 [zSaddle .. zTop]: Notched front rim + winged rear deck rim (100% solid top deck!)
-    mb.addWallLoop(frontRimPoly, zSaddle, zTop, false);
-    mb.addWallLoop(rearDeckPoly, zSaddle, zTop, false);
+    // Layer 2 [zSaddle .. zTop]: Angled-saddle front rim + winged rear deck rim (100% solid top deck!)
+    addLoftWallLoop(mb, frontRimPolyBot, frontRimPolyTop, zSaddle, zTop, false);
+    addLoftWallLoop(mb, rearDeckPolyBot, rearDeckPolyTop, zSaddle, zTop, false);
 
     // 6x blind stepped M4 bolt + captive hex-nut sockets on the solid rear deck
     deckBoltHoles.forEach((h, i) => {
@@ -360,8 +371,8 @@ export function buildHousingBase(params, kin) {
     });
 
     // Top deck caps at Z = tableBottomZ
-    mb.addTriangulatedZ(frontRimPoly, [], zTop, true);
-    mb.addTriangulatedZ(rearDeckPoly, deckNutHoles, zTop, true);
+    mb.addTriangulatedZ(frontRimPolyTop, [], zTop, true);
+    mb.addTriangulatedZ(rearDeckPolyTop, deckNutHoles, zTop, true);
     mb.ensureOutwardWinding();
 
     parts.push(createPart({

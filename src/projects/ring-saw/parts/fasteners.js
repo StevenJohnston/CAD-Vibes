@@ -349,28 +349,33 @@ export function buildFasteners(params, kin) {
   }
 
   // =========================================================================
-  // 3. Under-Table & Upper Stabilizer Pinch-Bearing M4 Hex Bolts + M4 Nyloc Nuts
+  // 3. Under-Table & Upper Stabilizer Radially Aligned Pinch-Bearing M4 Bolts + Nyloc Nuts
   // =========================================================================
   {
     const spec = getMetricSpec(4.0);
     const nutMesh = buildNutMesh(4.0, { nyloc: true, hexRot: 0 });
 
-    const addPinchFastenerPair = (prefix, label, xL, xR, bearingCenterY, zPos, frontY, expBase) => {
-      const yHeadSeat = frontY + 3.4; // Seated on front hex/slot recess floor (hexD = 3.4 mm)
-      const yNutSeat = bearingCenterY + kin.pinchBearingW * 0.5;
-      const shankLen = (yNutSeat + spec.nylocH + 1.5) - yHeadSeat;
+    const addPinchFastenerPair = (prefix, label, cfg, expBase) => {
+      const headDist = 3.4; // Seated on front hex/slot recess floor (hexD = 3.4 mm)
+      const nutDist = cfg.axisToFront + kin.pinchBearingW * 0.5;
+      const shankLen = (nutDist + spec.nylocH + 1.5) - headDist;
       const boltMesh = buildHexBoltMesh(4.0, shankLen, { hexRot: 0 });
+      const rot = [-Math.PI * 0.5 + cfg.tiltRad, 0, 0];
+      const yHeadSeat = cfg.originY + headDist * cfg.cos;
+      const zHeadSeat = cfg.originZ + headDist * cfg.sin;
+      const yNutSeat = cfg.originY + nutDist * cfg.cos;
+      const zNutSeat = cfg.originZ + nutDist * cfg.sin;
 
       [
-        { side: 'l', tag: 'Left',  x: xL, expX: -12 },
-        { side: 'r', tag: 'Right', x: xR, expX: +12 }
+        { side: 'l', tag: 'Left',  x: cfg.xLeft,  expX: -12 },
+        { side: 'r', tag: 'Right', x: cfg.xRight, expX: +12 }
       ].forEach(({ side, tag, x, expX }) => {
         parts.push(makeBoltPart(
           `ref_pinch_bolt_${prefix}_${side}`,
           `${label} ${tag} Pinch Hex Bolt (M4×20)`,
           boltMesh,
-          [x, yHeadSeat, zPos],
-          ROT_POS_Y,
+          [x, yHeadSeat, zHeadSeat],
+          rot,
           [expBase[0] + expX, expBase[1] - 20, expBase[2]]
         ));
 
@@ -378,53 +383,45 @@ export function buildFasteners(params, kin) {
           `ref_pinch_nut_${prefix}_${side}`,
           `${label} ${tag} Pinch Nyloc Nut (M4)`,
           nutMesh,
-          [x, yNutSeat, zPos],
-          ROT_POS_Y,
+          [x, yNutSeat, zNutSeat],
+          rot,
           [expBase[0] + expX, expBase[1] + 22, expBase[2]]
         ));
       });
     };
 
-    // Under-table pinch bridge pair (always present)
+    // Under-table pinch bridge pair (always present, radially aligned!)
     addPinchFastenerPair(
       'low',
       'Under-Table',
-      kin.pinchLow.xLeft,
-      kin.pinchLow.xRight,
-      kin.pinchLow.bearingCenterY,
-      kin.pinchLow.z,
-      kin.pinchLow.bridgeFrontY,
+      kin.pinchLow,
       [0, -48, -14]
     );
 
-    // Adjustable upper stabilizer pair + clamp lock bolt & nut (optional)
+    // Adjustable upper stabilizer pair + clamp lock bolt & nut (optional, radially aligned!)
     if (params.includeUpperStabilizer) {
       const ph = kin.pinchHigh;
       addPinchFastenerPair(
         'high',
         'Upper Stabilizer',
-        ph.xLeft,
-        ph.xRight,
-        ph.bearingCenterY,
-        ph.z,
-        ph.frontY,
+        ph,
         [-42, -74, 24]
       );
 
       // M4×45 Clamp Lock Hex Bolt (head pressed into 15c_stabilizer_lock_knob)
-      // + Captive M4 Hex Nut recessed flush inside the spine's -X anti-rotation nut channel (w = 0..wCore0)
+      // + Captive M4 Hex Nut recessed flush inside the spine's tilted -X anti-rotation nut channel (w = 0..wCore0)
       const clampOuterX = kin.stabClampOuterX;
       const xHeadSeat = clampOuterX + 11.5 - 3.6; // Seated on knob's hex pocket floor
       const xNutSeat = kin.spineInnerX + kin.wCore0;
       const lockShankLen = xHeadSeat - (xNutSeat - spec.nutH - 0.8);
       const lockBoltMesh = buildHexBoltMesh(4.0, lockShankLen, { hexRot: 0 });
-      const lockNutMesh = buildNutMesh(4.0, { nyloc: false, hexRot: 0 });
+      const lockNutMesh = buildNutMesh(4.0, { nyloc: false, hexRot: -ph.tiltRad });
 
       parts.push(makeBoltPart(
         'ref_stabilizer_lock_bolt',
         `Upper Stabilizer Lock Hex Bolt (M4×${Math.ceil(lockShankLen / 5) * 5})`,
         lockBoltMesh,
-        [xHeadSeat, ph.slotY, ph.clampZ],
+        [xHeadSeat, ph.clampY, ph.clampZ],
         ROT_NEG_X,
         [104, -22, 22]
       ));
@@ -433,7 +430,7 @@ export function buildFasteners(params, kin) {
         'ref_stabilizer_lock_nut',
         'Upper Stabilizer Flush Captive Hex Nut (M4)',
         lockNutMesh,
-        [xNutSeat, ph.slotY, ph.clampZ],
+        [xNutSeat, ph.clampY, ph.clampZ],
         ROT_NEG_X,
         [8, -22, 22]
       ));
