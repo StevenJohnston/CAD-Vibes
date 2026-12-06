@@ -7,6 +7,7 @@
  *   3. Set `defaultHidden: true` on any project you want hidden until revealed via the sidebar footer icon.
  */
 
+import { stainedGlassStandProject } from './stained-glass-stand/index.js';
 import { inlayTrayProject } from './inlay-tray/index.js';
 import { windowDuctProject } from './window-duct/index.js';
 import { angleIzerProject } from './angle-izer/index.js';
@@ -15,6 +16,7 @@ import { ringSawProject } from './ring-saw/index.js';
 import { vacuumValveProject } from './vacuum-valve/index.js';
 
 export const PROJECTS = [
+  stainedGlassStandProject,
   inlayTrayProject,
   windowDuctProject,
   angleIzerProject,
