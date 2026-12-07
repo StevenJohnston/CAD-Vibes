@@ -488,83 +488,108 @@ export function makeToothedRing2D(cx, cy, teeth, outerRadius, rootRadius, toothF
 /**
  * Generates a closed 2D Gates PowerGrip 2GT (GT2) curvilinear timing-pulley contour (CCW).
  *
- * Uses the standard 3-arc GT2 2mm pulley groove geometry (scaled by pitch/2):
+ * Uses the standard Gates 2GT 2mm groove arc geometry (scaled by pitch/2) with FDM-friendly
+ * deep-groove support (zero undercut for any `toothDepth`) and crisp printable tooth crests:
  *   - Pitch Line Differential (PLD) = 0.254 mm  ->  nominal OD = (N * p / pi) - 2 * 0.254
  *   - Groove bottom arc R3 = 0.555 mm, flank arc R2 = 1.000 mm (offset 0.400 mm),
- *     outer entry fillet R1 = 0.150 mm, nominal depth = 0.750 mm.
+ *     compact entry fillet R1 = 0.060 mm (preserves ~0.55-0.65 mm crest width on 0.4 mm nozzles).
  *
- * Positive `toothClearance` offsets the entire pulley tooth/groove surface inward along its
- * local normal (widening & deepening grooves and trimming tip OD by `toothClearance`) to
- * compensate for FDM 3D-printer outer-wall expansion so standard GT2 belts seat fully at
- * their true pitch circle with light tension and zero tooth climbing.
+ * `toothDepth` controls total groove depth (0.75 mm nominal CNC; 0.95 mm recommended for FDM
+ * so belt teeth seat deeply without bottoming out on corner-rounded valleys).
+ * Positive `toothClearance` widens the groove flanks/bottom by `toothClearance` while applying
+ * only a light outer-tip trim (`0.35 * toothClearance`) so printed teeth remain tall and crisp.
  */
 export function makeGt2PulleyRing2D(cx, cy, teeth, pitch = 2.0, opts = {}) {
   const n = Math.max(8, Math.round(teeth));
   const scale = pitch / 2.0;
   const pld = (opts.pld !== undefined ? opts.pld : 0.254) * scale;
-  const toothDepth = (opts.toothDepth !== undefined ? opts.toothDepth : 0.75) * scale;
+  const toothDepth = Math.max(0.55 * scale, (opts.toothDepth !== undefined ? opts.toothDepth : 0.75) * scale);
   const c = Math.max(-0.06 * scale, Math.min(0.22 * scale, opts.toothClearance || 0));
 
   const pitchR = (n * pitch) / (Math.PI * 2);
-  const outerR = Math.max(2.0, pitchR - pld - c);
+  const tipTrim = Math.max(-0.04 * scale, c * 0.35);
+  const outerR = Math.max(2.0, pitchR - pld - tipTrim);
 
-  // Exact Gates 2GT groove arcs in local (x = tangent from groove center, y = radial from nominal OD)
+  // Gates 2GT groove arcs in local (x = tangent from groove center, dy <= 0 from outerR)
   const rBottomNom = 0.555 * scale;
   const rFlankNom = 1.000 * scale;
-  const rFilletNom = 0.150 * scale;
   const flankOffX = 0.400 * scale;
 
   const r3 = rBottomNom + c;
   const r2 = rFlankNom + c;
-  const r1 = Math.max(0.04 * scale, rFilletNom - c);
+  const r1 = 0.060 * scale; // Crisp entry fillet preserves full-height printable tooth crests!
 
-  const yTop = -c;
-  const yC3 = -toothDepth + rBottomNom;
+  const yC3 = -toothDepth + r3;
   const dy23 = Math.sqrt(Math.max(0, (r2 - r3) * (r2 - r3) - flankOffX * flankOffX));
   const yC2 = yC3 + dy23;
-  const yC1 = yTop - r1;
-  const dist12 = r2 + r1;
-  const dy12 = yC1 - yC2;
-  const dx12 = Math.sqrt(Math.max(1e-6, dist12 * dist12 - dy12 * dy12));
+  const yC1 = -r1;
 
-  // Clamp entry half-width safely below adjacent tooth groove on very small pulleys
-  const maxHalfW = outerR * Math.sin(Math.PI / n) - 0.10 * scale;
-  const xC1 = Math.min(-flankOffX + dx12, maxHalfW);
-
-  // Build right half of one groove (x >= 0, from bottom x=0 out to top entry x=xC1)
   const ang32 = Math.atan2(-dy23, flankOffX);
-  const ang21 = Math.atan2(yC1 - yC2, xC1 - (-flankOffX));
+  const maxHalfW = outerR * Math.sin(Math.PI / n) - 0.10 * scale;
   const halfProfile = [];
 
-  // 1. Bottom arc (from -PI/2 to ang32, 3 samples including bottom)
+  // 1. Bottom arc (from -PI/2 to ang32, 3 samples including exact groove bottom)
   for (let k = 0; k <= 2; k++) {
     const a = -Math.PI * 0.5 + (k / 2) * (ang32 - (-Math.PI * 0.5));
-    halfProfile.push({ x: Math.cos(a) * r3, y: yC3 + Math.sin(a) * r3 });
-  }
-  // 2. Flank arc (from ang32 to ang21, 2 additional samples)
-  for (let k = 1; k <= 2; k++) {
-    const a = ang32 + (k / 2) * (ang21 - ang32);
-    halfProfile.push({ x: -flankOffX + Math.cos(a) * r2, y: yC2 + Math.sin(a) * r2 });
-  }
-  // 3. Top entry fillet arc (from ang21 + PI CW to PI/2, 2 additional samples)
-  const aFilStart = ang21 + Math.PI;
-  const aFilEnd = Math.PI * 0.5;
-  for (let k = 1; k <= 2; k++) {
-    const a = aFilStart + (k / 2) * (aFilEnd - aFilStart);
-    halfProfile.push({ x: xC1 + Math.cos(a) * r1, y: yC1 + Math.sin(a) * r1 });
+    halfProfile.push({ x: Math.cos(a) * r3, dy: yC3 + Math.sin(a) * r3 });
   }
 
-  // Full symmetric groove profile from -xC1 (left entry) -> bottom -> +xC1 (right entry)
+  let xEdge;
+  if (yC2 <= yC1) {
+    // Deep groove: flank arc C2 rises to its exact vertical tangent at (xVert, yC2),
+    // then straight vertical wall up to y = -r1, then quarter-circle fillet C1 to dy = 0 (zero undercut!).
+    const xVert = Math.min(-flankOffX + r2, maxHalfW - r1);
+    const xC1 = xVert + r1;
+    xEdge = xC1;
+
+    // 2. Flank arc from ang32 up to 0 (vertical tangent)
+    for (let k = 1; k <= 2; k++) {
+      const a = ang32 + (k / 2) * (0 - ang32);
+      halfProfile.push({ x: -flankOffX + Math.cos(a) * r2, dy: yC2 + Math.sin(a) * r2 });
+    }
+    // 3. Vertical upper-flank extension (only if non-zero height)
+    if (yC1 - yC2 > 0.01) {
+      halfProfile.push({ x: xVert, dy: yC1 });
+    }
+    // 4. Quarter-circle entry fillet from PI CW to PI/2
+    for (let k = 1; k <= 2; k++) {
+      const a = Math.PI + (k / 2) * (Math.PI * 0.5 - Math.PI);
+      halfProfile.push({ x: xC1 + Math.cos(a) * r1, dy: yC1 + Math.sin(a) * r1 });
+    }
+  } else {
+    // Standard shallow groove: flank arc C2 meets entry fillet C1 at exact external tangency
+    const dist12 = r2 + r1;
+    const dy12 = yC1 - yC2;
+    const dx12 = Math.sqrt(Math.max(1e-6, dist12 * dist12 - dy12 * dy12));
+    const xC1 = Math.min(-flankOffX + dx12, maxHalfW);
+    const ang21 = Math.atan2(dy12, xC1 - (-flankOffX));
+    xEdge = xC1;
+
+    // 2. Flank arc from ang32 to ang21
+    for (let k = 1; k <= 2; k++) {
+      const a = ang32 + (k / 2) * (ang21 - ang32);
+      halfProfile.push({ x: -flankOffX + Math.cos(a) * r2, dy: yC2 + Math.sin(a) * r2 });
+    }
+    // 3. Entry fillet arc from ang21 + PI CW to PI/2
+    const aFilStart = ang21 + Math.PI;
+    const aFilEnd = Math.PI * 0.5;
+    for (let k = 1; k <= 2; k++) {
+      const a = aFilStart + (k / 2) * (aFilEnd - aFilStart);
+      halfProfile.push({ x: xC1 + Math.cos(a) * r1, dy: yC1 + Math.sin(a) * r1 });
+    }
+  }
+
+  // Full symmetric groove profile from -xEdge (left entry) -> bottom -> +xEdge (right entry)
   const fullGroove = [];
   for (let k = halfProfile.length - 1; k >= 1; k--) {
-    fullGroove.push({ x: -halfProfile[k].x, dy: halfProfile[k].y - yTop });
+    fullGroove.push({ x: -halfProfile[k].x, dy: halfProfile[k].dy });
   }
   for (let k = 0; k < halfProfile.length; k++) {
-    fullGroove.push({ x: halfProfile[k].x, dy: halfProfile[k].y - yTop });
+    fullGroove.push({ x: halfProfile[k].x, dy: halfProfile[k].dy });
   }
 
   // Anchor groove chord onto exact outerR circle so tooth tips form a clean outer cylinder
-  const rChord = Math.sqrt(Math.max(1e-4, outerR * outerR - xC1 * xC1));
+  const rChord = Math.sqrt(Math.max(1e-4, outerR * outerR - xEdge * xEdge));
   const step = (Math.PI * 2) / n;
   const pts = [];
 

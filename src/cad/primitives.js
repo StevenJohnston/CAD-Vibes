@@ -336,9 +336,11 @@ export function addToothedPulley(mb, opts) {
   } = opts;
 
   const pitchR = (teeth * pitch) / (Math.PI * 2);
-  const nominalOuterR = pitchR - 0.254 * (pitch / 2.0); // GT2 pitch line offset
-  const outerToothR = nominalOuterR - toothClearance;
-  const rootR = outerToothR - toothDepth;
+  const scale = pitch / 2.0;
+  const nominalOuterR = pitchR - 0.254 * scale; // GT2 pitch line offset
+  const tipTrim = Math.max(-0.04 * scale, toothClearance * 0.35);
+  const outerToothR = nominalOuterR - tipTrim;
+  const rootR = outerToothR - toothDepth * scale;
   const flangeR = nominalOuterR + flangeMargin;
 
   const flangePoly = makeCircle2D(cx, cy, flangeR, flangeSegs);

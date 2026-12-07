@@ -716,10 +716,10 @@ function buildBoard6BridgesAndOverhangs() {
 /**
  * Helper: Watertight 24T Gates 2GT test pulley with configurable inward tooth clearance & 1/2/3 top-flange index dimples.
  */
-function buildSteppedGt2TestPulley(boreR, toothClearanceMm, dotCount) {
+function buildSteppedGt2TestPulley(boreR, toothClearanceMm, toothDepthMm, dotCount) {
   const teeth = 24;
   const pitch = 2.0;
-  const toothDepth = 0.75;
+  const toothDepth = toothDepthMm || 0.95;
   const beltWidth = 6.2;
   const flangeThick = 1.6;
   const pitchR = (teeth * pitch) / (Math.PI * 2);
@@ -806,12 +806,12 @@ function buildBoard7DrivetrainGauge(params) {
   const gt2Configs = [
     { x: -28.0, toothClr: 0.04, boreTol: 0.04, dots: 1 },
     { x: 0.0,   toothClr: 0.08, boreTol: 0.10, dots: 2 },
-    { x: 28.0,  toothClr: 0.14, boreTol: 0.18, dots: 3 }
+    { x: 28.0,  toothClr: 0.12, boreTol: 0.18, dots: 3 }
   ];
   for (let i = 0; i < gt2Configs.length; i++) {
     const gc = gt2Configs[i];
     const boreR = Math.min(4.8, params.bearingID * 0.5 + gc.boreTol);
-    const pMb = buildSteppedGt2TestPulley(boreR, gc.toothClr, gc.dots);
+    const pMb = buildSteppedGt2TestPulley(boreR, gc.toothClr, params.gt2ToothDepth, gc.dots);
     mb.appendTransformed(pMb, gc.x, -0.5, 0);
   }
 
@@ -860,11 +860,11 @@ function buildBoard7DrivetrainGauge(params) {
     metalness: 0.14,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: `Print flat on Z=0 (0.16 mm layers, zero supports). Top strip = 5-step Ø${params.motorShaftOD} mm motor-shaft bores (+0.02 → +0.22 mm radial). Middle = 3 stepped 24T Gates 2GT pulleys (1/2/3 top dots = 0.04 / 0.08 / 0.14 mm GT2 Tooth Clearance & +0.04 / .10 / .18 bore). Bottom = 3 thin-wall 624ZZ V-tires (height 5.8 / 6.6 / 7.4 mm = +0.04 / .10 / .18 mm pocket fit).`,
+    printOrientationNote: `Print flat on Z=0 (0.16 mm layers, zero supports). Top strip = 5-step Ø${params.motorShaftOD} mm motor-shaft bores (+0.02 → +0.22 mm radial). Middle = 3 stepped 24T Gates 2GT pulleys @ ${params.gt2ToothDepth.toFixed(2)} mm tooth depth (1/2/3 top dots = 0.04 / 0.08 / 0.12 mm GT2 Tooth Clearance & +0.04 / .10 / .18 bore). Bottom = 3 thin-wall 624ZZ V-tires (height 5.8 / 6.6 / 7.4 mm = +0.04 / .10 / .18 mm pocket fit).`,
     meta: {
       boardNumber: 7,
       boardLabel: '7 · GT2/Tire',
-      boardSummary: `5-step Ø${params.motorShaftOD} mm shaft strip + 3 stepped 2GT pulleys (1/2/3 dots = 0.04/0.08/0.14 mm) + 3 stepped 624ZZ V-tires (5.8/6.6/7.4 mm)`,
+      boardSummary: `5-step Ø${params.motorShaftOD} mm shaft strip + 3 stepped 2GT pulleys (${params.gt2ToothDepth.toFixed(2)} mm deep; 1/2/3 dots = 0.04/0.08/0.12 mm) + 3 stepped 624ZZ V-tires`,
       calibratesDesc: 'Dials in GT2 Pulley Tooth Clearance (belt wrap mesh), thin-wall plastic tire stretch over 624ZZ bearings, and smooth motor-shaft press-fits.',
       relatedParts: [
         { id: 'belt_idler_p1', label: '09a–f · Belt Idler Pulleys', why: 'Printed GT2 2 mm toothed C-belt idler groove mesh' },

@@ -263,7 +263,7 @@ function buildTestSection1DoubleShear(params, kin) {
     addToothedPulley(mb, {
       teeth: kin.idlerBeltTeeth,
       pitch: kin.primaryBeltPitch,
-      toothDepth: 0.75,
+      toothDepth: params.gt2ToothDepth,
       toothClearance: params.gt2ToothClearance,
       beltWidth: beltSlotW,
       flangeThick: fl,
@@ -944,7 +944,7 @@ function buildTestSection3DriveShaft(params, kin) {
     addToothedPulley(mb, {
       teeth: kin.driveBeltTeeth,
       pitch: kin.primaryBeltPitch,
-      toothDepth: 0.75,
+      toothDepth: params.gt2ToothDepth,
       toothClearance: params.gt2ToothClearance,
       beltWidth: beltSlotW,
       flangeThick: fl,

@@ -254,7 +254,8 @@ export const DEFAULT_PARAMS = {
   bearingFitClearance: 0.12,  // Per-side radial clearance for bearing seats (+0.24 mm diameter)
   boltClearance: 0.20,        // Per-side radial clearance for bolt holes (+0.40 mm diameter)
   slidingClearance: 0.25,     // Per-side clearance for sliding tensioner block & removable worktable
-  gt2ToothClearance: 0.08,    // Inward normal GT2 tooth/groove clearance for FDM wall expansion (mm)
+  gt2ToothClearance: 0.06,    // Groove-width & light tip FDM clearance for printed GT2 pulleys (mm)
+  gt2ToothDepth: 0.95,        // Printed GT2 pulley groove depth (0.75 mm CNC nominal; 0.95 mm recommended for FDM!)
   bedWidth: 340,
   bedDepth: 320,
   bedHeight: 340
@@ -321,6 +322,7 @@ export function validateParams(raw = {}) {
   p.boltClearance = clamp(p.boltClearance, 0.05, 0.45, DEFAULT_PARAMS.boltClearance);
   p.slidingClearance = clamp(p.slidingClearance, 0.10, 0.60, DEFAULT_PARAMS.slidingClearance);
   p.gt2ToothClearance = clamp(p.gt2ToothClearance, -0.04, 0.20, DEFAULT_PARAMS.gt2ToothClearance);
+  p.gt2ToothDepth = clamp(p.gt2ToothDepth, 0.75, 1.15, DEFAULT_PARAMS.gt2ToothDepth);
 
   p.bedWidth = Math.round(clamp(p.bedWidth, 150, 500, DEFAULT_PARAMS.bedWidth));
   p.bedDepth = Math.round(clamp(p.bedDepth, 150, 500, DEFAULT_PARAMS.bedDepth));

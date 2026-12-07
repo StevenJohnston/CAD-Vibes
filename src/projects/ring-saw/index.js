@@ -18,7 +18,7 @@ import { buildRingSawAssembly } from './assembly.js';
 
 export const ringSawProject = {
   id: 'ring-saw',
-  version: '1.1.0',
+  version: '1.2.0',
   name: 'Stained Glass Ring Saw',
   shortName: 'Ring Saw',
   subtitle: 'Parametric 3D-Printable Mechanical Assembly (Z-up mm)',
@@ -116,6 +116,7 @@ export const ringSawProject = {
         { key: 'boltClearance', label: 'Bolt Clearance (+radial)', min: 0.10, max: 0.35, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'slidingClearance', label: 'Sliding Fit Clearance', min: 0.15, max: 0.45, step: 0.05, unit: 'mm', decimals: 2 },
         { key: 'gt2ToothClearance', label: 'GT2 Pulley Tooth Clearance', min: -0.04, max: 0.20, step: 0.02, unit: 'mm', decimals: 2 },
+        { key: 'gt2ToothDepth', label: 'GT2 Pulley Tooth Depth', min: 0.75, max: 1.15, step: 0.05, unit: 'mm', decimals: 2 },
         { key: 'bladeGuideClearance', label: 'Pinch Guide Clearance (/side)', min: 0.04, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'vGuideRadialGap', label: 'Plastic V-Guide Guard Gap', min: 0.00, max: 0.80, step: 0.05, unit: 'mm', decimals: 2 }
       ]

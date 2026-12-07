@@ -9,6 +9,7 @@ const PARAM_ALIAS_MAP = {
   boltClearance: { file: 'boltClr', tag: 'BOLT' },
   slidingClearance: { file: 'slideClr', tag: 'SLIDE' },
   gt2ToothClearance: { file: 'gt2Clr', tag: 'GT2C' },
+  gt2ToothDepth: { file: 'gt2Dep', tag: 'GT2D' },
   bladeGuideClearance: { file: 'pinchClr', tag: 'PINCH' },
   vGuideRadialGap: { file: 'vGap', tag: 'VGAP' },
   fitClearance: { file: 'fitClr', tag: 'FIT' },
