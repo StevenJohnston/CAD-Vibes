@@ -15,6 +15,7 @@ import {
   makeRoundedRect2D,
   makeHex2D,
   makeToothedRing2D,
+  makeGt2PulleyRing2D,
   cleanPoly2D
 } from './geom2d.js';
 
@@ -320,6 +321,7 @@ export function addToothedPulley(mb, opts) {
     teeth = 60,
     pitch = 2.0,
     toothDepth = 0.75,
+    toothClearance = 0,
     beltWidth = 6.5,
     flangeThick = 1.6,
     flangeMargin = 2.2,
@@ -334,12 +336,16 @@ export function addToothedPulley(mb, opts) {
   } = opts;
 
   const pitchR = (teeth * pitch) / (Math.PI * 2);
-  const outerToothR = pitchR - 0.254; // GT2 pitch line offset
+  const nominalOuterR = pitchR - 0.254 * (pitch / 2.0); // GT2 pitch line offset
+  const outerToothR = nominalOuterR - toothClearance;
   const rootR = outerToothR - toothDepth;
-  const flangeR = outerToothR + flangeMargin;
+  const flangeR = nominalOuterR + flangeMargin;
 
   const flangePoly = makeCircle2D(cx, cy, flangeR, flangeSegs);
-  const teethPoly = makeToothedRing2D(cx, cy, teeth, outerToothR, rootR, 0.52);
+  const teethPoly = makeGt2PulleyRing2D(cx, cy, teeth, pitch, {
+    toothDepth,
+    toothClearance
+  });
   const borePoly = boreFlatDepth > 0.05
     ? makeDFlatCircle2D(cx, cy, boreR, boreFlatDepth, boreSegs)
     : makeCircle2D(cx, cy, boreR, boreSegs);

@@ -8,6 +8,7 @@ const PARAM_ALIAS_MAP = {
   bearingFitClearance: { file: 'bearFit', tag: 'BFIT' },
   boltClearance: { file: 'boltClr', tag: 'BOLT' },
   slidingClearance: { file: 'slideClr', tag: 'SLIDE' },
+  gt2ToothClearance: { file: 'gt2Clr', tag: 'GT2C' },
   bladeGuideClearance: { file: 'pinchClr', tag: 'PINCH' },
   vGuideRadialGap: { file: 'vGap', tag: 'VGAP' },
   fitClearance: { file: 'fitClr', tag: 'FIT' },
