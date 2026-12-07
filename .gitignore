@@ -3,3 +3,8 @@ Thumbs.db
 node_modules/
 .vscode/
 *.log
+
+# Local-only private projects (loaded optionally if present)
+src/projects/local/
+src/projects/local-registry.js
+

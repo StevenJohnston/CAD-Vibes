@@ -15,7 +15,18 @@ import { foilApplicatorProject } from './foil-applicator/index.js';
 import { ringSawProject } from './ring-saw/index.js';
 import { vacuumValveProject } from './vacuum-valve/index.js';
 
+let localProjects = [];
+try {
+  const mod = await import('./local-registry.js');
+  if (Array.isArray(mod?.LOCAL_PROJECTS)) {
+    localProjects = mod.LOCAL_PROJECTS;
+  }
+} catch {
+  // Optional git-ignored local projects are not present in pushed/deployed builds
+}
+
 export const PROJECTS = [
+  ...localProjects,
   stainedGlassStandProject,
   inlayTrayProject,
   windowDuctProject,
