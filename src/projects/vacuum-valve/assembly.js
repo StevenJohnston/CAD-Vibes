@@ -505,32 +505,59 @@ export function buildVacuumValveAssembly(rawParams = {}) {
     }));
   }
 
-  const gauge = buildThreadFitGauge(params, L);
+  const printableParts = getPrintableParts(parts);
   const validation = validateAssemblyManifold(parts);
-  const packedPlates = packMaterialSeparatedPlates(parts, {
-    bedWidth: params.bedWidth,
-    bedDepth: params.bedDepth,
-    bedHeight: params.bedHeight,
-    gap: 6.0
-  });
-  const packedBed = packedPlates.plates[0] || null;
+  const estFilamentGrams = Math.max(4, Math.round(validation.totalVolumeCm3 * 1.25));
+  const hardwareBom = [
+    { qty: 1, item: 'Zip bag — double-zipper freezer bags hold vacuum far longer than single-zip sandwich bags' },
+    {
+      qty: 1,
+      item: params.includePumpAdapter
+        ? `Hand / electric vacuum pump with ${params.pumpLabel} (push onto the Ø${params.hoseBarbOD.toFixed(1)} mm barb)`
+        : `Hand vacuum pump with a cup nozzle ≥ Ø${(L.rimOR * 2 + 2).toFixed(0)} mm (presses on the nut rim)`
+    },
+    { qty: 1, item: 'Optional: food-safe silicone grease (tiny dab on the valve seat improves the seal)' }
+  ];
 
-  const { hardwareBom, estFilamentGrams, readmeText } = buildBomAndReadme(
-    params, L, parts, packedPlates, validation
-  );
+  let _gauge = null;
+  let _packedPlates = null;
+  let _readmeText = null;
+
+  const getGauge = () => {
+    if (!_gauge) _gauge = buildThreadFitGauge(params, L);
+    return _gauge;
+  };
+  const getPackedPlates = () => {
+    if (!_packedPlates) {
+      _packedPlates = packMaterialSeparatedPlates(parts, {
+        bedWidth: params.bedWidth,
+        bedDepth: params.bedDepth,
+        bedHeight: params.bedHeight,
+        gap: 6.0
+      });
+    }
+    return _packedPlates;
+  };
+  const getReadmeText = () => {
+    if (_readmeText === null) {
+      _readmeText = buildBomAndReadme(params, L, parts, getPackedPlates(), validation).readmeText;
+    }
+    return _readmeText;
+  };
 
   return {
     params,
     layout: L,
     parts,
-    printableParts: getPrintableParts(parts),
-    gauge,
+    printableParts,
     validation,
-    packedBed,
-    packedPlates,
     hardwareBom,
     estFilamentGrams,
-    readmeText,
+    gaugeMeta: { count: 1, hasTests: false, summary: '' },
+    get gauge() { return getGauge(); },
+    get packedPlates() { return getPackedPlates(); },
+    get packedBed() { return getPackedPlates().plates[0] || null; },
+    get readmeText() { return getReadmeText(); },
     warnings: L.warnings,
     createExtraOverlays: () => createBagOverlay(L)
   };

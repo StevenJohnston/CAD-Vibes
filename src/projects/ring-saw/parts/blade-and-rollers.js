@@ -447,8 +447,14 @@ export function buildBladeAndRollers(params, kin) {
     { st: kin.p6, code: '09f', pNum: 6, exp: [-30, -22, 26],  color: 0x06b6d4 }
   ];
 
+  const idlerMeshCache = new Map();
   idlerStations.forEach(({ st, code, exp, color }) => {
-    const mesh = buildBeltIdlerMesh(st);
+    const cacheKey = `${st.toothed ? 'T' : 'S'}|${st.teeth || 0}|${st.r.toFixed(4)}|${st.rFlange.toFixed(4)}`;
+    let mesh = idlerMeshCache.get(cacheKey);
+    if (!mesh) {
+      mesh = buildBeltIdlerMesh(st);
+      idlerMeshCache.set(cacheKey, mesh);
+    }
     parts.push(createPart({
       id: st.id,
       name: `${st.name} (${params.bearingName})`,

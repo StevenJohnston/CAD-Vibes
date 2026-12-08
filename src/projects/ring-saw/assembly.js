@@ -1239,8 +1239,7 @@ export function createWaterOverlay(kin) {
 /**
  * Structured Bill of Materials & Assembly Guide README.
  */
-export function buildSawBomAndReadme(params, kin, parts, packedPlates, validation, gauge) {
-  const printable = getPrintableParts(parts);
+function buildSawHardwareBom(params, kin, validation) {
   const shaftStartX = kin.leftBridgeDriveOuterX - 1.5;
   const shaftEndX = kin.beltPlaneX + params.beltWidth * 0.5 + 9.9;
   const shaftLenMm = Math.round(shaftEndX - shaftStartX);
@@ -1293,6 +1292,14 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
   ];
 
   const estFilamentGrams = Math.round(validation.totalVolumeCm3 * 1.27 * 0.52);
+  return { hardwareBom, estFilamentGrams, idlerDia, idlerBoltLenMm, gt2LeadBoltLenMm, pinchQty };
+}
+
+export function buildSawBomAndReadme(params, kin, parts, packedPlates, validation, gauge, prebuiltBom = null) {
+  const printable = getPrintableParts(parts);
+  const { hardwareBom, estFilamentGrams, idlerDia, idlerBoltLenMm, gt2LeadBoltLenMm, pinchQty } =
+    prebuiltBom || buildSawHardwareBom(params, kin, validation);
+  const m = kin.metrics;
 
   const lines = [
     '=========================================================================',
@@ -1381,43 +1388,73 @@ export function buildRingSawAssembly(rawParams = {}) {
     ...buildFasteners(params, kin)
   ];
 
-  const gauge = buildToleranceGauge(params, kin);
+  const printableParts = getPrintableParts(parts);
   const validation = validateAssemblyManifold(parts);
-  const gaugeValidation = validateAssemblyManifold(gauge.parts);
-  if (!gaugeValidation.allWatertight) {
-    validation.allWatertight = false;
-    const bad = gaugeValidation.parts.filter(p => !p.watertight).map(p => p.id).join(', ');
-    kin.warnings.push(`Calibration gauge manifold check failed: ${bad}`);
-  }
-  const packedPlates = packMultiBedLayout(parts, {
-    bedWidth: params.bedWidth,
-    bedDepth: params.bedDepth,
-    bedHeight: params.bedHeight,
-    gap: 5.5
-  });
-  const packedBed = packedPlates.plates[0] || null;
+  const bomData = buildSawHardwareBom(params, kin, validation);
 
-  const { hardwareBom, estFilamentGrams, readmeText } = buildSawBomAndReadme(
-    params,
-    kin,
-    parts,
-    packedPlates,
-    validation,
-    gauge
-  );
+  // Lazy memoized builders for calibration gauges/tests, multi-plate packing, and README text
+  // so parameter tweaks in Assembled/Exploded/Part modes stay near-instant!
+  let _gauge = null;
+  let _packedPlates = null;
+  let _readmeText = null;
+
+  const getGauge = () => {
+    if (!_gauge) {
+      _gauge = buildToleranceGauge(params, kin);
+      const gaugeValidation = validateAssemblyManifold(_gauge.parts);
+      if (!gaugeValidation.allWatertight) {
+        validation.allWatertight = false;
+        const bad = gaugeValidation.parts.filter(p => !p.watertight).map(p => p.id).join(', ');
+        kin.warnings.push(`Calibration gauge manifold check failed: ${bad}`);
+      }
+    }
+    return _gauge;
+  };
+
+  const getPackedPlates = () => {
+    if (!_packedPlates) {
+      _packedPlates = packMultiBedLayout(parts, {
+        bedWidth: params.bedWidth,
+        bedDepth: params.bedDepth,
+        bedHeight: params.bedHeight,
+        gap: 5.5
+      });
+    }
+    return _packedPlates;
+  };
+
+  const getReadmeText = () => {
+    if (_readmeText === null) {
+      _readmeText = buildSawBomAndReadme(
+        params,
+        kin,
+        parts,
+        getPackedPlates(),
+        validation,
+        getGauge(),
+        bomData
+      ).readmeText;
+    }
+    return _readmeText;
+  };
 
   return {
     params,
     kin,
     parts,
-    printableParts: getPrintableParts(parts),
-    gauge,
+    printableParts,
     validation,
-    packedBed,
-    packedPlates,
-    hardwareBom,
-    estFilamentGrams,
-    readmeText,
+    hardwareBom: bomData.hardwareBom,
+    estFilamentGrams: bomData.estFilamentGrams,
+    gaugeMeta: {
+      count: 14,
+      hasTests: true,
+      summary: '8 standalone tolerance boards + 6 structural test kits'
+    },
+    get gauge() { return getGauge(); },
+    get packedPlates() { return getPackedPlates(); },
+    get packedBed() { return getPackedPlates().plates[0] || null; },
+    get readmeText() { return getReadmeText(); },
     createWaterOverlay: () => createWaterOverlay(kin)
   };
 }

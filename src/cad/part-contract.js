@@ -51,13 +51,14 @@ export function createPart(spec) {
     throw new Error('createPart requires at least { id, mesh }');
   }
   const mesh = spec.mesh;
+  const printable = spec.printable !== undefined ? Boolean(spec.printable) : true;
   const bounds = spec.bounds || mesh.getBounds();
   const bedFootprintPoly =
     (spec.bedFootprintPoly && spec.bedFootprintPoly.length >= 3)
       ? spec.bedFootprintPoly
-      : (computeConvexHullXY(mesh.positions) || boundsToRectPoly2D(bounds));
-
-  const printable = spec.printable !== undefined ? Boolean(spec.printable) : true;
+      : (printable
+          ? (computeConvexHullXY(mesh.positions) || boundsToRectPoly2D(bounds))
+          : boundsToRectPoly2D(bounds));
   const filename = spec.filename || `${spec.id}.stl`;
   const at = spec.assemblyTransform || {};
 

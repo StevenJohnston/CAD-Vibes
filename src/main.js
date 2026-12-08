@@ -100,6 +100,10 @@ let kitShowHardware = true;
 let kitAnimate = false;
 let selectedKitSubPartId = null;
 let rebuildTimer = null;
+let rebuildRafId = null;
+let lastRebuildMs = 20;
+let partsBomDirty = true;
+let inspectDropdownDirty = true;
 let lastPickMeta = null;
 let hiddenPanelOpen = false;
 let activeColorUndoSession = null;
@@ -362,35 +366,32 @@ const viewport = new CADViewport(els.viewportWrap, {
     if (!partId) {
       if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed') {
         if (viewport.selectedPartId !== null) {
-          viewport.selectedPartId = null;
+          viewport.setSelectedPart(null);
           updateInfoBanner(null);
-          renderCurrentView(false);
         }
       } else if (currentMode === 'gauge') {
         if (isKitMiniAssemblyActive()) {
           if (selectedKitSubPartId !== null) {
             selectedKitSubPartId = null;
-            viewport.selectedPartId = null;
+            viewport.setSelectedPart(null);
             updateInfoBanner(getActiveGaugePart());
-            renderCurrentView(false);
           }
         } else if (selectedGaugePartId !== null) {
           selectedGaugePartId = null;
-          viewport.selectedPartId = null;
+          viewport.setSelectedPart(null);
           updateGaugeControls();
-          renderCurrentView(false);
+          updateInfoBanner(null);
         }
       }
       return;
     }
 
-    viewport.selectedPartId = partId;
     if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed') {
       const part = assembly?.parts.find(p => p.id === partId);
       if (part) {
         if (part.printable) inspectPartId = part.id;
+        viewport.setSelectedPart(partId);
         updateInfoBanner(part);
-        renderCurrentView(false);
       }
     } else if (currentMode === 'gauge') {
       if (isKitMiniAssemblyActive()) {
@@ -398,17 +399,17 @@ const viewport = new CADViewport(els.viewportWrap, {
         const subPart = activeKit?.meta?.miniAssembly?.find(p => p.id === partId);
         if (subPart) {
           selectedKitSubPartId = subPart.id;
+          viewport.setSelectedPart(partId);
           updateInfoBanner(subPart);
-          renderCurrentView(false);
         }
       } else {
         const gPart = assembly?.gauge?.parts?.find(p => p.id === partId);
         if (gPart) {
           selectedGaugePartId = gPart.id;
           selectedKitSubPartId = null;
+          viewport.setSelectedPart(partId);
           updateGaugeControls();
           updateInfoBanner(gPart);
-          renderCurrentView(false);
         }
       }
     }
@@ -590,15 +591,19 @@ function hidePart(partId) {
   st.history.push({ type: 'hide', partId, partName: part.name });
 
   if (viewport.selectedPartId === partId) {
-    viewport.selectedPartId = null;
+    viewport.setSelectedPart(null);
     lastPickMeta = null;
     updateInfoBanner(null);
   }
 
   hiddenPanelOpen = true;
-  renderCurrentView(false);
+  if (currentMode === 'assembled' || currentMode === 'exploded') {
+    viewport.setVisibilityState({ hiddenPartIds: st.hiddenPartIds });
+  } else {
+    renderCurrentView(false);
+  }
   updatePieceOverridesUI();
-  updatePartDropdownAndBom();
+  markPartsBomDirty();
   showToast(`Hidden "${part.name}"`);
 }
 
@@ -611,9 +616,13 @@ function unhidePart(partId) {
   st.hiddenPartIds.delete(partId);
   st.history.push({ type: 'unhide', partId, partName: part ? part.name : partId });
 
-  renderCurrentView(false);
+  if (currentMode === 'assembled' || currentMode === 'exploded') {
+    viewport.setVisibilityState({ hiddenPartIds: st.hiddenPartIds });
+  } else {
+    renderCurrentView(false);
+  }
   updatePieceOverridesUI();
-  updatePartDropdownAndBom();
+  markPartsBomDirty();
   if (part) showToast(`Unhid "${part.name}"`);
 }
 
@@ -708,7 +717,7 @@ function resetAllPartOverrides() {
 
   renderCurrentView(false);
   updatePieceOverridesUI();
-  updatePartDropdownAndBom();
+  markPartsBomDirty();
   const activePart = getActiveEditablePart();
   if (activePart) updateSelectedPartActionBar(activePart);
   showToast('Reset all hidden pieces and custom colors');
@@ -725,24 +734,30 @@ function undoLastPartAction() {
   if (entry.type === 'hide') {
     st.hiddenPartIds.delete(entry.partId);
     if (currentMode === 'assembled' || currentMode === 'exploded') {
+      viewport.setVisibilityState({ hiddenPartIds: st.hiddenPartIds });
       const p = getPartById(entry.partId);
       if (p) {
-        viewport.selectedPartId = p.id;
+        viewport.setSelectedPart(p.id);
         lastPickMeta = null;
         updateInfoBanner(p);
       }
+    } else {
+      renderCurrentView(false);
     }
-    renderCurrentView(false);
-    updatePartDropdownAndBom();
+    markPartsBomDirty();
   } else if (entry.type === 'unhide') {
     st.hiddenPartIds.add(entry.partId);
     if (viewport.selectedPartId === entry.partId) {
-      viewport.selectedPartId = null;
+      viewport.setSelectedPart(null);
       lastPickMeta = null;
       updateInfoBanner(null);
     }
-    renderCurrentView(false);
-    updatePartDropdownAndBom();
+    if (currentMode === 'assembled' || currentMode === 'exploded') {
+      viewport.setVisibilityState({ hiddenPartIds: st.hiddenPartIds });
+    } else {
+      renderCurrentView(false);
+    }
+    markPartsBomDirty();
   } else if (entry.type === 'color') {
     const part = getPartById(entry.partId);
     if (entry.prevHasOverride) {
@@ -765,7 +780,7 @@ function undoLastPartAction() {
       updateInfoBanner(null);
     }
     renderCurrentView(false);
-    updatePartDropdownAndBom();
+    markPartsBomDirty();
     const activePart = getActiveEditablePart();
     if (activePart) updateSelectedPartActionBar(activePart);
   }
@@ -1203,8 +1218,8 @@ function selectProject(projectId, initialRawParams = null) {
   mountProjectControls(project);
   syncControlsFromParams();
   renderProjectSidebar();
+  syncModeChrome(currentMode);
   rebuildAssembly(true);
-  setMode(currentMode, true);
 }
 
 // =========================================================================
@@ -1212,20 +1227,48 @@ function selectProject(projectId, initialRawParams = null) {
 // =========================================================================
 function scheduleRebuild(refitCamera = false) {
   if (rebuildTimer) clearTimeout(rebuildTimer);
+  if (rebuildRafId) {
+    cancelAnimationFrame(rebuildRafId);
+    rebuildRafId = null;
+  }
+  const delay = lastRebuildMs > 55 ? Math.min(110, Math.round(lastRebuildMs * 0.75)) : 20;
   rebuildTimer = setTimeout(() => {
-    rebuildAssembly(refitCamera);
-  }, 35);
+    rebuildTimer = null;
+    rebuildRafId = requestAnimationFrame(() => {
+      rebuildRafId = null;
+      rebuildAssembly(refitCamera);
+    });
+  }, delay);
+}
+
+function markPartsBomDirty() {
+  partsBomDirty = true;
+  if (!els.panelParts.classList.contains('hidden')) {
+    updatePartsAndBomPanel();
+  }
+}
+
+function markInspectDropdownDirty() {
+  inspectDropdownDirty = true;
+  if (currentMode === 'part') {
+    syncInspectPartDropdown();
+  }
 }
 
 function rebuildAssembly(refitCamera = false) {
   if (!activeProject || !stateParams) return;
 
+  const t0 = performance.now();
   cachedSpecTagPart = null;
   assembly = activeProject.buildAssembly(stateParams);
   stateParams = assembly.params;
   projectParamsCache.set(activeProject.id, stateParams);
 
-  if (activePlateIndex >= assembly.packedPlates.plateCount) {
+  if (currentMode === 'bed') {
+    if (activePlateIndex >= assembly.packedPlates.plateCount) {
+      activePlateIndex = 0;
+    }
+  } else {
     activePlateIndex = 0;
   }
   if (!assembly.parts.some(p => p.id === inspectPartId)) {
@@ -1233,12 +1276,15 @@ function rebuildAssembly(refitCamera = false) {
   }
 
   updateHudAndBadges();
-  updatePartDropdownAndBom();
-  updatePlateButtons();
-  updateGaugeControls();
+  markInspectDropdownDirty();
+  markPartsBomDirty();
+  if (currentMode === 'bed') {
+    updatePlateButtons();
+  }
   updateGaugeControls();
   updatePieceOverridesUI();
   renderCurrentView(refitCamera);
+  lastRebuildMs = performance.now() - t0;
 }
 
 function updateHudAndBadges() {
@@ -1276,7 +1322,12 @@ function updateHudAndBadges() {
     els.warningsBanner.classList.add('hidden');
   }
 
-  els.gaugeSummaryText.textContent = assembly.gauge?.summary || '';
+  const hasGaugeMeta = Boolean(assembly.gaugeMeta);
+  if (currentMode === 'gauge' || !hasGaugeMeta) {
+    els.gaugeSummaryText.textContent = assembly.gauge?.summary || '';
+  } else {
+    els.gaugeSummaryText.textContent = assembly.gaugeMeta.summary || '';
+  }
 
   // Live export filename version & modified-settings badge
   const { suffix } = buildVerboseSuffix(activeProject, stateParams);
@@ -1284,7 +1335,9 @@ function updateHudAndBadges() {
   els.exportVersionSummary.title = `Download filename suffix: _${suffix}`;
 
   // Dynamic mode tab label when project includes printable structural test sections
-  const hasTestSections = (assembly.gauge?.parts || []).some(gp => gp.meta?.boardGroup === 'structural');
+  const hasTestSections = hasGaugeMeta
+    ? Boolean(assembly.gaugeMeta.hasTests)
+    : (assembly.gauge?.parts || []).some(gp => gp.meta?.boardGroup === 'structural');
   els.tabModeGauge.textContent = hasTestSections ? 'Gauges & Tests' : 'Tolerance Gauge';
 }
 
@@ -1389,6 +1442,22 @@ function updateKitMiniAppControls() {
 }
 
 function updateGaugeControls() {
+  // Lightweight path when NOT viewing the Gauge tab and project declares lazy `gaugeMeta`
+  // so we never trigger full 14-board calibration mesh builds during Assembled/Exploded slider drags!
+  if (currentMode !== 'gauge' && assembly?.gaugeMeta) {
+    const meta = assembly.gaugeMeta;
+    const multi = (meta.count || 0) > 1;
+    els.ctxKitMiniApp.classList.add('hidden');
+    if (multi) {
+      els.btnExportGauge.textContent = meta.hasTests
+        ? `Gauges & Tests (${meta.count})`
+        : `Gauges (${meta.count} ZIP)`;
+    } else {
+      els.btnExportGauge.textContent = 'Gauge STL';
+    }
+    return;
+  }
+
   const gParts = assembly?.gauge?.parts || [];
   const multi = gParts.length > 1;
   const testParts = gParts.filter(gp => gp.meta?.boardGroup === 'structural');
@@ -1507,13 +1576,10 @@ function updateGaugeControls() {
   updateKitMiniAppControls();
 }
 
-function updatePartDropdownAndBom() {
+function syncInspectPartDropdown() {
   if (!activeProject || !assembly) return;
-  const { printableParts, hardwareBom, validation } = assembly;
-  const valMap = new Map(validation.parts.map(v => [v.id, v]));
-  const stlPrefix = activeProject.exportConfig?.stlHeaderPrefix || activeProject.shortName;
-
-  // Part Inspector select
+  inspectDropdownDirty = false;
+  const { printableParts } = assembly;
   els.selectInspectPart.innerHTML = '';
   printableParts.forEach(p => {
     const opt = document.createElement('option');
@@ -1522,6 +1588,14 @@ function updatePartDropdownAndBom() {
     els.selectInspectPart.appendChild(opt);
   });
   els.selectInspectPart.value = inspectPartId || '';
+}
+
+function updatePartsAndBomPanel() {
+  if (!activeProject || !assembly) return;
+  partsBomDirty = false;
+  const { printableParts, hardwareBom, validation } = assembly;
+  const valMap = new Map(validation.parts.map(v => [v.id, v]));
+  const stlPrefix = activeProject.exportConfig?.stlHeaderPrefix || activeProject.shortName;
 
   // Parts & BOM sidebar list
   const displayState = getActiveDisplayState();
@@ -1728,13 +1802,15 @@ function renderCurrentView(refitCamera = false) {
     depth: stateParams.bedDepth,
     height: stateParams.bedHeight
   };
-  const activePlate = assembly.packedPlates.plates[activePlateIndex] || assembly.packedBed;
+  const activePlate = currentMode === 'bed'
+    ? (assembly.packedPlates.plates[activePlateIndex] || assembly.packedBed)
+    : null;
   const extraCadObjects =
     (currentMode === 'assembled' && showExtraOverlay && typeof assembly.createExtraOverlays === 'function')
       ? assembly.createExtraOverlays()
       : [];
 
-  const allGaugeParts = assembly.gauge?.parts || [];
+  const allGaugeParts = currentMode === 'gauge' ? (assembly.gauge?.parts || []) : [];
   const visibleGaugeParts =
     (activeGaugeBoardIndex >= 0 && activeGaugeBoardIndex < allGaugeParts.length)
       ? [allGaugeParts[activeGaugeBoardIndex]]
@@ -1828,13 +1904,8 @@ function renderCurrentView(refitCamera = false) {
   }
 }
 
-function setMode(mode, refitCamera = true) {
+function syncModeChrome(mode) {
   currentMode = mode;
-  lastPickMeta = null;
-  activeColorUndoSession = null;
-  viewport.selectedPartId = mode === 'part' ? inspectPartId : null;
-  viewport.resetClickThrough();
-
   els.modeTabs.forEach(btn => {
     const active = btn.dataset.mode === mode;
     btn.className = active
@@ -1852,12 +1923,34 @@ function setMode(mode, refitCamera = true) {
   if (mode !== 'part') {
     returnToGaugeBoardIndex = null;
   }
-  const showBack = mode === 'part' && returnToGaugeBoardIndex !== null && (assembly?.gauge?.parts?.length || 0) > 0;
+  const hasGaugeBoards = assembly?.gaugeMeta
+    ? (assembly.gaugeMeta.count || 0) > 0
+    : (assembly?.gauge?.parts?.length || 0) > 0;
+  const showBack = mode === 'part' && returnToGaugeBoardIndex !== null && hasGaugeBoards;
   els.btnBackToGauge.classList.toggle('hidden', !showBack);
   if (showBack) {
     const gPart = assembly.gauge.parts[returnToGaugeBoardIndex];
     const bNum = gPart?.meta?.boardNumber;
     els.btnBackToGauge.textContent = bNum ? `← Back to Board ${bNum}` : '← Back to Gauge';
+  }
+}
+
+function setMode(mode, refitCamera = true) {
+  lastPickMeta = null;
+  activeColorUndoSession = null;
+  viewport.selectedPartId = mode === 'part' ? inspectPartId : null;
+  viewport.resetClickThrough();
+
+  syncModeChrome(mode);
+
+  if (mode === 'bed') {
+    if (assembly && activePlateIndex >= assembly.packedPlates.plateCount) {
+      activePlateIndex = 0;
+    }
+    updatePlateButtons();
+  } else if (mode === 'part') {
+    if (inspectDropdownDirty) syncInspectPartDropdown();
+    els.selectInspectPart.value = inspectPartId || '';
   }
 
   updateGaugeControls();
@@ -1929,12 +2022,10 @@ els.camBtns.forEach(btn => {
 });
 
 els.chkCutaway.addEventListener('change', () => {
-  viewport.cutaway = els.chkCutaway.checked;
-  renderCurrentView(false);
+  viewport.setCutaway(els.chkCutaway.checked);
 });
 els.chkHardware.addEventListener('change', () => {
-  viewport.showHardware = els.chkHardware.checked;
-  renderCurrentView(false);
+  viewport.setVisibilityState({ showHardware: els.chkHardware.checked });
 });
 els.chkExtraOverlay.addEventListener('change', () => {
   showExtraOverlay = els.chkExtraOverlay.checked;
@@ -1943,6 +2034,7 @@ els.chkExtraOverlay.addEventListener('change', () => {
 els.btnAnimate.addEventListener('click', () => {
   mainAnimate = !mainAnimate;
   viewport.animateParts = mainAnimate;
+  viewport.requestRender();
   els.animDot.className = mainAnimate
     ? 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse'
     : 'w-1.5 h-1.5 rounded-full bg-slate-500';
@@ -1972,31 +2064,31 @@ els.kitViewTabs.forEach(btn => {
 els.sliderKitExplode.addEventListener('input', () => {
   kitExplodePct = parseInt(els.sliderKitExplode.value, 10) || 0;
   els.valKitExplode.textContent = `${kitExplodePct}%`;
-  viewport.explodeFactor = kitExplodePct / 100;
-  renderCurrentView(false);
+  viewport.setExplodeFactor(kitExplodePct / 100);
 });
 
 els.chkKitCutaway.addEventListener('change', () => {
   kitCutaway = els.chkKitCutaway.checked;
-  renderCurrentView(false);
+  viewport.setCutaway(kitCutaway);
 });
 
 els.chkKitHardware.addEventListener('change', () => {
   kitShowHardware = els.chkKitHardware.checked;
-  renderCurrentView(false);
+  viewport.setVisibilityState({ showHardware: kitShowHardware });
 });
 
 els.btnKitAnimate.addEventListener('click', () => {
   kitAnimate = !kitAnimate;
   viewport.animateParts = kitAnimate;
+  viewport.requestRender();
   updateKitMiniAppControls();
 });
 els.btnWireframe.addEventListener('click', () => {
-  viewport.showWireframe = !viewport.showWireframe;
-  els.btnWireframe.className = viewport.showWireframe
+  const nextWire = !viewport.showWireframe;
+  els.btnWireframe.className = nextWire
     ? 'px-1.5 py-0.5 rounded bg-sky-600 text-white text-[10px] font-mono border border-sky-400'
     : 'px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-mono border border-slate-700';
-  renderCurrentView(false);
+  viewport.setWireframe(nextWire);
 });
 
 // Piece Visibility, Custom Color, Hidden List, Undo & Reset All Wiring
@@ -2065,11 +2157,10 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'Escape') {
     if ((currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed') && viewport.selectedPartId) {
       e.preventDefault();
-      viewport.selectedPartId = null;
+      viewport.setSelectedPart(null);
       lastPickMeta = null;
       viewport.resetClickThrough();
       updateInfoBanner(null);
-      renderCurrentView(false);
     }
   }
 });
@@ -2077,8 +2168,7 @@ window.addEventListener('keydown', (e) => {
 els.sliderExplode.addEventListener('input', () => {
   const pct = parseInt(els.sliderExplode.value, 10) || 0;
   els.valExplode.textContent = `${pct}%`;
-  viewport.explodeFactor = pct / 100;
-  renderCurrentView(false);
+  viewport.setExplodeFactor(pct / 100);
 });
 
 els.btnBackToGauge.addEventListener('click', () => {
@@ -2158,6 +2248,9 @@ els.stabParts.addEventListener('click', () => {
   els.panelParts.classList.remove('hidden');
   els.stabParts.className = 'flex-1 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 text-white transition';
   els.stabDesign.className = 'flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-400 hover:text-slate-200 transition';
+  if (partsBomDirty) {
+    updatePartsAndBomPanel();
+  }
 });
 
 // Reset

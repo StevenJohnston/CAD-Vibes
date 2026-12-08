@@ -510,36 +510,55 @@ export function buildAngleizerAssembly(rawParams = {}) {
     }));
   }
 
-  const gauge = buildAngleizerToleranceGauge(params);
+  const printableParts = getPrintableParts(parts);
   const validation = validateAssemblyManifold(parts);
-  const packedPlates = packMultiBedLayout(parts, {
-    bedWidth: params.bedWidth,
-    bedDepth: params.bedDepth,
-    bedHeight: params.bedHeight,
-    gap: 5.5
-  });
-  const packedBed = packedPlates.plates[0] || null;
+  const estFilamentGrams = Math.max(20, Math.round(validation.totalVolumeCm3 * 0.55 * 1.24));
+  const hardwareBom = [
+    {
+      qty: 0,
+      item: `100% 3D-Printable — ZERO metal screws, nuts, or inserts required! Designed for Bambu PLA Tough+ (M${params.threadDia.toFixed(0)}×${params.threadPitch.toFixed(1)} mm coarse 45° FDM threads).`
+    }
+  ];
 
-  const { hardwareBom, estFilamentGrams, readmeText } = buildAngleizerBomAndReadme(
-    params,
-    layout,
-    parts,
-    packedPlates,
-    validation
-  );
+  let _gauge = null;
+  let _packedPlates = null;
+  let _readmeText = null;
+
+  const getGauge = () => {
+    if (!_gauge) _gauge = buildAngleizerToleranceGauge(params);
+    return _gauge;
+  };
+  const getPackedPlates = () => {
+    if (!_packedPlates) {
+      _packedPlates = packMultiBedLayout(parts, {
+        bedWidth: params.bedWidth,
+        bedDepth: params.bedDepth,
+        bedHeight: params.bedHeight,
+        gap: 5.5
+      });
+    }
+    return _packedPlates;
+  };
+  const getReadmeText = () => {
+    if (_readmeText === null) {
+      _readmeText = buildAngleizerBomAndReadme(params, layout, parts, getPackedPlates(), validation).readmeText;
+    }
+    return _readmeText;
+  };
 
   return {
     params,
     layout,
     parts,
-    printableParts: getPrintableParts(parts),
-    gauge,
+    printableParts,
     validation,
-    packedBed,
-    packedPlates,
     hardwareBom,
     estFilamentGrams,
-    readmeText,
+    gaugeMeta: { count: 1, hasTests: false, summary: '' },
+    get gauge() { return getGauge(); },
+    get packedPlates() { return getPackedPlates(); },
+    get packedBed() { return getPackedPlates().plates[0] || null; },
+    get readmeText() { return getReadmeText(); },
     warnings: layout.warnings
   };
 }

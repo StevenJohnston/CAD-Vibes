@@ -180,7 +180,9 @@ export function computeConvexHull2D(rawPts) {
   for (let i = 0; i < rawPts.length; i++) {
     const x = rawPts[i].x;
     const y = rawPts[i].y;
-    const k = `${Math.round(x * 1000)}|${Math.round(y * 1000)}`;
+    const kx = Math.round(x * 1000) + 10000000;
+    const ky = Math.round(y * 1000) + 10000000;
+    const k = kx * 20000000 + ky;
     if (!seen.has(k)) {
       seen.add(k);
       pts.push({ x, y });
@@ -254,9 +256,11 @@ export function boundsToRectPoly2D(b) {
 export function transformPoly2D(poly, rotZRad, dx, dy) {
   const c = Math.cos(rotZRad);
   const s = Math.sin(rotZRad);
-  const pts = new Array(poly.length);
+  const n = poly.length;
+  const pts = new Array(n);
+  const coords = new Float64Array(n * 2);
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (let i = 0; i < poly.length; i++) {
+  for (let i = 0; i < n; i++) {
     const px = poly[i].x;
     const py = poly[i].y;
     const x = px * c - py * s + dx;
@@ -266,8 +270,63 @@ export function transformPoly2D(poly, rotZRad, dx, dy) {
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
     pts[i] = { x, y };
+    coords[i * 2] = x;
+    coords[i * 2 + 1] = y;
   }
-  return { pts, minX, maxX, minY, maxY, sizeX: maxX - minX, sizeY: maxY - minY };
+  const cx = 0.5 * (minX + maxX);
+  const cy = 0.5 * (minY + maxY);
+  let maxR2 = 0;
+  let minR2 = Infinity;
+  for (let i = 0; i < n; i++) {
+    const rx = coords[i * 2] - cx;
+    const ry = coords[i * 2 + 1] - cy;
+    const r2 = rx * rx + ry * ry;
+    if (r2 > maxR2) maxR2 = r2;
+    if (r2 < minR2) minR2 = r2;
+  }
+  const boundR = Math.sqrt(maxR2);
+  const minR = Math.sqrt(minR2);
+  // Precompute unit edge normals & projection intervals along own normals for fast SAT gap testing
+  const normals = new Float64Array(n * 2);
+  const selfProj = new Float64Array(n * 2);
+  let normCount = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const ex = coords[j * 2] - coords[i * 2];
+    const ey = coords[j * 2 + 1] - coords[i * 2 + 1];
+    const len = Math.hypot(ex, ey);
+    if (len < 1e-6) continue;
+    const nx = -ey / len;
+    const ny = ex / len;
+    let pMin = Infinity, pMax = -Infinity;
+    for (let k = 0; k < n * 2; k += 2) {
+      const pr = coords[k] * nx + coords[k + 1] * ny;
+      if (pr < pMin) pMin = pr;
+      if (pr > pMax) pMax = pr;
+    }
+    normals[normCount * 2] = nx;
+    normals[normCount * 2 + 1] = ny;
+    selfProj[normCount * 2] = pMin;
+    selfProj[normCount * 2 + 1] = pMax;
+    normCount++;
+  }
+  return {
+    pts,
+    coords,
+    normals,
+    selfProj,
+    normCount,
+    minX,
+    maxX,
+    minY,
+    maxY,
+    cx,
+    cy,
+    boundR,
+    isExactCircle: n >= 16 && boundR > 1e-3 && (boundR - minR) <= boundR * 0.015,
+    sizeX: maxX - minX,
+    sizeY: maxY - minY
+  };
 }
 
 export function distSqPointToSeg2D(px, py, ax, ay, bx, by) {
@@ -313,7 +372,200 @@ export function convexPolysOverlapSAT(ptsA, ptsB) {
   return true;
 }
 
+/**
+ * Zero-allocation exact convex-hull clearance test between `pA` translated by `(dxA, dyA)`
+ * and `pB` (at its stored coordinates), requiring minimum separation `gap`.
+ * Uses flat Float64Array `coords` when available (from `transformPoly2D`).
+ */
+export function polysClearByGap2DOffset(pA, dxA, dyA, pB, gap) {
+  if (
+    pA.maxX + dxA + gap <= pB.minX ||
+    pB.maxX + gap <= pA.minX + dxA ||
+    pA.maxY + dyA + gap <= pB.minY ||
+    pB.maxY + gap <= pA.minY + dyA
+  ) {
+    return true;
+  }
+
+  // Exact bounding-circle early-out (and O(1) exact answer for two circular hulls!)
+  if (pA.boundR !== undefined && pB.boundR !== undefined) {
+    const dcx = (pA.cx + dxA) - pB.cx;
+    const dcy = (pA.cy + dyA) - pB.cy;
+    const rSum = pA.boundR + pB.boundR + gap;
+    const dist2 = dcx * dcx + dcy * dcy;
+    if (dist2 >= rSum * rSum - 1e-6) return true;
+    if (pA.isExactCircle && pB.isExactCircle) return false;
+  }
+
+  const cA = pA.coords;
+  const cB = pB.coords;
+  if (!cA || !cB) {
+    const shiftedPts = pA.pts.map(pt => ({ x: pt.x + dxA, y: pt.y + dyA }));
+    return polysClearByGap2D({
+      pts: shiftedPts,
+      minX: pA.minX + dxA,
+      maxX: pA.maxX + dxA,
+      minY: pA.minY + dyA,
+      maxY: pA.maxY + dyA
+    }, pB, gap);
+  }
+
+  const lenA = cA.length;
+  const lenB = cB.length;
+
+  // Fast O(N) exact circle-vs-convex-polygon test when one hull is circular
+  if (pA.isExactCircle) {
+    const cx = pA.cx + dxA;
+    const cy = pA.cy + dyA;
+    const rGap = pA.boundR + gap;
+    // Check if center is outside by >= rGap along any unit edge normal of B
+    const nB = pB.normals;
+    const spB = pB.selfProj;
+    const ncB = pB.normCount;
+    let inside = true;
+    for (let i = 0; i < ncB; i++) {
+      const nx = nB[i * 2], ny = nB[i * 2 + 1];
+      const pr = cx * nx + cy * ny;
+      const bMin = spB[i * 2], bMax = spB[i * 2 + 1];
+      if (pr >= bMax + rGap - 1e-6 || pr <= bMin - rGap + 1e-6) return true;
+      if (pr > bMax + 1e-7 || pr < bMin - 1e-7) inside = false;
+    }
+    if (inside) return false;
+    const rGapSq = rGap * rGap - 1e-6;
+    for (let j = 0; j < lenB; j += 2) {
+      const jn = j + 2 < lenB ? j + 2 : 0;
+      const ax = cB[j], ay = cB[j + 1];
+      const ddx = cB[jn] - ax, ddy = cB[jn + 1] - ay;
+      const l2 = ddx * ddx + ddy * ddy;
+      let t = l2 > 1e-12 ? ((cx - ax) * ddx + (cy - ay) * ddy) / l2 : 0;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      const ex = cx - (ax + t * ddx);
+      const ey = cy - (ay + t * ddy);
+      if (ex * ex + ey * ey < rGapSq) return false;
+    }
+    return true;
+  }
+  if (pB.isExactCircle) {
+    const cx = pB.cx - dxA;
+    const cy = pB.cy - dyA;
+    const rGap = pB.boundR + gap;
+    const nA = pA.normals;
+    const spA = pA.selfProj;
+    const ncA = pA.normCount;
+    let inside = true;
+    for (let i = 0; i < ncA; i++) {
+      const nx = nA[i * 2], ny = nA[i * 2 + 1];
+      const pr = cx * nx + cy * ny;
+      const aMin = spA[i * 2], aMax = spA[i * 2 + 1];
+      if (pr >= aMax + rGap - 1e-6 || pr <= aMin - rGap + 1e-6) return true;
+      if (pr > aMax + 1e-7 || pr < aMin - 1e-7) inside = false;
+    }
+    if (inside) return false;
+    const rGapSq = rGap * rGap - 1e-6;
+    for (let j = 0; j < lenA; j += 2) {
+      const jn = j + 2 < lenA ? j + 2 : 0;
+      const ax = cA[j], ay = cA[j + 1];
+      const ddx = cA[jn] - ax, ddy = cA[jn + 1] - ay;
+      const l2 = ddx * ddx + ddy * ddy;
+      let t = l2 > 1e-12 ? ((cx - ax) * ddx + (cy - ay) * ddy) / l2 : 0;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      const ex = cx - (ax + t * ddx);
+      const ey = cy - (ay + t * ddy);
+      if (ex * ex + ey * ey < rGapSq) return false;
+    }
+    return true;
+  }
+
+  // Unit-normal SAT test:
+  // - If separated by >= gap along ANY edge normal -> guaranteed clear by Hyperplane Separation Theorem!
+  // - If overlapping on ALL edge normals -> guaranteed colliding!
+  const nA = pA.normals;
+  const spA = pA.selfProj;
+  const ncA = pA.normCount;
+  const nB = pB.normals;
+  const spB = pB.selfProj;
+  const ncB = pB.normCount;
+
+  let separated = false;
+  for (let i = 0; i < ncA; i++) {
+    const nx = nA[i * 2], ny = nA[i * 2 + 1];
+    const offA = dxA * nx + dyA * ny;
+    const minA = spA[i * 2] + offA;
+    const maxA = spA[i * 2 + 1] + offA;
+    let minB = Infinity, maxB = -Infinity;
+    for (let k = 0; k < lenB; k += 2) {
+      const pr = cB[k] * nx + cB[k + 1] * ny;
+      if (pr < minB) minB = pr;
+      if (pr > maxB) maxB = pr;
+    }
+    const sep1 = minB - maxA;
+    const sep2 = minA - maxB;
+    const sep = sep1 > sep2 ? sep1 : sep2;
+    if (sep >= gap - 1e-6) return true;
+    if (sep > 1e-7) separated = true;
+  }
+  for (let i = 0; i < ncB; i++) {
+    const nx = nB[i * 2], ny = nB[i * 2 + 1];
+    const minB = spB[i * 2];
+    const maxB = spB[i * 2 + 1];
+    const offA = dxA * nx + dyA * ny;
+    let minA = Infinity, maxA = -Infinity;
+    for (let k = 0; k < lenA; k += 2) {
+      const pr = cA[k] * nx + cA[k + 1] * ny + offA;
+      if (pr < minA) minA = pr;
+      if (pr > maxA) maxA = pr;
+    }
+    const sep1 = minB - maxA;
+    const sep2 = minA - maxB;
+    const sep = sep1 > sep2 ? sep1 : sep2;
+    if (sep >= gap - 1e-6) return true;
+    if (sep > 1e-7) separated = true;
+  }
+  if (!separated) return false;
+
+  const gapSq = gap * gap - 1e-6;
+  // Rare corner-to-corner case where 0 < maxEdgeNormalSep < gap: check vertex-segment distances
+  for (let i = 0; i < lenA; i += 2) {
+    const px = cA[i] + dxA;
+    const py = cA[i + 1] + dyA;
+    for (let j = 0; j < lenB; j += 2) {
+      const jn = j + 2 < lenB ? j + 2 : 0;
+      const ax = cB[j], ay = cB[j + 1];
+      const ddx = cB[jn] - ax, ddy = cB[jn + 1] - ay;
+      const l2 = ddx * ddx + ddy * ddy;
+      let t = l2 > 1e-12 ? ((px - ax) * ddx + (py - ay) * ddy) / l2 : 0;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      const ex = px - (ax + t * ddx);
+      const ey = py - (ay + t * ddy);
+      if (ex * ex + ey * ey < gapSq) return false;
+    }
+  }
+  for (let i = 0; i < lenB; i += 2) {
+    const px = cB[i] - dxA;
+    const py = cB[i + 1] - dyA;
+    for (let j = 0; j < lenA; j += 2) {
+      const jn = j + 2 < lenA ? j + 2 : 0;
+      const ax = cA[j], ay = cA[j + 1];
+      const ddx = cA[jn] - ax, ddy = cA[jn + 1] - ay;
+      const l2 = ddx * ddx + ddy * ddy;
+      let t = l2 > 1e-12 ? ((px - ax) * ddx + (py - ay) * ddy) / l2 : 0;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      const ex = px - (ax + t * ddx);
+      const ey = py - (ay + t * ddy);
+      if (ex * ex + ey * ey < gapSq) return false;
+    }
+  }
+  return true;
+}
+
 export function polysClearByGap2D(pA, pB, gap) {
+  if (pA.coords && pB.coords) {
+    return polysClearByGap2DOffset(pA, 0, 0, pB, gap);
+  }
   if (
     pA.maxX + gap <= pB.minX ||
     pB.maxX + gap <= pA.minX ||

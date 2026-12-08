@@ -125,11 +125,9 @@ export const ringSawProject = {
 
   buildAssembly(rawParams) {
     const asm = buildRingSawAssembly(rawParams);
-    return {
-      ...asm,
-      warnings: asm.kin.warnings || [],
-      createExtraOverlays: () => [asm.createWaterOverlay()]
-    };
+    asm.warnings = asm.kin.warnings || [];
+    asm.createExtraOverlays = () => [asm.createWaterOverlay()];
+    return asm;
   },
 
   getHudMetrics(assembly) {
