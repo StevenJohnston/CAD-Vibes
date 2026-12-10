@@ -193,11 +193,45 @@ export const PRINTER_PRESETS = {
   }
 };
 
+export const BEARING_SNAP_PRESETS = {
+  'abs-recommended': {
+    label: 'ABS Wheels + TPU V-Tires (Recommended — 0.22 / 0.38 mm)',
+    bearingSnapLip: 0.22,
+    tpuSnapLip: 0.38
+  },
+  'petg-standard': {
+    label: 'PETG Basic / Matte Wheels (0.26 / 0.38 mm)',
+    bearingSnapLip: 0.26,
+    tpuSnapLip: 0.38
+  },
+  'pla-tough': {
+    label: 'PLA Tough+ Wheels (0.18 / 0.38 mm)',
+    bearingSnapLip: 0.18,
+    tpuSnapLip: 0.38
+  },
+  'cf-gf-rigid': {
+    label: 'ABS-GF / PETG-CF / PLA-CF (Gentle 0.12 / 0.38 mm)',
+    bearingSnapLip: 0.12,
+    tpuSnapLip: 0.38
+  },
+  'tpu-all': {
+    label: 'TPU 95A All Rollers (Deep 0.38 / 0.38 mm)',
+    bearingSnapLip: 0.38,
+    tpuSnapLip: 0.38
+  },
+  'none-pressfit': {
+    label: 'Press-Fit Only — No Snap Lip (0.00 mm)',
+    bearingSnapLip: 0.00,
+    tpuSnapLip: 0.00
+  }
+};
+
 export const DEFAULT_PARAMS = {
   bladePreset: 'taurus3',
   bearingPreset: '608-2RS',
   motorPreset: '775-dc',
   printerPreset: 'bambu-h2s',
+  bearingSnapPreset: 'abs-recommended',
 
   // Diamond Ring Blade (open center — rides on the outer grooved drive belt!)
   bladeOD: 146.05,
@@ -252,6 +286,8 @@ export const DEFAULT_PARAMS = {
 
   // 3D Printer Tolerances & Build Volume (Bambu Lab H2S default)
   bearingFitClearance: 0.12,  // Per-side radial clearance for bearing seats (+0.24 mm diameter)
+  bearingSnapLip: 0.22,       // Radial snap-fit retention undercut on rigid ABS gears/wheels (mm; scaled for 624ZZ)
+  tpuSnapLip: 0.38,           // Radial snap-fit retention undercut on flexible TPU 95A V-guide tires (mm)
   boltClearance: 0.20,        // Per-side radial clearance for bolt holes (+0.40 mm diameter)
   slidingClearance: 0.25,     // Per-side clearance for sliding tensioner block & removable worktable
   gt2ToothClearance: 0.06,    // Groove-width & light tip FDM clearance for printed GT2 pulleys (mm)
@@ -319,6 +355,8 @@ export function validateParams(raw = {}) {
   p.vGuideRadialGap = clamp(p.vGuideRadialGap, 0.0, 1.0, DEFAULT_PARAMS.vGuideRadialGap);
 
   p.bearingFitClearance = clamp(p.bearingFitClearance, 0.02, 0.35, DEFAULT_PARAMS.bearingFitClearance);
+  p.bearingSnapLip = clamp(p.bearingSnapLip, 0.00, 0.45, DEFAULT_PARAMS.bearingSnapLip);
+  p.tpuSnapLip = clamp(p.tpuSnapLip, 0.00, 0.60, DEFAULT_PARAMS.tpuSnapLip);
   p.boltClearance = clamp(p.boltClearance, 0.05, 0.45, DEFAULT_PARAMS.boltClearance);
   p.slidingClearance = clamp(p.slidingClearance, 0.10, 0.60, DEFAULT_PARAMS.slidingClearance);
   p.gt2ToothClearance = clamp(p.gt2ToothClearance, -0.04, 0.20, DEFAULT_PARAMS.gt2ToothClearance);
@@ -336,7 +374,8 @@ export function applyPreset(currentParams, presetGroup, presetKey) {
     blade: BLADE_PRESETS,
     bearing: BEARING_PRESETS,
     motor: MOTOR_PRESETS,
-    printer: PRINTER_PRESETS
+    printer: PRINTER_PRESETS,
+    bearingSnap: BEARING_SNAP_PRESETS
   };
   const group = maps[presetGroup];
   if (!group || !group[presetKey]) return validateParams(currentParams);
@@ -349,6 +388,7 @@ export function applyPreset(currentParams, presetGroup, presetKey) {
   }
   if (presetGroup === 'motor') next.motorPreset = presetKey;
   if (presetGroup === 'printer') next.printerPreset = presetKey;
+  if (presetGroup === 'bearingSnap') next.bearingSnapPreset = presetKey;
   return validateParams(next);
 }
 

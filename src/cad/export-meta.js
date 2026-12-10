@@ -6,6 +6,9 @@
 const PARAM_ALIAS_MAP = {
   // Common tolerances & clearances
   bearingFitClearance: { file: 'bearFit', tag: 'BFIT' },
+  bearingSnapPreset: { file: 'snapMat', tag: 'SNPM' },
+  bearingSnapLip: { file: 'snapLip', tag: 'SNAP' },
+  tpuSnapLip: { file: 'tpuSnap', tag: 'TSNP' },
   boltClearance: { file: 'boltClr', tag: 'BOLT' },
   slidingClearance: { file: 'slideClr', tag: 'SLIDE' },
   gt2ToothClearance: { file: 'gt2Clr', tag: 'GT2C' },

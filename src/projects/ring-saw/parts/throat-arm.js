@@ -9,6 +9,7 @@
 import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
 import {
   ensureCCW2D,
+  filletPolygon2D,
   makeCircle2D,
   makeRoundedRect2D,
   makeHex2D,
@@ -16,6 +17,7 @@ import {
 } from '../../../cad/geom2d.js';
 import { addStackedZLayers, addKnurledKnob } from '../../../cad/primitives.js';
 import { createPart } from '../../../cad/part-contract.js';
+import { partFilamentSpec } from '../materials.js';
 
 // Proper Three.js Euler XYZ (Rx * Ry * Rz) rotation mapping flipped flat-print side profiles:
 //   SIDE_PROFILE_NEG = [PI/2, -PI/2, 0]: (u, v, w) -> (-w, -u, +v)
@@ -103,119 +105,119 @@ export function buildThroatArm(params, kin) {
     const ySplashFrontTop = Math.max(yP6Front + 12.0, kin.splashGuardBolts[0].y - 5.0);
     const zSplashFrontTop = Math.min(zP6Crown - 3.0, Math.max(zP6Top + 2.0, kin.splashGuardBolts[0].z + 10.5));
 
-    // Clean inner-mouth corner near P3/P_drive so the spine stays beefy behind the worktable
+    // Clean rounded inner-mouth & beefy outer C-arch control dimensions (sweeping fillets eliminate sharp stress risers!)
     const yInnerSpine = Math.max(yMouthRear, p3.y - rBossIdler);
     const yG2Front = Math.min(yInnerSpine - 1.5, g2.y - rVBoss);
     const zG2Bot = Math.max(kin.tableTopZ + 6.0, g2.z - rVBoss);
     const zG2Top = g2.z + rVBoss;
     const zArchCeil = Math.min(tensSlotZMin - 10.0, p5Base.z - 19.0);
     const zG3Ceil = Math.min(zArchCeil, g3.z - rVBoss);
-    const yArchRearCorner = Math.min(pt.y + 18.0, yG2Front - 2.0);
+    const yArchRearCorner = Math.min(pt.y + 14.0, yG2Front - 1.5);
+    // Keep the upper-inner throat arch significantly beefier than a deep rectangular cutout while clearing G2 & G3!
+    const zUpperThroatCorner = Math.min(zArchCeil, Math.max(zG3Ceil + 8.0, zG2Top + 14.0));
+    const zLowerThroatRoot = Math.min(zMouthBot - 10.0, kin.tableBottomZ - 11.0);
+    const yGt2RightFlat = Math.min(yRear - 15.0, gt.y + Math.max(12.5, gt2SlotW * 0.5 + 4.0));
+    const yGt2LeftFlat = Math.max(ySpineRearUpper + 1.0, gt.y - 12.2);
+    const yP5RightFlat = Math.min(yCrownRight - 2.0, pt.y + Math.max(13.5, tensSlotW * 0.5 + 4.0));
+    const yP5LeftFlat = Math.max(yCrownLeft + 2.0, pt.y - Math.max(13.5, tensSlotW * 0.5 + 4.0));
 
-    const makeSpinePoly = (includeLeadChannel) => {
-      const pts = [
-        // Lower-front jaw around P1 (strictly under worktable & pinch bridge!)
-        { x: yP1Front, y: p1.z - 12.0 },
-        // Bottom belly around P2
-        { x: p2.y - 22.0, y: zP2Bot },
-        { x: p2.y + 24.0, y: zP2Bot },
-        // Lower-rear sweep past P3
-        { x: p3.y + rBossIdler + 4.0, y: p3.z - 12.0 },
-        { x: kin.sumpInnerMaxY - 3.0, y: zMotorDeck },
-        // Dry rear motor pod base resting squarely on the dry rear chassis deck (Z = tableBottomZ)
-        { x: yRear, y: zMotorDeck },
-        // Rear vertical edge of high-and-dry motor pod
-        { x: yRear, y: zMotorTop - 10.0 },
-        { x: yRear - 10.0, y: zMotorTop }
-      ];
+    // Build shared smoothly-rounded C-frame silhouette first (leaving exact r:0 anchor segments across both
+    // leadscrew openings so spineOuterPoly and spineMidPoly match vertex-for-vertex outside the lead channels!)
+    const spineControlPts = [
+      // Lower-front P1 nose & sweeping bottom belly rolling into flat P2 sump cradle seat [p2.y - 14 .. p2.y + 14]
+      { x: yP1Front, y: p1.z - rBossIdler * 0.72, r: 16 },
+      { x: p2.y - 28.0, y: zP2Bot, r: 22 },
+      { x: p2.y - 14.0, y: zP2Bot, r: 0 },
+      { x: p2.y + 14.0, y: zP2Bot, r: 0 },
+      { x: p2.y + 28.0, y: zP2Bot, r: 22 },
+      // Smooth lower-rear belly sweeping around P3 up to dry rear chassis deck
+      { x: p3.y + rBossIdler + 5.0, y: p3.z - 10.0, r: 24 },
+      { x: kin.sumpInnerMaxY - 3.0, y: zMotorDeck, r: 0 },
+      // Dry rear motor pod base resting flat on the dry rear chassis deck (Z = tableBottomZ)
+      { x: yRear, y: zMotorDeck, r: 0 },
+      // Smoothly rounded rear top corner of high-and-dry motor pod
+      { x: yRear, y: zMotorTop, r: 13 },
+      // Flat top land for Secondary GT2 Tensioner Knob & captive M5 nut bridge (r:0 exact anchors!)
+      { x: yGt2RightFlat, y: zMotorTop, r: 0 },
+      { x: gt.y + leadHW, y: zMotorTop, r: 0 },
+      { x: gt.y - leadHW, y: zMotorTop, r: 0 },
+      { x: yGt2LeftFlat, y: zMotorTop, r: 0 },
+      // Sweeping concave flying-buttress shoulder rising smoothly from motor pod up to P5 tensioner crown
+      { x: ySpineRearUpper - 6.0, y: zMotorTop, r: 16 },
+      { x: ySpineRearUpper - 8.0, y: zArchRearShoulder + 6.0, r: 28 },
+      { x: yCrownRight + 4.0, y: zTop, r: 20 },
+      // Flat top land for Primary P5 Tensioner Knob (r:0 exact anchors!)
+      { x: yP5RightFlat, y: zTop, r: 0 },
+      { x: pt.y + leadHW, y: zTop, r: 0 },
+      { x: pt.y - leadHW, y: zTop, r: 0 },
+      { x: yP5LeftFlat, y: zTop, r: 0 },
+      // Flowing curved upper C-arch sweeping forward over splash-guard mount bolts to rounded P6 nose!
+      { x: yCrownLeft, y: zTop, r: 24 },
+      { x: kin.splashGuardBolts[1].y - 1.5, y: zP6Crown + 3.0, r: 24 },
+      { x: ySplashFrontTop - 2.0, y: zSplashFrontTop + 2.0, r: 18 },
+      { x: yP6Front, y: zP6Top, r: 14 },
+      { x: yP6Front, y: zP6Bot, r: 10 },
+      { x: p6.y + 10.0, y: zMouthTop, r: 12 },
+      // Strengthened rounded inner C-mouth: huge concave fillets at upper & lower throat roots eliminate stress risers!
+      { x: g3.y - rVBoss, y: zG3Ceil, r: 12 },
+      { x: g3.y + rVBoss, y: zG3Ceil, r: 14 },
+      { x: yArchRearCorner, y: zUpperThroatCorner, r: 26 },
+      { x: yG2Front, y: zG2Top, r: 12 },
+      { x: yG2Front, y: zG2Bot, r: 12 },
+      { x: yInnerSpine, y: zG2Bot - 4.0, r: 14 },
+      { x: yInnerSpine, y: kin.tableTopZ + 2.0, r: 0 },
+      { x: yInnerSpine, y: kin.tableBottomZ - 7.0, r: 0 },
+      { x: yInnerSpine, y: zLowerThroatRoot, r: 20 },
+      // Sweeping lower-inner C-throat curve from spine root across sump jaw past G1 to rounded P1 nose
+      { x: p2.y + 24.0, y: p2.z + 24.0, r: 26 },
+      { x: g1.y + rVBoss, y: g1.z + rVBoss, r: 12 },
+      { x: g1.y - rVBoss, y: g1.z + rVBoss, r: 12 },
+      { x: p1.y + 16.0, y: zP1Top, r: 14 },
+      { x: yP1Front, y: zP1Top, r: 11 }
+    ];
 
-      // Secondary GT2 tensioner top entry along zMotorTop at gt.y!
-      if (includeLeadChannel) {
-        pts.push(
-          { x: gt.y + leadHW, y: zMotorTop },
-          { x: gt.y + leadHW, y: gt2NutZTop },
-          { x: gt.y + nutHW,  y: gt2NutZTop },
-          { x: gt.y + nutHW,  y: gt2NutZBot },
-          { x: gt.y + leadHW, y: gt2NutZBot },
-          { x: gt.y + leadHW, y: gt2SlotZMax },
-          { x: gt.y + gt2SlotW * 0.5, y: gt2SlotZMax },
-          { x: gt.y + gt2SlotW * 0.5, y: gt2SlotZMin },
-          { x: gt.y - gt2SlotW * 0.5, y: gt2SlotZMin },
-          { x: gt.y - gt2SlotW * 0.5, y: gt2SlotZMax },
-          { x: gt.y - leadHW, y: gt2SlotZMax },
-          { x: gt.y - leadHW, y: gt2NutZBot },
-          { x: gt.y - nutHW,  y: gt2NutZBot },
-          { x: gt.y - nutHW,  y: gt2NutZTop },
-          { x: gt.y - leadHW, y: gt2NutZTop },
-          { x: gt.y - leadHW, y: zMotorTop }
-        );
-      } else {
-        pts.push(
-          { x: gt.y + leadHW, y: zMotorTop },
-          { x: gt.y - leadHW, y: zMotorTop }
-        );
+    const spineBaseRounded = ensureCCW2D(filletPolygon2D(spineControlPts, 6));
+
+    const spliceLeadChannels = (basePts) => {
+      const out = [];
+      const near = (p, x, y) => Math.abs(p.x - x) < 1e-3 && Math.abs(p.y - y) < 1e-3;
+      for (let i = 0; i < basePts.length; i++) {
+        const cur = basePts[i];
+        const nxt = basePts[(i + 1) % basePts.length];
+        out.push(cur);
+        if (near(cur, gt.y + leadHW, zMotorTop) && near(nxt, gt.y - leadHW, zMotorTop)) {
+          out.push(
+            { x: gt.y + leadHW, y: gt2NutZTop },
+            { x: gt.y + nutHW,  y: gt2NutZTop },
+            { x: gt.y + nutHW,  y: gt2NutZBot },
+            { x: gt.y + leadHW, y: gt2NutZBot },
+            { x: gt.y + leadHW, y: gt2SlotZMax },
+            { x: gt.y + gt2SlotW * 0.5, y: gt2SlotZMax },
+            { x: gt.y + gt2SlotW * 0.5, y: gt2SlotZMin },
+            { x: gt.y - gt2SlotW * 0.5, y: gt2SlotZMin },
+            { x: gt.y - gt2SlotW * 0.5, y: gt2SlotZMax },
+            { x: gt.y - leadHW, y: gt2SlotZMax },
+            { x: gt.y - leadHW, y: gt2NutZBot },
+            { x: gt.y - nutHW,  y: gt2NutZBot },
+            { x: gt.y - nutHW,  y: gt2NutZTop },
+            { x: gt.y - leadHW, y: gt2NutZTop }
+          );
+        } else if (near(cur, pt.y + leadHW, zTop) && near(nxt, pt.y - leadHW, zTop)) {
+          out.push(
+            { x: pt.y + leadHW, y: tensSlotZMax },
+            { x: pt.y + tensSlotW * 0.5, y: tensSlotZMax },
+            { x: pt.y + tensSlotW * 0.5, y: tensSlotZMin },
+            { x: pt.y - tensSlotW * 0.5, y: tensSlotZMin },
+            { x: pt.y - tensSlotW * 0.5, y: tensSlotZMax },
+            { x: pt.y - leadHW, y: tensSlotZMax }
+          );
+        }
       }
-
-      // Step up from dry rear motor pod (clearing GT2 knob!) to raised upper P5 tensioner crown
-      pts.push(
-        { x: ySpineRearUpper, y: zMotorTop },
-        { x: ySpineRearUpper - 4.0, y: zArchRearShoulder },
-        { x: yCrownRight, y: zTop }
-      );
-
-      if (includeLeadChannel) {
-        // Middle core opens a clean vertical M5 stud passage from zTop down into P5's long-travel tensioner slot!
-        pts.push(
-          { x: pt.y + leadHW, y: zTop },
-          { x: pt.y + leadHW, y: tensSlotZMax },
-          { x: pt.y + tensSlotW * 0.5, y: tensSlotZMax },
-          { x: pt.y + tensSlotW * 0.5, y: tensSlotZMin },
-          { x: pt.y - tensSlotW * 0.5, y: tensSlotZMin },
-          { x: pt.y - tensSlotW * 0.5, y: tensSlotZMax },
-          { x: pt.y - leadHW, y: tensSlotZMax },
-          { x: pt.y - leadHW, y: zTop }
-        );
-      } else {
-        // Outer walls keep unbroken solid top boom with matching collinear vertices at (pt.y ± leadHW, zTop)!
-        pts.push(
-          { x: pt.y + leadHW, y: zTop },
-          { x: pt.y - leadHW, y: zTop }
-        );
-      }
-
-      pts.push(
-        // Upper arch sweeping forward from P5 crown over the relocated splash-guard mount to the P6 horn!
-        { x: yCrownLeft, y: zTop },
-        { x: kin.splashGuardBolts[1].y + 2.0, y: zP6Crown },
-        { x: ySplashFrontTop, y: zSplashFrontTop },
-        { x: yP6Front + 8.0, y: zP6Top },
-        { x: yP6Front, y: zP6Top - 8.0 },
-        { x: yP6Front, y: zP6Bot + 4.0 },
-        { x: yP6Front + 4.0, y: zP6Bot },
-        { x: p6.y + 10.0, y: zMouthTop },
-        // Inner upper arch ceiling wrapping G3 (+106 deg 624ZZ V-guide boss) while clearing full throat height!
-        { x: g3.y - rVBoss, y: zG3Ceil },
-        { x: g3.y + rVBoss, y: zG3Ceil },
-        { x: yArchRearCorner, y: zArchCeil },
-        // Inner rear spine face wrapping G2 (+30 deg 624ZZ V-guide boss above worktable, clear of belt cover!)
-        { x: yG2Front, y: zG2Top },
-        { x: yG2Front, y: zG2Bot },
-        { x: yInnerSpine, y: zG2Bot - 4.0 },
-        { x: yInnerSpine, y: zMouthBot - 14.0 },
-        // Inner lower jaw sweeping forward underneath worktable past G1 (-118 deg 624ZZ boss) to P1!
-        { x: p2.y + 18.0, y: p2.z + 18.0 },
-        { x: g1.y + rVBoss, y: g1.z + rVBoss },
-        { x: g1.y - rVBoss, y: g1.z + rVBoss },
-        { x: p1.y + 16.0, y: zP1Top },
-        { x: yP1Front + 8.0, y: zP1Top },
-        { x: yP1Front, y: zP1Top - 8.0 }
-      );
-
-      return ensureCCW2D(pts);
+      return ensureCCW2D(out);
     };
 
-    const spineOuterPoly = makeSpinePoly(false);
-    const spineMidPoly = makeSpinePoly(true);
+    const spineOuterPoly = spineBaseRounded;
+    const spineMidPoly = spliceLeadChannels(spineBaseRounded);
 
     // Primary C-Belt tensioner rectangular guide slot (matching leadscrew collinear points at top edge!)
     const tensSlotRect = ensureCCW2D([
@@ -490,15 +492,13 @@ export function buildThroatArm(params, kin) {
       mesh: mb,
       printable: true,
       qty: 1,
-      color: 0x1e3a5f,
-      roughness: 0.42,
-      metalness: 0.16,
+      ...partFilamentSpec('ABS_GF_RED', '95–100°C HDT handles hot 775 motor flange directly, ultra-stiff glass-fiber reinforcement eliminates C-arch flex & belt-tension creep, low warp on H2S.'),
       assemblyTransform: {
         position: [kin.spineOuterX, 0, 0],
         rotation: SIDE_PROFILE_NEG
       },
       explodedOffset: [32, 0, 22],
-      printOrientationNote: 'Pre-oriented FLAT on its outer right flange (Z=0) — ZERO supports! Prints all 6 belt pulley axles, 36 mm P5 C-belt tensioner tower, rear GT2 belt tensioner slot + captive M5 nut window, ±6 mm motor slots, 3× 624ZZ V-guide slots, and upper stabilizer track in ONE laser-accurate XY plane.'
+      printOrientationNote: 'ABS-GF — Red (41200). Pre-oriented FLAT on its outer right flange (Z=0, 4–5 walls, 35–40% gyroid, hardened nozzle, ZERO supports!). Prints all 6 belt pulley axles, 36 mm P5 tensioner tower, GT2 tensioner slot, motor mount flange, V-guide slots, and stabilizer track in ONE rigid heat-proof XY plane.'
     }));
 
     // =========================================================================
@@ -524,43 +524,44 @@ export function buildThroatArm(params, kin) {
       const yP6Left = p6.y - rBossIdler;
       const zP6BridgeTop = p6.z + rBossIdler;
 
-      const bridgePoly = ensureCCW2D([
-        // Lower-front P1 jaw (clears under-table pinch bridge!)
-        { x: yP1Front, y: p1.z - 12.0 },
-        // Bottom belly around P2 (seats directly onto sump floor cradle pedestal!)
-        { x: p2.y - 22.0, y: zP2Bot },
-        { x: p2.y + 24.0, y: zP2Bot },
-        // Lower-rear sweep past P3 clearing sump rear wall cleanly onto the solid dry rear deck (Z = tableBottomZ)!
-        { x: p3.y + rBossIdler + 4.0, y: p3.z - 12.0 },
-        { x: kin.sumpInnerMaxY - 3.0, y: zMotorDeck },
-        { x: yBridgeRear, y: zMotorDeck },
-        { x: yBridgeRear, y: zDriveTop },
-        // Upper-rear sweep up to P5 vertical tensioner slot tower (keeping generous wall around full 36 mm slot!)
-        { x: pt.y + p5BridgeHalfW + 12.0, y: pt.zMin + 10.0 },
-        { x: pt.y + p5BridgeHalfW, y: zP5TowerTop },
-        { x: pt.y - p5BridgeHalfW, y: zP5TowerTop },
-        { x: pt.y - p5BridgeHalfW - 8.0, y: pt.zMin + 6.0 },
-        // Upper arch over P6 (strictly inside splash guard rVisorInner!)
-        { x: p6.y + 8.0, y: zP6BridgeTop },
-        { x: yP6Left + 6.0, y: zP6BridgeTop },
-        { x: yP6Left, y: zP6BridgeTop - 6.0 },
-        { x: yP6Left, y: zMouthTop + 4.0 },
-        { x: p6.y + 10.0, y: zMouthTop },
-        // Open C-mouth matching right spine clearances (G3, G2, worktable, G1, P1)
-        { x: g3.y - rVBoss, y: zG3Ceil },
-        { x: g3.y + rVBoss, y: zG3Ceil },
-        { x: yArchRearCorner, y: zArchCeil },
-        { x: yG2Front, y: zG2Top },
-        { x: yG2Front, y: zG2Bot },
-        { x: yInnerSpine, y: zG2Bot - 4.0 },
-        { x: yInnerSpine, y: zMouthBot - 14.0 },
-        { x: p2.y + 18.0, y: p2.z + 18.0 },
-        { x: g1.y + rVBoss, y: g1.z + rVBoss },
-        { x: g1.y - rVBoss, y: g1.z + rVBoss },
-        { x: p1.y + 16.0, y: zP1Top },
-        { x: yP1Front + 8.0, y: zP1Top },
-        { x: yP1Front, y: zP1Top - 8.0 }
-      ]);
+      const bridgePoly = ensureCCW2D(filletPolygon2D([
+        // Lower-front P1 nose & sweeping bottom belly rolling into flat P2 sump cradle seat [p2.y - 14 .. p2.y + 14]
+        { x: yP1Front, y: p1.z - rBossIdler * 0.72, r: 16 },
+        { x: p2.y - 28.0, y: zP2Bot, r: 22 },
+        { x: p2.y - 14.0, y: zP2Bot, r: 0 },
+        { x: p2.y + 14.0, y: zP2Bot, r: 0 },
+        { x: p2.y + 28.0, y: zP2Bot, r: 22 },
+        // Smooth lower-rear sweep past P3 clearing sump rear wall cleanly onto the dry rear deck (Z = tableBottomZ)
+        { x: p3.y + rBossIdler + 5.0, y: p3.z - 10.0, r: 24 },
+        { x: kin.sumpInnerMaxY - 3.0, y: zMotorDeck, r: 0 },
+        { x: yBridgeRear, y: zMotorDeck, r: 0 },
+        // Rounded upper-rear corner around P_drive outboard bearing collar -> sweeping concave fillet up to P5 tower!
+        { x: yBridgeRear, y: zDriveTop + 2.0, r: 10 },
+        { x: pt.y + p5BridgeHalfW + 14.0, y: pt.zMin + 12.0, r: 22 },
+        { x: pt.y + p5BridgeHalfW, y: zP5TowerTop, r: 11 },
+        { x: pt.y - p5BridgeHalfW, y: zP5TowerTop, r: 11 },
+        { x: pt.y - p5BridgeHalfW - 10.0, y: pt.zMin + 8.0, r: 20 },
+        // Smooth curved upper arch over P6 (strictly inside splash guard rVisorInner!)
+        { x: p6.y + 10.0, y: zP6BridgeTop, r: 18 },
+        { x: yP6Left, y: zP6BridgeTop, r: 12 },
+        { x: yP6Left, y: zMouthTop, r: 10 },
+        { x: p6.y + 10.0, y: zMouthTop, r: 12 },
+        // Matching strengthened rounded inner C-mouth (G3, upper throat fillet, G2, worktable clear, lower throat fillet, G1, P1!)
+        { x: g3.y - rVBoss, y: zG3Ceil, r: 12 },
+        { x: g3.y + rVBoss, y: zG3Ceil, r: 14 },
+        { x: yArchRearCorner, y: zUpperThroatCorner, r: 26 },
+        { x: yG2Front, y: zG2Top, r: 12 },
+        { x: yG2Front, y: zG2Bot, r: 12 },
+        { x: yInnerSpine, y: zG2Bot - 4.0, r: 14 },
+        { x: yInnerSpine, y: kin.tableTopZ + 2.0, r: 0 },
+        { x: yInnerSpine, y: kin.tableBottomZ - 7.0, r: 0 },
+        { x: yInnerSpine, y: zLowerThroatRoot, r: 20 },
+        { x: p2.y + 24.0, y: p2.z + 24.0, r: 26 },
+        { x: g1.y + rVBoss, y: g1.z + rVBoss, r: 12 },
+        { x: g1.y - rVBoss, y: g1.z + rVBoss, r: 12 },
+        { x: p1.y + 16.0, y: zP1Top, r: 14 },
+        { x: yP1Front, y: zP1Top, r: 11 }
+      ], 6));
 
       // Vertical sliding M4 slot + outer M4 hex/Nyloc nut track at P5 (full 36 mm tensioner stroke!)
       const p5SlotBore = makeSlot2D(pt.y, pt.zMin, pt.y, pt.zMax, kin.idlerAxleClearanceR * 2, 10);
@@ -618,16 +619,14 @@ export function buildThroatArm(params, kin) {
         mesh: mbLeft,
         printable: true,
         qty: 1,
-        color: 0x2563eb,
-        roughness: 0.4,
-        metalness: 0.16,
+        ...partFilamentSpec('ABS_GF_RED', 'Matched glass-fiber stiffness & thermal expansion with right C-frame spine for rigid zero-creep double-shear axle clamping.', { alt: true }),
         cutawayGroup: true,
         assemblyTransform: {
           position: [kin.leftBridgeInnerX, 0, 0],
           rotation: SIDE_PROFILE_NEG
         },
         explodedOffset: [-78, 0, 12],
-        printOrientationNote: 'Pre-oriented FLAT on its inner pulley-facing side (Z=0) — ZERO supports! Clears the sump rear wall cleanly, seats onto the dry rear deck & sump floor cradle, and bolts into 03c_cframe_portal_saddle.stl.'
+        printOrientationNote: 'ABS-GF — Red (41200). Pre-oriented FLAT on its inner pulley-facing side (Z=0, 4–5 walls, 35% gyroid — ZERO supports!). Matches right spine stiffness, seats onto the dry rear deck & sump floor cradle, and bolts into 03c_cframe_portal_saddle.stl.'
       }));
     }
 
@@ -785,12 +784,10 @@ export function buildThroatArm(params, kin) {
         mesh: mbSad,
         printable: true,
         qty: 1,
-        color: 0x0ea5e9,
-        roughness: 0.4,
-        metalness: 0.14,
+        ...partFilamentSpec('ABS_GF_RED', 'High bolt-clamping stiffness and zero creep tying the C-frame spine & left bridge to the rear chassis deck.'),
         assemblyTransform: { position: [0, 0, kin.tableBottomZ], rotation: [0, 0, 0] },
         explodedOffset: [-18, 12, 36],
-        printOrientationNote: 'Print flat on Z=0 (ZERO supports — 4.6 mm cross-bolt passages bridge cleanly!). Clamps BOTH cframe_left_bridge & cframe_drive_spine via 3x horizontal M4 cross-bolts and bolts down into the solid rear deck.'
+        printOrientationNote: 'ABS-GF — Red (41200). Print flat on Z=0 (4 walls, 35% gyroid, ZERO supports — 4.6 mm cross-bolt passages bridge cleanly!). Clamps BOTH cframe_left_bridge & cframe_drive_spine via 3× horizontal M4 cross-bolts and bolts down into the solid rear deck.'
       }));
 
       // 1d. PRINTABLE: Bolted Right Spine Clamp Rail (03d_cframe_right_clamp.stl)
@@ -827,12 +824,10 @@ export function buildThroatArm(params, kin) {
         mesh: mbRC,
         printable: true,
         qty: 1,
-        color: 0x0ea5e9,
-        roughness: 0.4,
-        metalness: 0.14,
+        ...partFilamentSpec('ABS_GF_RED', 'Zero bolt-preload creep alongside the right spine base under the motor bay.', { alt: true }),
         assemblyTransform: { position: [0, 0, kin.tableBottomZ], rotation: [0, 0, 0] },
         explodedOffset: [58, 12, 18],
-        printOrientationNote: 'Print flat on Z=0 (ZERO supports). Bolts down flush onto the solid rear deck alongside +X of cframe_drive_spine (underneath the belt cover) to sandwich the C-frame spine rigidly.'
+        printOrientationNote: 'ABS-GF — Red (41200). Print flat on Z=0 (4 walls, ZERO supports). Bolts down flush onto the solid rear deck alongside +X of cframe_drive_spine (underneath the belt cover) to sandwich the C-frame spine rigidly.'
       }));
     }
   }
@@ -955,15 +950,13 @@ export function buildThroatArm(params, kin) {
       mesh: mb,
       printable: true,
       qty: 1,
-      color: 0x0ea5e9,
-      roughness: 0.36,
-      metalness: 0.14,
+      ...partFilamentSpec('ABS_BLACK', 'Smooth unfilled ABS slides smoothly inside the ABS-GF spine track without fiber-on-fiber galling, and resists M5 belt-tension creep.'),
       assemblyTransform: {
         position: [kin.spineOuterX + flangeT, pt.y, pt.zActive],
         rotation: SIDE_PROFILE_NEG
       },
       explodedOffset: [42, 6, 48],
-      printOrientationNote: 'Print flat on Z=0 (outer flange down, captive M5 hex-head T-pocket UP — ZERO supports!). Drop an M5×65 hex bolt head into the T-pocket (stud UP) before sliding into the spine.'
+      printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (5 walls, 40% gyroid, outer flange down, captive M5 hex-head T-pocket UP — ZERO supports!). Smooth unfilled ABS slides cleanly in the ABS-GF spine slot.'
     }));
   }
 
@@ -998,15 +991,13 @@ export function buildThroatArm(params, kin) {
       mesh: mb,
       printable: true,
       qty: 1,
-      color: 0xf59e0b,
-      roughness: 0.38,
-      metalness: 0.12,
+      ...partFilamentSpec('PLA_TOUGH_YELLOW', 'High-visibility safety-yellow adjustment point with tough impact grip (cool top arch, away from motor heat).'),
       assemblyTransform: {
         position: [kin.leadCenterX, kin.primaryTensioner.y, kin.cframeTopZ + knobH + stemH],
         rotation: [Math.PI, 0, 0]
       },
       explodedOffset: [0, 8, 86],
-      printOrientationNote: 'Print flat on Z=0. Press an M5 hex nut into the top socket; place an M5 washer under the stem on top of the spine and spin onto the M5×65 pull-stud (turn CW to tighten C-belt!).'
+      printOrientationNote: 'PLA Tough+ — Yellow (12401) [or ABS Black 40101 if leaving belt tensioned continuously in a hot shop]. Print flat on Z=0 (5 walls, 40% infill). Press an M5 hex nut into the top socket; place an M5 washer under the stem and turn CW to tighten C-belt.'
     }));
   }
 
@@ -1121,17 +1112,15 @@ export function buildThroatArm(params, kin) {
       mesh: mb,
       printable: true,
       qty: 1,
-      color: 0x38bdf8,
-      roughness: 0.24,
-      metalness: 0.08,
-      opacity: 0.86,
+      ...partFilamentSpec('PETG_BASIC_WHITE', 'Waterproof, chemical-resistant wet-zone shield; white underside reflects bench light straight onto the diamond cutting point.'),
+      opacity: 0.90,
       cutawayGroup: true,
       assemblyTransform: {
         position: [kin.spineInnerX, 0, 0],
         rotation: SIDE_PROFILE_NEG
       },
       explodedOffset: [-26, -46, 46],
-      printOrientationNote: 'Print flat on its side mounting cheek (Z=0, clear or tinted PETG). Shrouds the upper-front belt return pulley (P6) and deflects spray downward.'
+      printOrientationNote: 'PETG Basic — White (30106). Print flat on its side mounting cheek (Z=0, 4 walls, ZERO supports). Waterproof shroud over P6 that deflects spray downward and reflects light onto the cut line.'
     }));
   }
 

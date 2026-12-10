@@ -23,6 +23,7 @@ import {
   addKnurledKnob
 } from '../../../cad/primitives.js';
 import { createPart } from '../../../cad/part-contract.js';
+import { partFilamentSpec } from '../materials.js';
 
 // Proper Three.js Euler XYZ (Rx * Ry * Rz) rotations mapping local side-profile coords:
 //   SIDE_PROFILE_POS = [PI/2,  PI/2, 0]: (u, v, w) -> (+w, +u, +v)
@@ -260,15 +261,13 @@ export function buildMotorMount(params, kin) {
       mesh: mb,
       printable: true,
       qty: 1,
-      color: 0x0ea5e9,
-      roughness: 0.44,
-      metalness: 0.14,
+      ...partFilamentSpec('ABS_GF_RED', 'Directly cradles the hot 775 DC motor can (65–80°C under load) — 95–100°C HDT & high stiffness prevent motor sag or softening.'),
       assemblyTransform: {
         position: [mc.centerX - mc.earHalfX, kin.motorY, 0],
         rotation: SIDE_PROFILE_POS
       },
       explodedOffset: [-28, 38, 18],
-      printOrientationNote: 'Print flat on its side at Z=0 (ZERO supports — 4.6 mm bolt slots bridge cleanly!). Bolts to the solid rear deck via 2x M4 bolts in ±3.5 mm adjustment slots and accepts 11b_motor_clamp_strap.stl on top.'
+      printOrientationNote: 'ABS-GF — Red (41200). Print flat on its side at Z=0 (4 walls, 35% gyroid, ZERO supports — 4.6 mm bolt slots bridge cleanly!). Heat-proof cradle bolts to the rear deck via 2× M4 bolts in ±3.5 mm adjustment slots.'
     }));
 
     // 1b. PRINTABLE: Bolted Top Motor Clamp Strap (11b_motor_clamp_strap.stl)
@@ -365,15 +364,13 @@ export function buildMotorMount(params, kin) {
         mesh: mbCap,
         printable: true,
         qty: 1,
-        color: 0x38bdf8,
-        roughness: 0.42,
-        metalness: 0.14,
+        ...partFilamentSpec('ABS_GF_RED', 'Direct contact with the warm 775 motor housing — high HDT and zero bolt-clamping creep.', { alt: true }),
         assemblyTransform: {
           position: [mc.centerX - capW * 0.5, kin.motorY, 0],
           rotation: SIDE_PROFILE_POS
         },
         explodedOffset: [-28, 38, 56],
-        printOrientationNote: 'Print flat on its side at Z=0 (ZERO supports!). Bolts down into 11_motor_rear_cradle.stl with 2x M4×16 bolts + captive hex nuts to lock the heavy motor tail rigidly in 360 deg.'
+        printOrientationNote: 'ABS-GF — Red (41200). Print flat on its side at Z=0 (4 walls, ZERO supports!). Bolts down into 11_motor_rear_cradle.stl with 2× M4×16 bolts + captive hex nuts to lock the hot motor tail rigidly in 360°.'
       }));
     }
   }
@@ -469,9 +466,7 @@ export function buildMotorMount(params, kin) {
       mesh: mb,
       printable: true,
       qty: 1,
-      color: 0x475569,
-      roughness: 0.42,
-      metalness: 0.16,
+      ...partFilamentSpec('ABS_BLACK', 'Heat-resistant enclosure right beside the 775 motor shaft & GT2 belt bay; tough satin black shroud.', { alt: true }),
       opacity: 0.92,
       cutawayGroup: true,
       assemblyTransform: {
@@ -479,7 +474,7 @@ export function buildMotorMount(params, kin) {
         rotation: SIDE_PROFILE_NEG
       },
       explodedOffset: [98, 0, 0],
-      printOrientationNote: 'Print flat on its closed outer face (Z=0, ZERO supports!). Features 3 full-depth corner mounting bosses bolting rigidly to cframe_drive_spine while clearing the drive shaft end and leaving the top GT2 knob accessible.'
+      printOrientationNote: 'ABS — Black (40101). Print flat on its closed outer face (Z=0, 3–4 walls, ZERO supports!). Heat-safe cover bolts rigidly to cframe_drive_spine via 3 full-depth corner bosses while leaving the top GT2 knob accessible.'
     }));
   }
 
@@ -525,15 +520,13 @@ export function buildMotorMount(params, kin) {
         mesh: mb,
         printable: true,
         qty: 1,
-        color: 0x0ea5e9,
-        roughness: 0.36,
-        metalness: 0.14,
+        ...partFilamentSpec('ABS_BLACK', 'Smooth unfilled ABS slides cleanly in the ABS-GF rear spine track right next to the warm motor with zero creep.'),
         assemblyTransform: {
           position: [kin.spineInnerX - flangeT, gt.y, gt.zActive],
           rotation: SIDE_PROFILE_POS
         },
         explodedOffset: [-26, 4, 24],
-        printOrientationNote: 'Print flat on Z=0 (-X flange & M4 hex head socket down, ZERO supports). Slides in the rear GT2 tensioner slot; top M5 knob pushes it down to tension the GT2 belt.'
+        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (4 walls, -X flange & M4 hex socket down, ZERO supports). Smooth unfilled ABS slides cleanly in the ABS-GF rear tensioner slot.'
       }));
     }
 
@@ -570,22 +563,21 @@ export function buildMotorMount(params, kin) {
         mesh: mb,
         printable: true,
         qty: 1,
-        color: 0xf59e0b,
-        roughness: 0.38,
-        metalness: 0.12,
+        ...partFilamentSpec('PLA_TOUGH_YELLOW', 'High-visibility safety-yellow adjustment knob on the cool top exterior above the belt bay.'),
         assemblyTransform: {
           position: [kin.leadCenterX, gt.y, zKnobTop],
           rotation: [Math.PI, 0, 0]
         },
         explodedOffset: [0, 4, 64],
-        printOrientationNote: `Print flat on Z=0. Press an M5×${gt2BoltLen} hex bolt head into the top socket and thread down through the spine's captive M5 nut (turn CW to tighten GT2 belt!).`
+        printOrientationNote: `PLA Tough+ — Yellow (12401). Print flat on Z=0 (5 walls). Press an M5×${gt2BoltLen} hex bolt head into the top socket and thread down through the spine's captive M5 nut (turn CW to tighten GT2 belt!).`
       }));
     }
 
-    // 2b-iii. Flanged Smooth GT2 Backside Idler Pulley (12c_gt2_tensioner_idler.stl, houses 1× 624ZZ!)
+    // 2b-iii. Flanged Smooth GT2 Backside Idler Pulley (12c_gt2_tensioner_idler.stl, houses 1× 624ZZ w/ Snap-Fit Lip!)
     {
       const mb = new ManifoldMeshBuilder();
-      const pocketDepth = Math.min(gt.bearingW + 0.3, gt.idlerW - 2.0);
+      const pocketDepth = gt.pocketDepth;
+      const snapLip = kin.miniBearingSnapLip;
       addGroovedPulley(mb, {
         outerR: gt.idlerFlangeR,
         grooveR: gt.idlerR,
@@ -595,6 +587,7 @@ export function buildMotorMount(params, kin) {
         boreR: 4.1, // Clears M4 Nyloc/washer while retaining 624ZZ outer race!
         bearingPocketR: gt.bearingPocketR,
         bearingPocketDepth: pocketDepth,
+        bearingSnapLip: snapLip,
         doubleBearingPocket: false,
         lipChamfer: 0.35,
         segments: 48
@@ -604,15 +597,13 @@ export function buildMotorMount(params, kin) {
 
       parts.push(createPart({
         id: 'gt2_tensioner_idler',
-        name: 'Secondary GT2 Backside Tensioner Idler (624ZZ)',
+        name: `Secondary GT2 Backside Tensioner Idler (624ZZ${snapLip > 0.01 ? ', Snap-Fit' : ''})`,
         category: 'motor',
         filename: '12c_gt2_tensioner_idler.stl',
         mesh: mb,
         printable: true,
         qty: 1,
-        color: 0x06b6d4,
-        roughness: 0.35,
-        metalness: 0.14,
+        ...partFilamentSpec('ABS_BLACK', 'Smooth non-abrasive belt contact (no fibers to wear GT2 backing), heat-resistant inside belt bay, and ductile enough to snap-fit the 624ZZ bearing cleanly.'),
         assemblyTransform: {
           position: [kin.beltPlaneX + gt.idlerW * 0.5, gt.y, gt.zActive],
           rotation: [0, -Math.PI * 0.5, 0]
@@ -623,17 +614,19 @@ export function buildMotorMount(params, kin) {
           pivot: [0, 0, gt.idlerW * 0.5],
           speedMultiplier: -gt2IdlerSpinRatio // Local +z points -X, so - spins CCW in (Y,Z) (opposite to driven/motor!)
         },
-        printOrientationNote: 'Print flat on Z=0 (0.16 mm layers, 624ZZ bearing pocket UP — ZERO supports!). Press one on-hand 624ZZ (4×13×5 mm) bearing into the pocket.'
+        printOrientationNote: snapLip > 0.01
+          ? `ABS — Black (40101). Print flat on Z=0 (0.16 mm layers, 4 walls, 624ZZ snap-fit pocket UP — ZERO supports!). Press one 624ZZ (4×13×5 mm) bearing past the ${snapLip.toFixed(2)} mm snap lip until it clicks home so the roller cannot slide off.`
+          : 'ABS — Black (40101). Print flat on Z=0 (0.16 mm layers, 624ZZ bearing pocket UP — ZERO supports!). Press one on-hand 624ZZ (4×13×5 mm) bearing into the pocket.'
       }));
     }
 
     // 2b-iv. Stepped Spine-Capturing Spacer Sleeve (12d_gt2_idler_spacer.stl)
     //        Ø18 mm base flange overlaps the 14 mm spine slot with 0.35 mm free-sliding clearance
-    //        while the Ø7 mm top hub presses strictly against the 624ZZ inner race at beltPlaneX!
+    //        while the Ø7 mm top hub passes cleanly past the snap lip to press strictly against the 624ZZ inner race!
     {
       const mb = new ManifoldMeshBuilder();
       const xStart = kin.spineOuterX + 0.35;
-      const xEnd = kin.beltPlaneX - gt.idlerW * 0.5 + 0.08;
+      const xEnd = kin.beltPlaneX - gt.idlerW * 0.5 + gt.bearingFaceOffset - 0.02;
       const spacerLen = Math.max(1.6, xEnd - xStart);
       const flangeH = Math.min(1.6, spacerLen * 0.52);
       const rFlange = gt.slotW * 0.5 + 2.0; // Ø18 mm captures +X face of 14 mm spine slot!
@@ -662,15 +655,13 @@ export function buildMotorMount(params, kin) {
         mesh: mb,
         printable: true,
         qty: 1,
-        color: 0x38bdf8,
-        roughness: 0.38,
-        metalness: 0.12,
+        ...partFilamentSpec('ABS_BLACK', 'Zero compressive creep under M4 axle clamping right inside the warm GT2 motor bay.', { alt: true }),
         assemblyTransform: {
           position: [xStart, gt.y, gt.zActive],
           rotation: [0, Math.PI * 0.5, 0]
         },
         explodedOffset: [46, 4, 24],
-        printOrientationNote: 'Print flat on Z=0 (wide Ø18 mm retaining flange down, Ø7 mm bearing hub UP — ZERO supports!). Captures 12a on the +X side while keeping it free-sliding.'
+        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (wide Ø18 mm retaining flange down, Ø7 mm bearing hub UP — ZERO supports!). Captures 12a on the +X side and reaches past the snap lip onto the 624ZZ inner race.'
       }));
     }
 
@@ -691,7 +682,7 @@ export function buildMotorMount(params, kin) {
         roughness: 0.22,
         metalness: 0.88,
         assemblyTransform: {
-          position: [kin.beltPlaneX - gt.idlerW * 0.5 + 0.1, gt.y, gt.zActive],
+          position: [kin.beltPlaneX - gt.idlerW * 0.5 + gt.bearingFaceOffset, gt.y, gt.zActive],
           rotation: [0, Math.PI * 0.5, 0]
         },
         explodedOffset: [56, 4, 24],

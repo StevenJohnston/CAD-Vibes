@@ -1623,6 +1623,18 @@ function updatePartsAndBomPanel() {
     nameSpan.textContent = part.name;
     title.append(swatch, nameSpan);
 
+    if (part.meta?.material) {
+      const matBadge = document.createElement('span');
+      matBadge.className = 'text-[9px] font-mono px-1.5 py-0.25 rounded bg-slate-800/90 text-slate-200 border border-slate-700 shrink-0';
+      matBadge.textContent = part.meta.material;
+      if (part.meta.filament) {
+        matBadge.title = part.meta.materialWhy
+          ? `${part.meta.filament} — ${part.meta.materialWhy}`
+          : part.meta.filament;
+      }
+      title.appendChild(matBadge);
+    }
+
     if (isHidden) {
       const hiddenBadge = document.createElement('span');
       hiddenBadge.className = 'text-[9px] font-mono uppercase px-1 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0';
@@ -1720,7 +1732,10 @@ function updateInfoBanner(part) {
   }
   const b = part.bounds;
   els.infoBannerTitle.textContent = `${part.name}${part.printable ? '' : ' (Reference Hardware — Not Printed)'}`;
-  els.infoBannerDims.textContent = `${b.sizeX.toFixed(1)} × ${b.sizeY.toFixed(1)} × ${b.sizeZ.toFixed(1)} mm`;
+  const matTag = part.meta?.filament || part.meta?.material || '';
+  els.infoBannerDims.textContent = matTag
+    ? `${b.sizeX.toFixed(1)} × ${b.sizeY.toFixed(1)} × ${b.sizeZ.toFixed(1)} mm • ${matTag}`
+    : `${b.sizeX.toFixed(1)} × ${b.sizeY.toFixed(1)} × ${b.sizeZ.toFixed(1)} mm`;
   els.infoBannerNote.textContent = part.printOrientationNote || (part.printable ? 'Print flat on Z=0.' : 'Excluded automatically from Print Bed & STL/ZIP exports.');
 
   // Show layered click-through depth badge when multiple overlapping layers were under the click ray

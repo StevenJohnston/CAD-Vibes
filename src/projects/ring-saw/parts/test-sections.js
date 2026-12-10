@@ -256,7 +256,7 @@ function buildTestSection1DoubleShear(params, kin) {
     const mb = new ManifoldMeshBuilder();
     const w = kin.beltPulleyWidth;
     const fl = 1.9;
-    const pocketDepth = Math.min(params.bearingWidth + 0.4, w - 1.8);
+    const pocketDepth = kin.idlerPocketDepth;
     const beltSlotW = Math.max(kin.primaryBeltW + 0.4, w - fl * 2);
     const outerToothR = kin.idlerBeltPulleyR - 0.254;
     const flangeMargin = Math.max(1.8, kin.idlerBeltFlangeR - outerToothR);
@@ -271,6 +271,7 @@ function buildTestSection1DoubleShear(params, kin) {
       boreR: kin.idlerPulleyBoreR,
       bearingPocketR: kin.bearingPocketR,
       bearingPocketDepth: pocketDepth,
+      bearingSnapLip: kin.mainBearingSnapLip,
       flangeSegs: 56,
       boreSegs: 32
     });
@@ -280,13 +281,13 @@ function buildTestSection1DoubleShear(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't1_toothed_idler',
-      name: `Toothed C-Belt Idler Pulley (${kin.idlerBeltTeeth}T GT2)`,
+      name: `Toothed C-Belt Idler Pulley (${kin.idlerBeltTeeth}T GT2${kin.mainBearingSnapLip > 0.01 ? ', Snap-Fit' : ''})`,
       mesh: mb,
       color: 0x06b6d4,
       assemblyTransform: { position: [-w * 0.5, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
       explodedOffset: [0, -14, 0],
       animation: { axis: 'z', pivot: [0, 0, w * 0.5], speedMultiplier: -1.4 },
-      printOrientationNote: `Press 1× ${params.bearingName} bearing into the +X pocket.`
+      printOrientationNote: `Press 1× ${params.bearingName} bearing into the +X pocket${kin.mainBearingSnapLip > 0.01 ? ` past the ${kin.mainBearingSnapLip.toFixed(2)} mm snap lip` : ''}.`
     }));
 
     subParts.push(makeKitSubPart({
@@ -295,17 +296,17 @@ function buildTestSection1DoubleShear(params, kin) {
       mesh: makeRefBearingMesh(params.bearingOD, params.bearingID, params.bearingWidth),
       printable: false,
       color: 0xcbd5e1,
-      assemblyTransform: { position: [w * 0.5 - params.bearingWidth - 0.1, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+      assemblyTransform: { position: [w * 0.5 - kin.idlerBearingRightOffset - params.bearingWidth, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
       explodedOffset: [8, -14, 0]
     }));
   }
 
   // 4. Real Idler Bushing + Left Spacer (or Right + Left Spacers)
   {
-    const bearingRightX = kin.beltPulleyWidth * 0.5 - 0.1;
+    const bearingRightX = kin.beltPulleyWidth * 0.5 - kin.idlerBearingRightOffset;
     const bearingLeftX = bearingRightX - params.bearingWidth;
     const xBridgeFace = kin.leftBridgeInnerX + 0.05;
-    const capThick = Math.max(2.2, bearingLeftX - xBridgeFace);
+    const capThick = Math.max(1.8, bearingLeftX - xBridgeFace);
     const rBore = kin.idlerAxleClearanceR;
 
     if (kin.useIdlerBushing) {
@@ -354,7 +355,7 @@ function buildTestSection1DoubleShear(params, kin) {
     } else {
       const rOut = Math.max(rBore + 1.25, Math.min(params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.5));
       const rLeftOut = Math.max(rBore + 1.2, Math.min(rOut, kin.idlerPulleyBoreR - 0.45));
-      const spR = Math.max(1.4, kin.spineInnerX - kin.beltPulleyWidth * 0.5 - 0.15);
+      const spR = Math.max(1.4, kin.spineInnerX - bearingRightX - 0.12);
 
       const mbR = new ManifoldMeshBuilder();
       addTube(mbR, 0, 0, 0, spR, rOut, rBore, 28, 0.25, 0.15);
@@ -367,7 +368,7 @@ function buildTestSection1DoubleShear(params, kin) {
         name: `Idler Right Spacer (${spR.toFixed(1)} mm)`,
         mesh: mbR,
         color: 0x38bdf8,
-        assemblyTransform: { position: [kin.beltPulleyWidth * 0.5 + 0.08, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+        assemblyTransform: { position: [bearingRightX + 0.06, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
         explodedOffset: [16, -14, 0]
       }));
 
@@ -391,7 +392,7 @@ function buildTestSection1DoubleShear(params, kin) {
   // 5. Plastic V-Guide Roller (624ZZ) + Right & Left Spacers + Span Tie-Tube + Ref Bolts/Nuts!
   {
     const st = kin.g1;
-    const pocketDepth = Math.min(kin.vGuideBearingW + 0.25, kin.vGuideWidth - 2.2);
+    const pocketDepth = kin.vGuidePocketDepth;
     const grooveFlatW = Math.min(kin.vGuideWidth - 3.6, kin.bladeThickness + 0.35);
     const rmb = new ManifoldMeshBuilder();
     addGroovedPulley(rmb, {
@@ -404,6 +405,7 @@ function buildTestSection1DoubleShear(params, kin) {
       boreR: 4.1,
       bearingPocketR: kin.vGuideBearingPocketR,
       bearingPocketDepth: pocketDepth,
+      bearingSnapLip: kin.vGuideSnapLip,
       doubleBearingPocket: false,
       lipChamfer: 0.35,
       segments: 44
@@ -414,16 +416,16 @@ function buildTestSection1DoubleShear(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't1_vguide_roller',
-      name: 'Plastic V-Groove Guide Roller (624ZZ)',
+      name: `Plastic V-Groove Guide Roller (624ZZ${kin.vGuideSnapLip > 0.01 ? ', Snap-Fit' : ''})`,
       mesh: rmb,
       color: 0x34d399,
       assemblyTransform: { position: [-st.width * 0.5, vGuideY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
       explodedOffset: [0, 14, 0],
       animation: { axis: 'z', pivot: [0, 0, st.width * 0.5], speedMultiplier: 2.0 },
-      printOrientationNote: 'Houses one 624ZZ bearing; slides ±2 mm in the spine & bridge radial slots.'
+      printOrientationNote: 'Houses one 624ZZ bearing (snap-fit lip in TPU 95A); slides ±2 mm in the spine & bridge radial slots.'
     }));
 
-    const bRightX = st.width * 0.5 - 0.1;
+    const bRightX = st.width * 0.5 - kin.vGuideBearingRightOffset;
     const bLeftX = bRightX - kin.vGuideBearingW;
     const vSpR = Math.max(1.8, kin.spineInnerX - bRightX - 0.1);
     const vSpL = Math.max(1.8, bLeftX - (kin.leftBridgeInnerX + 0.05));
@@ -1316,7 +1318,8 @@ function buildTestSection4MotorAndGt2(params, kin) {
       grooveType: 'flat',
       boreR: 4.1,
       bearingPocketR: gt.bearingPocketR,
-      bearingPocketDepth: Math.min(gt.bearingW + 0.3, gt.idlerW - 2.0),
+      bearingPocketDepth: gt.pocketDepth,
+      bearingSnapLip: kin.miniBearingSnapLip,
       doubleBearingPocket: false,
       lipChamfer: 0.35,
       segments: 44
@@ -1327,7 +1330,7 @@ function buildTestSection4MotorAndGt2(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't4_gt2_idler',
-      name: 'GT2 Backside Idler Roller (624ZZ)',
+      name: `GT2 Backside Idler Roller (624ZZ${kin.miniBearingSnapLip > 0.01 ? ', Snap-Fit' : ''})`,
       mesh: imb,
       color: 0x06b6d4,
       assemblyTransform: { position: [kin.beltPlaneX + gt.idlerW * 0.5, gtRelY, zGtBlock], rotation: [0, -Math.PI * 0.5, 0] },
@@ -1337,7 +1340,7 @@ function buildTestSection4MotorAndGt2(params, kin) {
 
     const smb = new ManifoldMeshBuilder();
     const xStart = kin.spineOuterX + 0.35;
-    const xEnd = kin.beltPlaneX - gt.idlerW * 0.5 + 0.08;
+    const xEnd = kin.beltPlaneX - gt.idlerW * 0.5 + gt.bearingFaceOffset - 0.02;
     const spacerLen = Math.max(1.6, xEnd - xStart);
     const flangeH = Math.min(1.6, spacerLen * 0.52);
     const rFlange = gt.slotW * 0.5 + 2.0;
@@ -1414,7 +1417,7 @@ function buildTestSection4MotorAndGt2(params, kin) {
       mesh: makeRefBearingMesh(13.0, 4.0, 5.0),
       printable: false,
       color: 0xcbd5e1,
-      assemblyTransform: { position: [kin.beltPlaneX - gt.idlerW * 0.5 + 0.1, gtRelY, zGtBlock], rotation: [0, Math.PI * 0.5, 0] },
+      assemblyTransform: { position: [kin.beltPlaneX - gt.idlerW * 0.5 + gt.bearingFaceOffset, gtRelY, zGtBlock], rotation: [0, Math.PI * 0.5, 0] },
       explodedOffset: [32, 0, 0]
     }));
 
@@ -1898,17 +1901,17 @@ function buildTestSection6PortalSaddle(params, kin) {
 
   const dbLeftX = kin.leftBridgeOuterX - 6.5;
   const dbRightX = kin.spineOuterX + 6.0;
-  const floorH = Math.max(8.5, kin.baseFloorZ + 2.0);
+  const floorH = kin.rearAccessBay.deckThick;
   const baseY0 = y0 - 16.0;
   const boltLocalZ = cs.crossBoltZ - kin.tableBottomZ;
 
-  // 1. Mini Rear Deck & Sump Drain Base Coupon
+  // 1. Mini Rear Deck & Sump Drain Base Coupon (exact rear-deck thickness + underside captive hex pockets!)
   {
     const mb = new ManifoldMeshBuilder();
     const baseX0 = xLeftWing - 4.0;
     const baseX1 = rcX1 + 4.0;
     const baseY1 = y1 + 4.0;
-    const nutDepth = 4.2;
+    const nutDepth = kin.rearAccessBay.nutPocketD;
 
     const basePoly = makeRoundedRect2D(
       0.5 * (baseX0 + baseX1),
@@ -2133,14 +2136,16 @@ function buildTestSection6PortalSaddle(params, kin) {
     }));
 
     const deckBolts = [
-      { id: 'left', x: dbLeftX, zHead: floorH + Math.min(cs.height - 2.4, boltLocalZ + chHW), expX: -10 },
-      { id: 'right', x: dbRightX, zHead: floorH + Math.max(2.0, cs.flangeH - 3.0), expX: 20 }
+      { id: 'left', x: dbLeftX, zHead: floorH + Math.min(cs.height - 2.4, boltLocalZ + chHW), len: 20, expX: -10 },
+      { id: 'right', x: dbRightX, zHead: floorH + Math.max(2.0, cs.flangeH - 3.0), len: 16, expX: 20 }
     ];
+    const t6NutH = params.boltSize >= 5.5 ? 5.0 : (params.boltSize >= 4.5 ? 4.0 : 3.2);
+    const t6NutZ = Math.max(0.2, kin.rearAccessBay.nutPocketD - t6NutH);
     deckBolts.forEach(db => {
       subParts.push(makeKitSubPart({
         id: `t6_ref_deck_bolt_${db.id}`,
-        name: `Ref M${Math.round(params.boltSize)}×18 Vertical Deck Bolt (${db.id})`,
-        mesh: makeRefHexBoltMesh(params.boltSize, 16.0, kin.boltHexAF - 0.3, params.boltSize * 0.7),
+        name: `Ref M${Math.round(params.boltSize)}×${db.len} Vertical Deck Bolt (${db.id})`,
+        mesh: makeRefHexBoltMesh(params.boltSize, db.len, kin.boltHexAF - 0.3, params.boltSize * 0.7),
         printable: false,
         color: 0xcbd5e1,
         assemblyTransform: { position: [db.x, deckBoltY, db.zHead], rotation: [Math.PI, 0, 0] },
@@ -2149,10 +2154,10 @@ function buildTestSection6PortalSaddle(params, kin) {
       subParts.push(makeKitSubPart({
         id: `t6_ref_deck_nut_${db.id}`,
         name: `Ref Captive M${Math.round(params.boltSize)} Deck Nut (${db.id})`,
-        mesh: makeRefHexNutMesh(params.boltSize, kin.boltHexAF - 0.3, 3.2),
+        mesh: makeRefHexNutMesh(params.boltSize, kin.boltHexAF - 0.3, t6NutH),
         printable: false,
         color: 0x64748b,
-        assemblyTransform: { position: [db.x, deckBoltY, 0.5], rotation: [0, 0, 0] },
+        assemblyTransform: { position: [db.x, deckBoltY, t6NutZ], rotation: [0, 0, 0] },
         explodedOffset: [0, 0, -24]
       }));
     });

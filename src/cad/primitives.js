@@ -20,6 +20,93 @@ import {
 } from './geom2d.js';
 
 /**
+ * Computes exact support-free 45° FDM snap-fit bearing retention lip dimensions
+ * (underside 45° locking ramp + short crest + 45° top lead-in assembly funnel).
+ *
+ * @param {number} snapLip       - Radial undercut of the snap lip (mm, 0 = disabled)
+ * @param {number} bearingPocketR - Nominal radial pocket seat radius (mm)
+ * @param {number} maxOuterR     - Available outer radius at the pocket mouth (mm)
+ * @param {number} [maxLipH]     - Optional axial height cap (mm)
+ * @param {number} [minInnerR=0] - Optional minimum inner bore radius to stay above (mm)
+ */
+export function computeSnapLipMetrics(snapLip, bearingPocketR, maxOuterR, maxLipH = 2.2, minInnerR = 0) {
+  const rawLip = Number(snapLip) || 0;
+  if (rawLip <= 0.01 || bearingPocketR <= minInnerR + 0.35) {
+    return {
+      active: false,
+      lip: 0,
+      lipR: bearingPocketR,
+      entryR: bearingPocketR,
+      entryFlare: 0,
+      rampH: 0,
+      crestH: 0,
+      entryH: 0,
+      totalH: 0
+    };
+  }
+  const maxSafeLip = Math.max(0, bearingPocketR - minInnerR - 0.25);
+  const lip = Math.min(rawLip, 0.70, maxSafeLip);
+  if (lip <= 0.01) {
+    return {
+      active: false,
+      lip: 0,
+      lipR: bearingPocketR,
+      entryR: bearingPocketR,
+      entryFlare: 0,
+      rampH: 0,
+      crestH: 0,
+      entryH: 0,
+      totalH: 0
+    };
+  }
+
+  const availOut = Math.max(0, maxOuterR - bearingPocketR);
+  const entryFlare = Math.min(0.35, Math.max(0.0, availOut * 0.45));
+  let rampH = Math.max(0.28, lip * 1.15);
+  let crestH = 0.24;
+  let entryH = Math.max(0.30, (lip + entryFlare) * 0.85);
+  let totalH = rampH + crestH + entryH;
+
+  if (maxLipH > 0.35 && totalH > maxLipH) {
+    const sc = maxLipH / totalH;
+    rampH *= sc;
+    crestH *= sc;
+    entryH *= sc;
+    totalH = rampH + crestH + entryH;
+  }
+
+  return {
+    active: true,
+    lip,
+    lipR: bearingPocketR - lip,
+    entryR: bearingPocketR + entryFlare,
+    entryFlare,
+    rampH,
+    crestH,
+    entryH,
+    totalH
+  };
+}
+
+/**
+ * Watertight vertex-for-vertex quad loft between two matching-count CCW 2D polygons
+ * at zBot and zTop. `invert = false` for outer walls; `invert = true` for inner holes.
+ */
+export function addLoftRingWall(mb, polyBot, polyTop, zBot, zTop, invert = false) {
+  const n = polyBot.length;
+  if (n !== polyTop.length || n < 3) return;
+  for (let i = 0; i < n; i++) {
+    const nxt = (i + 1) % n;
+    const v00 = mb.addVertex(polyBot[i].x, polyBot[i].y, zBot);
+    const v01 = mb.addVertex(polyBot[nxt].x, polyBot[nxt].y, zBot);
+    const v11 = mb.addVertex(polyTop[nxt].x, polyTop[nxt].y, zTop);
+    const v10 = mb.addVertex(polyTop[i].x, polyTop[i].y, zTop);
+    if (!invert) mb.addQuadIdx(v00, v01, v11, v10);
+    else mb.addQuadIdx(v01, v00, v10, v11);
+  }
+}
+
+/**
  * Watertight lathe / surface of revolution around a Z-axis at (cx, cy).
  *
  * @param {import('./mesh-builder.js').ManifoldMeshBuilder} mb
@@ -231,6 +318,7 @@ export function addGroovedPulley(mb, opts) {
     boreR = 4.5,
     bearingPocketR = 0,
     bearingPocketDepth = 0,
+    bearingSnapLip = 0,
     doubleBearingPocket = false,
     lipChamfer = 0.5,
     segments = 64
@@ -292,7 +380,21 @@ export function addGroovedPulley(mb, opts) {
   const hasBotPocket = doubleBearingPocket && hasTopPocket && bearingPocketDepth * 2 < width - 0.8;
 
   if (hasTopPocket) {
-    prof.push({ r: bearingPocketR, z: z1 });
+    const lipM = computeSnapLipMetrics(
+      bearingSnapLip,
+      bearingPocketR,
+      outerR - ch - 0.35,
+      Math.max(0.45, bearingPocketDepth - 1.2),
+      boreR
+    );
+    if (lipM.active) {
+      prof.push({ r: lipM.entryR, z: z1 });
+      prof.push({ r: lipM.lipR, z: z1 - lipM.entryH });
+      prof.push({ r: lipM.lipR, z: z1 - lipM.entryH - lipM.crestH });
+      prof.push({ r: bearingPocketR, z: z1 - lipM.totalH });
+    } else {
+      prof.push({ r: bearingPocketR, z: z1 });
+    }
     prof.push({ r: bearingPocketR, z: z1 - bearingPocketDepth });
     prof.push({ r: boreR, z: z1 - bearingPocketDepth });
   } else {
@@ -329,6 +431,7 @@ export function addToothedPulley(mb, opts) {
     boreFlatDepth = 0,
     bearingPocketR = 0,
     bearingPocketDepth = 0,
+    bearingSnapLip = 0,
     hubR = 0,
     hubHeight = 0,
     flangeSegs = 64,
@@ -368,7 +471,45 @@ export function addToothedPulley(mb, opts) {
     bearingPocketDepth > 0.2 &&
     bearingPocketDepth < totalBodyH - 0.8;
   const zPocket = hasPocket ? (z3 - bearingPocketDepth) : z3;
-  const pocketPoly = hasPocket ? makeCircle2D(cx, cy, bearingPocketR, Math.max(40, boreSegs)) : null;
+  const pocketSegs = Math.max(40, boreSegs);
+  const pocketPoly = hasPocket ? makeCircle2D(cx, cy, bearingPocketR, pocketSegs) : null;
+
+  const lipM = hasPocket
+    ? computeSnapLipMetrics(
+        bearingSnapLip,
+        bearingPocketR,
+        flangeR - 0.5,
+        Math.min(flangeThick - 0.12, Math.max(0.45, bearingPocketDepth - 1.2)),
+        boreR
+      )
+    : { active: false };
+
+  if (hasPocket && lipM.active) {
+    // Dedicated watertight build with smooth 45° lofted snap-fit retention lip + entry funnel at top mouth (z3)
+    const zLipBot = z3 - lipM.totalH;
+    const zLipCrestBot = zLipBot + lipM.rampH;
+    const zLipCrestTop = z3 - lipM.entryH;
+    const lipPoly = makeCircle2D(cx, cy, lipM.lipR, pocketSegs);
+    const entryPoly = makeCircle2D(cx, cy, lipM.entryR, pocketSegs);
+
+    // Bottom cap & outer perimeter walls (flange -> GT2 teeth -> flange)
+    mb.addTriangulatedZ(flangePoly, [borePoly], z0, false);
+    mb.addWallLoop(flangePoly, z0, z1, false);
+    mb.addTriangulatedZ(flangePoly, [teethPoly], z1, true);
+    mb.addWallLoop(teethPoly, z1, z2, false);
+    mb.addTriangulatedZ(flangePoly, [teethPoly], z2, false);
+    mb.addWallLoop(flangePoly, z2, z3, false);
+
+    // Inner bore -> bearing pocket floor -> bearing seat -> 45° snap-fit lip -> entry funnel -> top cap
+    mb.addWallLoop(borePoly, z0, zPocket, true);
+    mb.addTriangulatedZ(pocketPoly, [borePoly], zPocket, true);
+    mb.addWallLoop(pocketPoly, zPocket, zLipBot, true);
+    addLoftRingWall(mb, pocketPoly, lipPoly, zLipBot, zLipCrestBot, true);
+    mb.addWallLoop(lipPoly, zLipCrestBot, zLipCrestTop, true);
+    addLoftRingWall(mb, lipPoly, entryPoly, zLipCrestTop, z3, true);
+    mb.addTriangulatedZ(flangePoly, [entryPoly], z3, true);
+    return;
+  }
 
   const zBreaks = [z0, z1, z2, z3];
   if (hasPocket && Math.abs(zPocket - z1) > 1e-3 && Math.abs(zPocket - z2) > 1e-3) {

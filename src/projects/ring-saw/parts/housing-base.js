@@ -1,7 +1,8 @@
 /**
  * Housing Base: 100% Seamless Monolithic Waterproof Water Sump (zero side wall holes!),
  * Integral Sump-Floor C-Frame Cradle Pedestals, 48-deg Corbelled Worktable Outrigger Wings,
- * Solid Dry Rear Pedestal Chassis Deck (with 6x captive M4 anchors for C-Frame Saddle & Motor Cradle),
+ * Enclosed 4-Wall Hollow Dry Rear Fastener Access Bay (open bottom Z=0 access for maximum torsional rigidity,
+ * 10 mm solid mounting deck & 6x underside captive M4 hex-nut traps for C-Frame Saddle & Motor Cradle),
  * 1-Piece Removable Slotted Worktable (with 45-deg top-drop-in throat seat & perimeter stiffening skirt),
  * and Top-Seated Flush Sump Drain Plug (Z >= 0.5 mm, zero workbench interference!).
  */
@@ -16,6 +17,7 @@ import {
 } from '../../../cad/geom2d.js';
 import { addRevolveProfile } from '../../../cad/primitives.js';
 import { createPart } from '../../../cad/part-contract.js';
+import { partFilamentSpec } from '../materials.js';
 
 /**
  * Emits a watertight quad strip lofting vertex-for-vertex from `polyBot` at `zBot`
@@ -198,17 +200,43 @@ export function buildHousingBase(params, kin) {
       makeCircle2D(footX1 - 8.5, footY1 - 14.0, kin.boltHoleR, 24)
     ];
 
-    // Outer body contours (exact same vertex count for clean 48-deg corbel loft!)
+    // Enclosed 4-wall hollow dry rear fastener access bay (open at bottom Z = 0 .. zDeckBot for full nut access
+    // while keeping all 4 vertical walls continuous for maximum torsional/bending rigidity!)
+    const bay = kin.rearAccessBay;
+    const z0 = 0;
+    const zFloor = kin.baseFloorZ;
+    const sc = kin.sumpCradle;
+    const zSeat = Math.max(zFloor + 2.0, sc.zSeat - 0.1);
+    const zLipTop = sc.zLipTop;
+    const zSaddle = kin.pinchLow.saddleZ;
+    const zTop = kin.tableBottomZ;
+    const zDeckBot = bay.zDeckBot;
+    const zDeckNutTop = bay.zDeckNutTop;
+
+    const wingOutMax = Math.max(xL - tw.leftX, tw.rightX - xR);
+    const corbelRise = Math.min(zSaddle - zLipTop - 4.0, Math.max(14.0, Math.ceil(wingOutMax * 1.12)));
+    const zWingBot = zSaddle - corbelRise;
+
+    // Closed outer body contours (exact same vertex count for clean 48-deg corbel loft!)
     const bodyBaseBuilt = buildSplitRoundedRect(xL, xR, yFront, yRear, 5.0, 5, splitYs, wingFlatOpts);
     const bodyWingBuilt = buildSplitRoundedRect(xL, xR, yFront, yRear, 5.0, 5, splitYs, wingOutOpts);
     const bodyBasePoly = bodyBaseBuilt.poly;
     const bodyWingPoly = bodyWingBuilt.poly;
 
+    // Continuous 4-wall closed box cavity open strictly at Z = 0 up to the underside of the 10 mm deck (Z = zDeckBot)!
+    const rearBayCavityPoly = makeRoundedRect2D(
+      0.5 * (bay.minX + bay.maxX),
+      0.5 * (bay.minY + bay.maxY),
+      bay.maxX - bay.minX,
+      bay.maxY - bay.minY,
+      bay.cornerR,
+      4
+    );
+
     // 3-tier unbroken waterproof sump interior cavity:
     //   - Lower tier [zFloor .. zSeat]: integral floor cradle pedestals under BOTH C-frame plates at P2!
     //   - Lip tier [zSeat .. zLipTop]: 4 mm lateral anti-shift shoulders hugging outer faces of both plates!
     //   - Upper tier [zLipTop .. zTop]: full unobstructed wet sump!
-    const sc = kin.sumpCradle;
     const cy0 = sc.yMin;
     const cy1 = sc.yMax;
     const xCradleL_In = kin.leftBridgeInnerX - 0.5;
@@ -304,36 +332,29 @@ export function buildHousingBase(params, kin) {
     // Top-seated flush floor drain port in open front-left sump corner (strictly clear of Left Axle Bridge!)
     const drainHolePoly = makeCircle2D(kin.drainPort.x, kin.drainPort.y, kin.drainPort.boreR, 32);
 
-    // 6x M4 captive hex-nut deck sockets on the 100% SOLID dry rear deck:
-    //   - 4x anchoring 03c_cframe_base_saddle.stl (wide-stance portal mount!)
-    //   - 2x anchoring 11_motor_rear_cradle.stl (slotted ±3.5 mm Y-travel!)
+    // 6x M4 through-bores + UNDERSIDE captive hex-nut pockets in the 10 mm rear mounting deck slab
+    // (100% accessible from the open bottom of the enclosed 4-wall rear structural box!):
+    //   - 4x anchoring 03c_cframe_portal_saddle.stl & 03d_cframe_right_clamp.stl (wide-stance portal mount!)
+    //   - 2x anchoring 11_motor_rear_cradle.stl (slotted ±3.0 mm Y-travel!)
     const allDeckBolts = [...kin.cframeMountBolts, ...kin.motorCradleBolts];
     const deckBoltHoles = allDeckBolts.map(b => makeCircle2D(b.x, b.y, kin.boltHoleR, 24));
     const deckNutHoles = allDeckBolts.map(b => makeHex2D(b.x, b.y, kin.boltHexAF));
 
-    const z0 = 0;
-    const zFloor = kin.baseFloorZ;
-    const zSeat = Math.max(zFloor + 2.0, sc.zSeat - 0.1);
-    const zLipTop = sc.zLipTop;
-    const zSaddle = kin.pinchLow.saddleZ;
-    const zTop = kin.tableBottomZ;
-    const wingOutMax = Math.max(xL - tw.leftX, tw.rightX - xR);
-    const corbelRise = Math.min(zSaddle - zLipTop - 4.0, Math.max(14.0, Math.ceil(wingOutMax * 1.12)));
-    const zWingBot = zSaddle - corbelRise;
-    const zBoltBot = zTop - 16.0;
-    const zDeckNut = zTop - 3.8; // Strictly above zSaddle (zTop - 4.5)!
-
-    // Layer 0 [0 .. zFloor]: Stabilizer foot flange + bench holes + sump drain hole
-    mb.addTriangulatedZ(baseFootPoly, [...footHoles, drainHolePoly], z0, false);
+    // Layer 0 [0 .. zFloor]: Stabilizer foot flange + 4 bench holes + sump drain hole + bottom-open rear access bay
+    mb.addTriangulatedZ(baseFootPoly, [...footHoles, drainHolePoly, rearBayCavityPoly], z0, false);
     mb.addWallLoop(baseFootPoly, z0, zFloor, false);
     footHoles.forEach(h => mb.addWallLoop(h, z0, zFloor, true));
     mb.addWallLoop(drainHolePoly, z0, zFloor, true);
 
-    // Top of Layer 0 outside bodyBasePoly + sump interior floor (with drain hole)
+    // Top of Layer 0 outside bodyBasePoly + sump interior floor (rearBayCavityPoly continues seamlessly up to zDeckBot!)
     mb.addTriangulatedZ(baseFootPoly, [bodyBasePoly, ...footHoles], zFloor, true);
     mb.addTriangulatedZ(sumpBaseBuilt.poly, [drainHolePoly], zFloor, true);
 
-    // Layer 1a [zFloor .. zSeat]: Seamless sump walls + integral floor cradle pedestals under P2
+    // Continuous 4-wall enclosed rear hollow bay inner wall [z0 .. zDeckBot] + downward-facing deck ceiling with 6x nut traps!
+    mb.addWallLoop(rearBayCavityPoly, z0, zDeckBot, true);
+    mb.addTriangulatedZ(rearBayCavityPoly, deckNutHoles, zDeckBot, false);
+
+    // Layer 1a [zFloor .. zSeat]: Seamless sump walls + enclosed rear box + sump floor cradle pedestals under P2
     mb.addWallLoop(bodyBasePoly, zFloor, zSeat, false);
     mb.addWallLoop(sumpBaseBuilt.poly, zFloor, zSeat, true);
     mb.addTriangulatedZ(leftSeatPoly, [], zSeat, true);
@@ -345,7 +366,7 @@ export function buildHousingBase(params, kin) {
     mb.addTriangulatedZ(leftLipTopPoly, [], zLipTop, true);
     mb.addTriangulatedZ(rightLipTopPoly, [], zLipTop, true);
 
-    // Layer 1c [zLipTop .. zWingBot]: Straight full-width wet sump walls below corbelled table wings
+    // Layer 1c [zLipTop .. zWingBot]: Straight full-width wet sump walls & enclosed rear structural box below corbelled wings
     mb.addWallLoop(bodyBasePoly, zLipTop, zWingBot, false);
     mb.addWallLoop(sumpFullBuilt.poly, zLipTop, zWingBot, true);
 
@@ -357,39 +378,36 @@ export function buildHousingBase(params, kin) {
     mb.addTriangulatedZ(leftSaddleFloor, [], zSaddle, true);
     mb.addTriangulatedZ(rightSaddleFloor, [], zSaddle, true);
 
-    // Layer 2 [zSaddle .. zTop]: Angled-saddle front rim + winged rear deck rim (100% solid top deck!)
+    // Layer 2 [zSaddle .. zTop]: Angled-saddle front rim + winged rear mounting deck rim
     addLoftWallLoop(mb, frontRimPolyBot, frontRimPolyTop, zSaddle, zTop, false);
     addLoftWallLoop(mb, rearDeckPolyBot, rearDeckPolyTop, zSaddle, zTop, false);
 
-    // 6x blind stepped M4 bolt + captive hex-nut sockets on the solid rear deck
+    // 6x through-deck M4 bolt bores stepping down to UNDERSIDE captive hex-nut pockets (clamps 6.2 mm solid PETG!)
     deckBoltHoles.forEach((h, i) => {
       const hex = deckNutHoles[i];
-      mb.addTriangulatedZ(h, [], zBoltBot, true);
-      mb.addWallLoop(h, zBoltBot, zDeckNut, true);
-      mb.addTriangulatedZ(hex, [h], zDeckNut, true);
-      mb.addWallLoop(hex, zDeckNut, zTop, true);
+      mb.addWallLoop(hex, zDeckBot, zDeckNutTop, true);
+      mb.addTriangulatedZ(hex, [h], zDeckNutTop, false);
+      mb.addWallLoop(h, zDeckNutTop, zTop, true);
     });
 
-    // Top deck caps at Z = tableBottomZ
+    // Top deck caps at Z = tableBottomZ (6 crisp M4 through-bores on flat top mounting deck!)
     mb.addTriangulatedZ(frontRimPolyTop, [], zTop, true);
-    mb.addTriangulatedZ(rearDeckPolyTop, deckNutHoles, zTop, true);
+    mb.addTriangulatedZ(rearDeckPolyTop, deckBoltHoles, zTop, true);
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
       id: 'housing_sump_base',
-      name: 'Seamless Waterproof Sump, Corbelled Table Wings & Solid Rear Chassis',
+      name: 'Seamless Waterproof Sump, Corbelled Table Wings & Bottom-Open Rear Box Bay',
       category: 'chassis',
       filename: '01_water_sump_base.stl',
       mesh: mb,
       printable: true,
       qty: 1,
-      color: 0x475569,
-      roughness: 0.48,
-      metalness: 0.12,
+      ...partFilamentSpec('PETG_BASIC_WHITE', 'Best watertight layer fusion (zero fiber micro-porosity), low warp on large flat base, and bright white interior shows glass slurry & water level clearly.'),
       cutawayGroup: true,
       assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
       explodedOffset: [0, 0, -34],
-      printOrientationNote: 'Print flat on Z=0 (5 perimeters, 5 bottom layers, 30% gyroid, PETG/ASA — ZERO supports!). Features seamless sump-floor C-frame cradle pedestals, 48-deg corbelled worktable support wings, and a 100% solid dry rear deck with 6x captive M4 nut sockets.'
+      printOrientationNote: 'PETG Basic — White (30106). Print flat on Z=0 (5 perimeters, 5 bottom layers, 30% gyroid, slow outer walls for 100% leak-proof sump fusion; enable Tree Supports — On Build Plate Only under the bottom-open rear fastener-access bay ceiling, which snaps right out the open bottom!). Enclosed 4-wall structural rear box houses 6× underside captive M4 hex-nut pockets clamping 6.2 mm of solid rear deck for C-frame saddle & motor cradle.'
     }));
   }
 
@@ -521,16 +539,14 @@ export function buildHousingBase(params, kin) {
       mesh: mbTable,
       printable: true,
       qty: 1,
-      color: 0x64748b,
-      roughness: 0.34,
-      metalness: 0.16,
+      ...partFilamentSpec('PETG_BASIC_WHITE', 'Dead-flat low-warp deck, slick glossy PEI top face for low-friction stained-glass glide, waterproof, and high-contrast white backdrop for dark colored glass.', { alt: true }),
       cutawayGroup: true,
       assemblyTransform: {
         position: [0, 0, kin.tableTopZ],
         rotation: [0, Math.PI, 0]
       },
       explodedOffset: [0, -86, 28],
-      printOrientationNote: 'Pre-flipped upside down on Z=0 so the glass work surface prints mirror-smooth against PEI with ZERO supports! 45° beveled throat pocket seats 16_worktable_throat_insert.stl from ABOVE so downward glass pressure locks it tightly.'
+      printOrientationNote: 'PETG Basic — White (30106). Pre-flipped upside down on Z=0 so the glass work surface prints mirror-smooth against smooth PEI with ZERO supports! 45° beveled throat pocket seats 16_worktable_throat_insert.stl from ABOVE so downward glass pressure locks it tightly.'
     }));
   }
 
@@ -573,15 +589,13 @@ export function buildHousingBase(params, kin) {
       mesh: mb,
       printable: true,
       qty: 1,
-      color: 0xf59e0b,
-      roughness: 0.42,
-      metalness: 0.1,
+      ...partFilamentSpec('TPU_95A_RED', 'Elastomeric compression fit creates a 100% self-sealing waterproof drain plug right off the printer — zero rubber O-ring needed!'),
       assemblyTransform: {
         position: [dp.x, dp.y, kin.baseFloorZ + capH],
         rotation: [Math.PI, 0, 0]
       },
       explodedOffset: [-12, -16, 48],
-      printOrientationNote: 'Print flat on its top cap at Z=0 (TPU 95A recommended, or PETG + 9×1.5 mm O-ring). Inserts from ABOVE into the open front-left sump corner — sits 100% flush above Z=0 so the saw rests flat on the workbench.'
+      printOrientationNote: 'TPU 95A HF — Red (51200). Print flat on its top cap at Z=0 (100% walls, zero supports). Self-sealing waterproof compression fit — inserts from ABOVE into the open front-left sump corner, sitting 100% flush above Z=0.'
     }));
   }
 

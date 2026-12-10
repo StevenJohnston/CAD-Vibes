@@ -894,3 +894,124 @@ export function cleanPoly2D(poly, eps = 1e-4) {
   }
   return out;
 }
+
+/**
+ * Smoothly rounds selected corners of a closed 2D polygon (both convex and concave corners!).
+ * Each vertex may specify an optional fillet radius `{ x, y, r }` (mm; omit or 0 for sharp/anchored vertices).
+ * Automatically clamps adjacent tangent pullbacks so neighboring fillets never overlap or self-intersect.
+ */
+export function filletPolygon2D(rawPts, segsPerQuarter = 6) {
+  if (!rawPts || rawPts.length < 3) return rawPts || [];
+  // Filter duplicate consecutive vertices while preserving fillet radius metadata
+  const pts = [];
+  for (let i = 0; i < rawPts.length; i++) {
+    const cur = rawPts[i];
+    const prev = pts[pts.length - 1];
+    if (!prev || Math.hypot(cur.x - prev.x, cur.y - prev.y) > 1e-4) {
+      pts.push({ x: cur.x, y: cur.y, r: cur.r || 0 });
+    }
+  }
+  if (
+    pts.length >= 2 &&
+    Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) <= 1e-4
+  ) {
+    pts.pop();
+  }
+  const n = pts.length;
+  if (n < 3) return pts.map(p => ({ x: p.x, y: p.y }));
+
+  const edgeLens = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    edgeLens[i] = Math.hypot(b.x - a.x, b.y - a.y);
+  }
+
+  // Compute desired tangent pullback d[i] and interior angle theta[i] at each corner
+  const d = new Float64Array(n);
+  const theta = new Float64Array(n);
+  const u1x = new Float64Array(n);
+  const u1y = new Float64Array(n);
+  const u2x = new Float64Array(n);
+  const u2y = new Float64Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const prevIdx = (i - 1 + n) % n;
+    const nextIdx = (i + 1) % n;
+    const l1 = edgeLens[prevIdx];
+    const l2 = edgeLens[i];
+    if (l1 < 1e-4 || l2 < 1e-4) continue;
+    const v1x = (pts[prevIdx].x - pts[i].x) / l1;
+    const v1y = (pts[prevIdx].y - pts[i].y) / l1;
+    const v2x = (pts[nextIdx].x - pts[i].x) / l2;
+    const v2y = (pts[nextIdx].y - pts[i].y) / l2;
+    u1x[i] = v1x;
+    u1y[i] = v1y;
+    u2x[i] = v2x;
+    u2y[i] = v2y;
+    const dot = Math.max(-0.9999, Math.min(0.9999, v1x * v2x + v1y * v2y));
+    const th = Math.acos(dot);
+    theta[i] = th;
+    const reqR = pts[i].r;
+    if (reqR > 0.05 && th > 0.06 && th < Math.PI - 0.04) {
+      d[i] = reqR / Math.tan(th * 0.5);
+    }
+  }
+
+  // Proportionally clamp pullbacks across every edge so adjacent arcs never overlap
+  for (let pass = 0; pass < 3; pass++) {
+    for (let i = 0; i < n; i++) {
+      const nxt = (i + 1) % n;
+      const sum = d[i] + d[nxt];
+      const maxSum = edgeLens[i] * 0.94;
+      if (sum > maxSum && sum > 1e-6) {
+        const scale = maxSum / sum;
+        d[i] *= scale;
+        d[nxt] *= scale;
+      }
+    }
+  }
+
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const di = d[i];
+    if (di <= 0.05) {
+      out.push({ x: pts[i].x, y: pts[i].y });
+      continue;
+    }
+    const th = theta[i];
+    const halfTh = th * 0.5;
+    const rEff = di * Math.tan(halfTh);
+    if (rEff <= 0.05) {
+      out.push({ x: pts[i].x, y: pts[i].y });
+      continue;
+    }
+    const t1x = pts[i].x + u1x[i] * di;
+    const t1y = pts[i].y + u1y[i] * di;
+    const t2x = pts[i].x + u2x[i] * di;
+    const t2y = pts[i].y + u2y[i] * di;
+
+    const bx = u1x[i] + u2x[i];
+    const by = u1y[i] + u2y[i];
+    const bLen = Math.hypot(bx, by);
+    if (bLen < 1e-6) {
+      out.push({ x: pts[i].x, y: pts[i].y });
+      continue;
+    }
+    const distC = rEff / Math.sin(halfTh);
+    const cx = pts[i].x + (bx / bLen) * distC;
+    const cy = pts[i].y + (by / bLen) * distC;
+
+    const a1 = Math.atan2(t1y - cy, t1x - cx);
+    const a2 = Math.atan2(t2y - cy, t2x - cx);
+    const da = Math.atan2(Math.sin(a2 - a1), Math.cos(a2 - a1));
+    const segs = Math.max(2, Math.round((segsPerQuarter * Math.abs(da)) / (Math.PI * 0.5)));
+
+    for (let s = 0; s <= segs; s++) {
+      const a = a1 + (s / segs) * da;
+      out.push({ x: cx + Math.cos(a) * rEff, y: cy + Math.sin(a) * rEff });
+    }
+  }
+
+  return cleanPoly2D(out, 1e-3);
+}

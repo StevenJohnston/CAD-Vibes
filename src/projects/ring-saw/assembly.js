@@ -26,6 +26,8 @@ import { buildFasteners } from './parts/fasteners.js';
 import { buildToleranceGauge } from './parts/tolerance-gauge.js';
 import { validateAssemblyManifold, getPrintableParts } from '../../cad/part-contract.js';
 import { packMultiBedLayout } from '../../cad/bed-packer.js';
+import { computeSnapLipMetrics } from '../../cad/primitives.js';
+import { RING_SAW_FILAMENTS, FILAMENT_PLATE_ORDER } from './materials.js';
 
 const STANDARD_GT2_BELTS_MM = [200, 210, 220, 224, 240, 250, 260, 280, 300, 320, 340, 360, 400];
 
@@ -585,6 +587,41 @@ export function computeSawKinematics(rawParams) {
   const idlerHexCircumR = idlerHexAF / Math.sqrt(3);
   const idlerPulleyBoreR = Math.max(shaftClearanceR + 0.8, p.bearingID * 0.5 + 1.4, p.bearingOD * 0.5 - 2.6);
 
+  // 4a-i. Material-Specific Bearing Snap-Fit Retention Lips (Wheels & Rollers)
+  //       Scaled smoothly by bearing diameter so hoop strain stays ~2.0–2.5% in ABS Black (40101)
+  //       while TPU 95A HF (51200) V-tires use a deeper elastomeric retention undercut!
+  const mainBearingSnapLip = p.bearingSnapLip;
+  const miniBearingSnapLip = p.bearingSnapLip <= 0.01
+    ? 0
+    : Math.min(p.bearingSnapLip, Number((p.bearingSnapLip * (13.0 / Math.max(13.0, p.bearingOD)) * 1.25).toFixed(2)));
+  const vGuideSnapLip = p.tpuSnapLip;
+
+  const idlerSnapMetrics = computeSnapLipMetrics(
+    mainBearingSnapLip,
+    bearingPocketR,
+    idlerBeltFlangeR - 0.5,
+    1.75,
+    idlerPulleyBoreR
+  );
+  const idlerPocketDepth = Math.min(
+    beltPulleyWidth - 1.6,
+    p.bearingWidth + (idlerSnapMetrics.active ? (0.15 + idlerSnapMetrics.totalH) : 0.4)
+  );
+  const idlerBearingRightOffset = idlerSnapMetrics.active ? idlerSnapMetrics.totalH : 0.1;
+
+  const wrapSnapMetrics = computeSnapLipMetrics(
+    miniBearingSnapLip,
+    wrapBearingPocketR,
+    wrapRollerFlangeR - 0.7,
+    1.5,
+    4.1
+  );
+  const wrapPocketDepth = Math.min(
+    beltPulleyWidth - 1.8,
+    wrapBearingW + (wrapSnapMetrics.active ? (0.15 + wrapSnapMetrics.totalH) : 0.3)
+  );
+  const wrapBearingRightOffset = wrapSnapMetrics.active ? wrapSnapMetrics.totalH : 0.1;
+
   // 4a-ii. Primary C-Belt Long-Travel Pull-Type Leadscrew Tensioner (at P5)
   //        Moves P5 vertically UPWARD from blade-kissing minimum (0 mm) to +36 mm outward
   //        using a captive M5×65 hex-head stud inside the sliding block + top knurled M5 nut-knob!
@@ -649,6 +686,18 @@ export function computeSawKinematics(rawParams) {
   const vGuideOD = vGuideOutR * 2;
   const vGuideContactR = vGuideRootR + vGuideRadialGap; // Distance from roller center to bladeInnerR
   const vOrbitR = bladeInnerR - vGuideContactR;
+  const vGuideSnapMetrics = computeSnapLipMetrics(
+    vGuideSnapLip,
+    vGuideBearingPocketR,
+    vGuideOutR - 0.7,
+    1.45,
+    4.1
+  );
+  const vGuidePocketDepth = Math.min(
+    vGuideWidth - 1.45,
+    vGuideBearingW + (vGuideSnapMetrics.active ? (0.15 + vGuideSnapMetrics.totalH) : 0.25)
+  );
+  const vGuideBearingRightOffset = vGuideSnapMetrics.active ? vGuideSnapMetrics.totalH : 0.1;
 
   const makeVGuideStation = (id, name, thetaDeg) => {
     const theta = (thetaDeg * Math.PI) / 180;
@@ -836,6 +885,18 @@ export function computeSawKinematics(rawParams) {
   const gt2IdlerR = 7.9;                                        // Ø15.8 mm smooth belt-contact roller (1.4 mm wall over 624ZZ)
   const gt2IdlerFlangeR = 9.5;                                  // Ø19.0 mm retention flanges
   const gt2IdlerW = Math.max(p.beltWidth + 3.6, 8.6);           // Houses 6 mm GT2 belt + flanges + 5 mm 624ZZ
+  const gt2IdlerSnapMetrics = computeSnapLipMetrics(
+    miniBearingSnapLip,
+    gt2IdlerBearingPocketR,
+    gt2IdlerFlangeR - 0.7,
+    1.4,
+    4.1
+  );
+  const gt2IdlerPocketDepth = Math.min(
+    gt2IdlerW - 1.8,
+    gt2IdlerBearingW + (gt2IdlerSnapMetrics.active ? (0.15 + gt2IdlerSnapMetrics.totalH) : 0.3)
+  );
+  const gt2IdlerBearingFaceOffset = gt2IdlerSnapMetrics.active ? gt2IdlerSnapMetrics.totalH : 0.1;
   const gt2SlotW = 13.0;
   const gt2BlockBotH = 7.5;
   const gt2BlockTopH = 7.5;
@@ -930,6 +991,8 @@ export function computeSawKinematics(rawParams) {
     idlerR: gt2IdlerR,
     idlerFlangeR: gt2IdlerFlangeR,
     idlerW: gt2IdlerW,
+    pocketDepth: gt2IdlerPocketDepth,
+    bearingFaceOffset: gt2IdlerBearingFaceOffset,
     motorSlotTravel,
     knobMinMm: gt2KnobMinSol.lengthMm,
     knobMaxMm: gt2KnobMaxSol.lengthMm,
@@ -940,14 +1003,33 @@ export function computeSawKinematics(rawParams) {
     engaged: secondaryBelt.engaged
   };
 
-  // 8. Monolithic Zero-Hole Lower Water Sump, Corbelled Worktable Wings & Solid Dry Rear Pedestal Envelope
+  // 8. Monolithic Zero-Hole Lower Water Sump, Corbelled Worktable Wings & Hollowed Dry Rear Utility/Access Bay
   const wallT = p.wallThickness;
-  // Wet sump left wall clears Left Axle Bridge + front-left top-seated drain plug; right inner wall encloses C-Frame Lower Jaw
+  const nutHMap = { 3: 2.4, 4: 3.2, 5: 4.0, 6: 5.0 };
+  const boltNutH = nutHMap[Math.round(p.boltSize)] || 3.2;
+  const boltHexCircumR = boltHexAF / Math.sqrt(3);
+  const rearBayWallT = Math.max(6.0, wallT + 1.5); // Sturdy vertical portal legs (also clears R=5 rear outer corners cleanly!)
+  const rearBayNutInnerClear = boltHexCircumR + 2.8;
+  const rearBayNutOuterMargin = rearBayWallT + rearBayNutInnerClear;
+
+  const motorCradleWidthX = 14.0;
+  const motorCradleEarOffsetX = motorCradleWidthX * 0.5 + 4.5; // ±11.5 mm from cradle center
+  const rawMotorCradleCenterX = motorMountFaceX - p.motorLength + 12.5;
+  const minDeckBoltX = Math.min(leftBridgeOuterX - 6.5, rawMotorCradleCenterX - motorCradleEarOffsetX);
+
+  // Wet sump left wall clears Left Axle Bridge + front-left top-seated drain plug; right inner wall encloses C-Frame Lower Jaw.
+  // Outer rear-bay walls leave >= rearBayNutInnerClear around ALL 6 underside captive hex nuts!
   const sumpInnerMinX = -Math.max(29.0, Math.abs(leftBridgeOuterX) + 14.5);
   const sumpInnerMaxX = spineOuterX + 3.5; // Lower jaw of C-Frame dips cleanly inside seamless wet tub!
-  const sumpLeftOuterX = Math.min(sumpInnerMinX - wallT, motorMountFaceX - p.motorLength - 6.0);
-  // Extend right outer wall 12 mm beyond spineOuterX so C-Frame Base Saddle bolts down on BOTH left & right sides of spine!
-  const sumpRightOuterX = Math.max(sumpInnerMaxX + wallT, spineOuterX + 12.0);
+  const sumpLeftOuterX = Math.floor(Math.min(
+    sumpInnerMinX - wallT,
+    motorMountFaceX - p.motorLength - 6.0,
+    minDeckBoltX - rearBayNutOuterMargin
+  ) * 2) / 2;
+  const sumpRightOuterX = Math.ceil(Math.max(
+    sumpInnerMaxX + wallT,
+    spineOuterX + 6.0 + rearBayNutOuterMargin
+  ) * 2) / 2;
 
   const sumpInnerMinY = Math.floor(Math.min(
     p1.y - idlerBeltPulleyR - primaryBeltT - 2.2,
@@ -962,7 +1044,11 @@ export function computeSawKinematics(rawParams) {
   const sumpRearWallOuterY = sumpInnerMaxY + Math.max(5.5, wallT + 1.5);
 
   const motorRecessMaxY = motorY + motorSlotTravel + (p.motorOD * 0.5 + 1.2);
-  const rearChassisOuterY = Math.ceil(Math.max(motorY + p.motorOD * 0.5 + 8.2, motorRecessMaxY + 3.0));
+  const rearChassisOuterY = Math.ceil(Math.max(
+    motorY + p.motorOD * 0.5 + 8.2,
+    motorRecessMaxY + 3.0,
+    motorY + 10.0 + rearBayNutOuterMargin
+  ));
 
   // Top-seated flush drain port in open front-left sump corner (strictly clear of Left Axle Bridge & P1; Z >= 0.4 mm!)
   const drainPort = {
@@ -1032,7 +1118,7 @@ export function computeSawKinematics(rawParams) {
   const saddleCrossBoltZ = tableBottomZ + Math.min(5.8, saddleH * 0.5);              // 3x horizontal M4 cross-bolts strictly below motor & P_drive!
   const saddleFlangeH = 5.2;                               // Vertical bolting flange thickness on outer left/right wings
   const saddleLeftWingOuterX = leftBridgeOuterX - 12.5;    // -27.0 mm (clean bolting wing outside cframe_left_bridge!)
-  const saddleRightWingOuterX = sumpRightOuterX - 0.5;     // +37.0 mm (clean bolting wing outside cframe_drive_spine!)
+  const saddleRightWingOuterX = Math.min(sumpRightOuterX - 0.5, spineOuterX + 11.5); // +37.0 mm (clean bolting wing outside cframe_drive_spine!)
   const saddleRearLeftOuterX = -14.0;                      // Clears motor_rear_cradle base cleanly!
   const saddleMidCrossY = Math.round(Math.min(motorY - p.motorOD * 0.5 - 10.0, Math.max(yBridgeRear + 8.0, 0.5 * (yBridgeRear + motorY - 16.0))));
   // Keep rear cross-bolt strictly clear of motorBodyRecess even on compact 5" blades!
@@ -1052,7 +1138,7 @@ export function computeSawKinematics(rawParams) {
   // Staggered >= 9.0 mm in Y from the 3x horizontal cross-bolts so bolts never intersect!
   const rearDeckBoltFrontY = Math.min(Math.round(yBridgeRear - 3.5), saddleCrossBolts[0].y + 10.5);
   const rearDeckBoltRearY = crossRearY <= motorY
-    ? Math.min(Math.round(saddleMaxY - 8.5), Math.round(motorY + 13.0))
+    ? Math.min(Math.floor(rearChassisOuterY - rearBayNutOuterMargin), Math.round(saddleMaxY - 8.5), Math.round(motorY + 13.0))
     : Math.max(saddleMidCrossY + 10.0, crossRearY - 12.0);
   const cframeMountBolts = [
     { x: leftBridgeOuterX - 6.5, y: rearDeckBoltFrontY },  // Front-Left (03c left wing outside cframe_left_bridge)
@@ -1074,10 +1160,8 @@ export function computeSawKinematics(rawParams) {
     crossBolts: saddleCrossBolts
   };
 
-  // Slotted Rear 775 Motor Cradle + Bolted Top Clamp Strap anchored onto the solid dry rear deck!
-  const motorCradleCenterX = Math.max(sumpLeftOuterX + 16.5, motorMountFaceX - p.motorLength + 12.5);
-  const motorCradleWidthX = 14.0;
-  const motorCradleEarOffsetX = motorCradleWidthX * 0.5 + 4.5; // ±11.5 mm from cradle center
+  // Slotted Rear 775 Motor Cradle + Bolted Top Clamp Strap anchored onto the hollowed dry rear deck!
+  const motorCradleCenterX = Math.max(sumpLeftOuterX + motorCradleEarOffsetX + rearBayNutOuterMargin, rawMotorCradleCenterX);
   const motorCradleBolts = [
     { x: motorCradleCenterX - motorCradleEarOffsetX, y: motorY },
     { x: motorCradleCenterX + motorCradleEarOffsetX, y: motorY }
@@ -1089,6 +1173,25 @@ export function computeSawKinematics(rawParams) {
     earHalfX: motorCradleEarOffsetX + 4.5,
     boltOffsetY: p.motorOD * 0.5 + 3.8, // Strictly clear of motor OD (motorR + chHW + 1.1 mm) on every motor preset!
     deckBolts: motorCradleBolts
+  };
+
+  // Hollowed-out Dry Rear Fastener Access Bay (closed 4-sided structural box column with open bottom Z=0 access,
+  // 10 mm solid mounting deck slab + 6x underside captive hex-nut pockets so ALL 6 vertical bolts clamp solid base deck!)
+  const rearDeckSolidT = 6.2;
+  const rearDeckNutPocketD = Math.max(3.8, boltNutH + 0.6);
+  const rearDeckThick = rearDeckSolidT + rearDeckNutPocketD; // 10.0 mm for M4
+  const rearAccessBay = {
+    wallT: rearBayWallT,
+    minX: sumpLeftOuterX + rearBayWallT,
+    maxX: sumpRightOuterX - rearBayWallT,
+    minY: sumpRearWallOuterY,
+    maxY: rearChassisOuterY - rearBayWallT,
+    cornerR: 4.0,
+    deckSolidT: rearDeckSolidT,
+    nutPocketD: rearDeckNutPocketD,
+    deckThick: rearDeckThick,
+    zDeckBot: tableBottomZ - rearDeckThick,
+    zDeckNutTop: tableBottomZ - rearDeckSolidT
   };
 
   // Reinforced Upper Stabilizer stem dimensions (shared between blade-guides.js, fasteners.js, and BOM)
@@ -1175,10 +1278,14 @@ export function computeSawKinematics(rawParams) {
     secondaryBelt, gt2Tensioner,
     wallT, sumpInnerMinX, sumpInnerMaxX, sumpLeftOuterX, sumpRightOuterX,
     sumpInnerMinY, sumpOuterMinY, sumpInnerMaxY, sumpRearWallOuterY, rearChassisOuterY,
-    drainPort, sumpCradle, tableWings,
+    drainPort, sumpCradle, tableWings, rearAccessBay,
     cframeTopZ, zMotorTop, cframeRearY, rearDeckMinY, yBridgeRear,
     cframeSaddle, motorCradle, stabStemWidth, stabClampOuterX,
     bearingPocketR, shaftClearanceR, shaftSnugR, boltHoleR, boltHexAF,
+    mainBearingSnapLip, miniBearingSnapLip, vGuideSnapLip,
+    idlerPocketDepth, idlerBearingRightOffset,
+    wrapPocketDepth, wrapBearingRightOffset,
+    vGuidePocketDepth, vGuideBearingRightOffset,
     useIdlerBushing, idlerBoltDia, idlerAxleClearanceR, idlerHexAF, idlerHexCircumR, idlerPulleyBoreR,
     cframeMountBolts, motorCradleBolts, splashGuardBolts, beltCoverBolts,
     metrics: {
@@ -1239,7 +1346,7 @@ export function createWaterOverlay(kin) {
 /**
  * Structured Bill of Materials & Assembly Guide README.
  */
-function buildSawHardwareBom(params, kin, validation) {
+function buildSawHardwareBom(params, kin, parts, validation) {
   const shaftStartX = kin.leftBridgeDriveOuterX - 1.5;
   const shaftEndX = kin.beltPlaneX + params.beltWidth * 0.5 + 9.9;
   const shaftLenMm = Math.round(shaftEndX - shaftStartX);
@@ -1288,17 +1395,88 @@ function buildSawHardwareBom(params, kin, validation) {
     { qty: 3, item: `M${params.boltSize} Horizontal C-Frame Portal Cross-Bolts + Nyloc Nuts (1× M${params.boltSize}×${crossFrontLenMm} front tying spine + saddle + left bridge; 2× M${params.boltSize}×${crossRearLenMm} rear tying spine + saddle)` },
     { qty: 8, item: `M${params.boltSize} × 16–20 mm Stainless Hex Bolts + M${params.boltSize} Hex Nuts (4× C-Frame Saddle/Right-Clamp Rear Deck Anchors + 2× Slotted Motor Cradle Deck Anchors + 2× Motor Top Clamp Strap Bolts)` },
     ...(params.includeBeltCover ? [{ qty: 3, item: `M${params.boltSize} × ${beltCoverBoltLenMm} mm Stainless Hex Bolts + 3× M${params.boltSize} Hex Nuts (3-Point Bolted Belt Safety Cover into flush spine captive-nut pockets)` }] : []),
-    { qty: 1, item: `9 × 1.5 mm O-Ring (for Top-Seated Sump Drain Plug if printed in PETG instead of TPU)` }
+    { qty: 1, item: `9 × 1.5 mm O-Ring (optional — NOT needed when printing 13_sump_drain_plug in TPU 95A HF Red 51200!)` }
   ];
 
-  const estFilamentGrams = Math.round(validation.totalVolumeCm3 * 1.27 * 0.52);
-  return { hardwareBom, estFilamentGrams, idlerDia, idlerBoltLenMm, gt2LeadBoltLenMm, pinchQty };
+  // Compute accurate per-filament weight breakdown using each Bambu spool's real density
+  const volByPartId = new Map((validation.parts || []).map(v => [v.id, (v.signedVolumeMm3 / 1000) * (v.qty || 1)]));
+  const filamentTotals = new Map();
+  let estFilamentGrams = 0;
+  for (const part of getPrintableParts(parts)) {
+    const key = part.meta?.materialGroup || 'ABS_BLACK';
+    const f = RING_SAW_FILAMENTS[key] || RING_SAW_FILAMENTS.ABS_BLACK;
+    const cm3 = volByPartId.get(part.id) || 0;
+    const fillFactor = key === 'TPU_95A_RED' ? 0.85 : (key === 'PETG_BASIC_WHITE' ? 0.56 : 0.52);
+    const grams = cm3 * f.density * fillFactor;
+    estFilamentGrams += grams;
+    const cur = filamentTotals.get(key) || { spec: f, grams: 0, count: 0 };
+    cur.grams += grams;
+    cur.count += part.qty || 1;
+    filamentTotals.set(key, cur);
+  }
+  estFilamentGrams = Math.round(estFilamentGrams);
+  const filamentBreakdown = FILAMENT_PLATE_ORDER
+    .map(k => filamentTotals.get(k))
+    .filter(Boolean)
+    .map(entry => ({ ...entry, grams: Math.max(1, Math.round(entry.grams)) }));
+
+  return { hardwareBom, estFilamentGrams, filamentBreakdown, idlerDia, idlerBoltLenMm, gt2LeadBoltLenMm, pinchQty };
+}
+
+/**
+ * Packs printable parts onto material-separated print plates so each plate uses ONE single Bambu filament spool!
+ */
+function packMaterialSeparatedPlates(parts, bedOpts) {
+  const printable = getPrintableParts(parts);
+  const plates = [];
+  const usedIds = new Set();
+
+  for (const matKey of FILAMENT_PLATE_ORDER) {
+    const spec = RING_SAW_FILAMENTS[matKey];
+    const groupParts = printable.filter(p => p.meta?.materialGroup === matKey);
+    if (groupParts.length === 0) continue;
+    groupParts.forEach(p => usedIds.add(p.id));
+    const packed = packMultiBedLayout(groupParts, bedOpts);
+    packed.plates.forEach((pl, i) => {
+      const suffix = packed.plates.length > 1 ? ` ${i + 1}/${packed.plates.length}` : '';
+      plates.push({
+        ...pl,
+        plateIndex: plates.length,
+        plateLabel: `${spec.plateLabel}${suffix}`,
+        plateSlug: packed.plates.length > 1 ? `${spec.plateSlug}_${i + 1}` : spec.plateSlug,
+        materialGroup: matKey
+      });
+    });
+  }
+
+  // Fallback for any unassigned parts
+  const remaining = printable.filter(p => !usedIds.has(p.id));
+  if (remaining.length > 0) {
+    const packed = packMultiBedLayout(remaining, bedOpts);
+    packed.plates.forEach((pl, i) => {
+      plates.push({
+        ...pl,
+        plateIndex: plates.length,
+        plateLabel: `Other${packed.plates.length > 1 ? ` ${i + 1}` : ''}`,
+        plateSlug: `Other_${i + 1}`
+      });
+    });
+  }
+
+  return {
+    plates,
+    plateCount: plates.length,
+    allFit: plates.every(pl => pl.fitsBed),
+    bedWidth: bedOpts.bedWidth,
+    bedDepth: bedOpts.bedDepth,
+    bedHeight: bedOpts.bedHeight
+  };
 }
 
 export function buildSawBomAndReadme(params, kin, parts, packedPlates, validation, gauge, prebuiltBom = null) {
   const printable = getPrintableParts(parts);
-  const { hardwareBom, estFilamentGrams, idlerDia, idlerBoltLenMm, gt2LeadBoltLenMm, pinchQty } =
-    prebuiltBom || buildSawHardwareBom(params, kin, validation);
+  const { hardwareBom, estFilamentGrams, filamentBreakdown, idlerDia, idlerBoltLenMm, gt2LeadBoltLenMm, pinchQty } =
+    prebuiltBom || buildSawHardwareBom(params, kin, parts, validation);
   const m = kin.metrics;
 
   const lines = [
@@ -1317,16 +1495,18 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     `  Est. Blade Speed:         ~${Math.round(m.bladeRpm)} RPM (~${m.bladeSurfaceMps.toFixed(1)} m/s @ ${m.motorLoadRpm} RPM motor)`,
     `  Printer Build Volume:     ${params.bedWidth} × ${params.bedDepth} × ${params.bedHeight} mm (${packedPlates.plateCount} print plate${packedPlates.plateCount === 1 ? '' : 's'} — ${packedPlates.allFit ? 'ALL PLATES FIT BED' : 'CHECK OVERFLOW'})`,
     ...packedPlates.plates.map((pl, idx) =>
-      `    - Plate ${idx + 1}/${packedPlates.plateCount}: ${pl.partCount} parts (${pl.bounds.sizeX.toFixed(0)} × ${pl.bounds.sizeY.toFixed(0)} × ${pl.bounds.sizeZ.toFixed(0)} mm) [${pl.fitsBed ? 'OK' : 'OVERFLOW'}]`
+      `    - Plate ${idx + 1}/${packedPlates.plateCount} [${pl.plateLabel || 'Mixed'}]: ${pl.partCount} parts (${pl.bounds.sizeX.toFixed(0)} × ${pl.bounds.sizeY.toFixed(0)} × ${pl.bounds.sizeZ.toFixed(0)} mm) [${pl.fitsBed ? 'OK' : 'OVERFLOW'}]`
     ),
-    `  Watertight Mesh Check:    ${validation.allWatertight ? 'ALL PARTS 100% WATERTIGHT MANIFOLD' : 'WARNING: CHECK MANIFOLD'} (${validation.totalTriangles.toLocaleString()} tris, ~${estFilamentGrams} g PETG est.)`,
+    `  Watertight Mesh Check:    ${validation.allWatertight ? 'ALL PARTS 100% WATERTIGHT MANIFOLD' : 'WARNING: CHECK MANIFOLD'} (${validation.totalTriangles.toLocaleString()} tris, ~${estFilamentGrams} g total across ${filamentBreakdown.length} Bambu spools)`,
+    `  Bearing Snap-Fit Profile: ${params.bearingSnapPreset} (Rigid Wheels: ${kin.mainBearingSnapLip.toFixed(2)} mm main / ${kin.miniBearingSnapLip.toFixed(2)} mm 624ZZ • TPU V-Tires: ${kin.vGuideSnapLip.toFixed(2)} mm)`,
     '',
-    'RECOMMENDED PRINT SETTINGS (PETG / ASA):',
-    '  * Layer Height:           0.20 mm (0.16 mm for pulleys, plastic V-tires & tensioner blocks)',
-    '  * Wall Loops:             4–5 perimeters (5 perimeters + 5 bottom layers for seamless Water Sump!)',
-    '  * Infill:                 30–40% Gyroid for C-frame stiffness',
-    '  * Supports:               NONE — every STL is pre-oriented flat on Z=0!',
-    `  * Calibration First:      Print any of the ${gauge?.parts?.length || 8} standalone boards in calibration/ first to dial in bearings, metric bolts/hex nuts, sliding fits, 624ZZ/pins, XY & Z slots, bridges/overhangs, GT2/V-tire mesh, and a dry-fit 5.75" mock blade.`,
+    'ACTIVE BAMBU LAB FILAMENT SCHEDULE (MATERIAL-SEPARATED PLATES):',
+    ...filamentBreakdown.map(f =>
+      `  * ${f.spec.label.padEnd(32)} ~${String(f.grams).padStart(4)} g (${String(f.count).padStart(2)} parts) — ${f.spec.printTip}`
+    ),
+    '  * Layer Height:           0.20 mm structural / 0.16 mm for ABS gears, idlers, TPU V-tires & Board 9 Snap-Fit Gauge',
+    '  * Supports:               NONE on all parts EXCEPT 01_water_sump_base.stl (enable Tree Supports — On Build Plate Only under the bottom-open rear fastener-access bay ceiling; snaps out cleanly through the open bottom!).',
+    `  * Calibration First:      Print Board 9 (Bearing Snap-Fit Gauge) in ABS Black (40101) & TPU 95A HF (51200) plus Boards 1–8 in calibration/ before printing full plates.`,
     '',
     'MODULAR CALIBRATION BOARDS & STRUCTURAL TEST KITS (calibration/):',
     ...(gauge?.parts || []).flatMap((gp, idx) => {
@@ -1338,9 +1518,9 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
       return [head, ...rel];
     }),
     '',
-    '3D-PRINTED PARTS LIST:',
+    '3D-PRINTED PARTS LIST (WITH ASSIGNED FILAMENT):',
     ...printable.map((p, idx) =>
-      `  ${String(idx + 1).padStart(2, '0')}. [${p.qty}x] ${p.filename.padEnd(36)} (${p.bounds.sizeX.toFixed(1)} × ${p.bounds.sizeY.toFixed(1)} × ${p.bounds.sizeZ.toFixed(1)} mm) — ${p.name}`
+      `  ${String(idx + 1).padStart(2, '0')}. [${p.qty}x] [${(p.meta?.filament || 'ABS').padEnd(28)}] ${p.filename.padEnd(36)} (${p.bounds.sizeX.toFixed(1)} × ${p.bounds.sizeY.toFixed(1)} × ${p.bounds.sizeZ.toFixed(1)} mm) — ${p.name}`
     ),
     '',
     'OFF-THE-SHELF HARDWARE BOM:',
@@ -1357,7 +1537,7 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
       ? `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X side of 03_cframe_drive_spine.stl and stack the 6 belt idlers (P1–P4, P5 on 04_upper_tensioner_block.stl, P6) with stepped Ø${params.bearingID}→M${Math.round(idlerDia)} bushings (10a_*) + left spacers (10b_*), slack-side wrap roller W_bot (19b + 19c/19d spacers), drive left spacer (07b), and 3× V-guide rollers (17a..c + 18a..f spacers) from the open -X side.`
       : `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X side of 03_cframe_drive_spine.stl and stack all 6 belt idlers (P1–P6) with right/left inner-race spacers, slack-side wrap roller W_bot (19b + 19c/19d), drive left spacer (07b), and 3× V-guide rollers (17a..c + 18a..f) from the open -X side.`,
     '  6. Back off 05_tensioner_knob.stl so P5 drops down, slip the primary C-drive belt onto its single-pass path (inner blade arc across P1 -> P4 -> P6; outer return P6 -> P5 -> long straight tight run -> P_drive -> over slack roller W_bot -> P3 -> P2 -> P1) and nest the diamond ring blade into the belt groove.',
-    '  7. Slide 03b_cframe_left_bridge.stl onto the protruding M4×30 bolts and drive shaft from -X, tighten Nyloc nuts, tension the C-belt via 05_tensioner_knob.stl, and drop the assembled C-frame into 01_water_sump_base.stl so its bottom belly seats into the sump floor cradle pedestals under P2. Bolt 03c_cframe_portal_saddle.stl + 03d_cframe_right_clamp.stl down onto the solid rear deck (4× M4 vertical bolts) and lock the 3× horizontal M4 cross-bolts through spine, saddle, and left bridge. Bolt 11_motor_rear_cradle.stl into its rear deck slots and clamp the motor tail with 11b_motor_clamp_strap.stl!',
+    '  7. Slide 03b_cframe_left_bridge.stl onto the protruding M4×30 bolts and drive shaft from -X, tighten Nyloc nuts, tension the C-belt via 05_tensioner_knob.stl, and drop the assembled C-frame into 01_water_sump_base.stl so its bottom belly seats into the sump floor cradle pedestals under P2. Reach into the bottom-open enclosed rear access bay from underneath to seat the 6× M4 hex nuts up into the underside captive hex pockets of the 10 mm rear deck, bolt 03c_cframe_portal_saddle.stl + 03d_cframe_right_clamp.stl down from above (4× M4 vertical bolts), and lock the 3× horizontal M4 cross-bolts through spine, saddle, and left bridge. Bolt 11_motor_rear_cradle.stl into its rear deck slots (2× M4 bolts into the remaining 2× underside deck nuts) and clamp the motor tail with 11b_motor_clamp_strap.stl!',
     '  8. Mount 2× 624ZZ pinch bearings onto 14_under_table_pinch_bridge.stl, drop the bridge flush into the sump top-rim saddle notches, and slide the right slotted bearing to ~0.1 mm clearance from the blade face before tightening.',
     '  9. Attach 06_front_splash_guard.stl above the belt path using two M4×20 bolts into the spine\'s captive +X hex-nut pockets, bolt 12_upper_belt_cover.stl cleanly onto the spine via its 3 full-depth corner bosses (both amber tensioner knobs remain 100% accessible!), and install the reinforced adjustable upper stabilizer (15a + 15b + 15c).',
     ' 10. Push 13_sump_drain_plug.stl down from ABOVE into the open front-left sump drain port (flush above Z=0!), slide 02_removable_worktable.stl onto the corbelled support wings, drop 16_worktable_throat_insert.stl into the 45° beveled seat from ABOVE, fill with water, spin by hand to verify smooth zero-drag tracking, and test at low RPM!',
@@ -1390,7 +1570,7 @@ export function buildRingSawAssembly(rawParams = {}) {
 
   const printableParts = getPrintableParts(parts);
   const validation = validateAssemblyManifold(parts);
-  const bomData = buildSawHardwareBom(params, kin, validation);
+  const bomData = buildSawHardwareBom(params, kin, parts, validation);
 
   // Lazy memoized builders for calibration gauges/tests, multi-plate packing, and README text
   // so parameter tweaks in Assembled/Exploded/Part modes stay near-instant!
@@ -1413,7 +1593,7 @@ export function buildRingSawAssembly(rawParams = {}) {
 
   const getPackedPlates = () => {
     if (!_packedPlates) {
-      _packedPlates = packMultiBedLayout(parts, {
+      _packedPlates = packMaterialSeparatedPlates(parts, {
         bedWidth: params.bedWidth,
         bedDepth: params.bedDepth,
         bedHeight: params.bedHeight,
@@ -1446,10 +1626,11 @@ export function buildRingSawAssembly(rawParams = {}) {
     validation,
     hardwareBom: bomData.hardwareBom,
     estFilamentGrams: bomData.estFilamentGrams,
+    filamentBreakdown: bomData.filamentBreakdown,
     gaugeMeta: {
-      count: 14,
+      count: 15,
       hasTests: true,
-      summary: '8 standalone tolerance boards + 6 structural test kits'
+      summary: '9 standalone tolerance boards (incl. Bearing Snap-Fit) + 6 structural test kits'
     },
     get gauge() { return getGauge(); },
     get packedPlates() { return getPackedPlates(); },

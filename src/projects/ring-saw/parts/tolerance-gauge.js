@@ -13,6 +13,8 @@
  *   Board 5: Thin Walls & Precision Slot / Kerf Gauge (6 standing ribs + 6 through-slots)
  *   Board 6: Bridges, Overhangs & Horiz. Bore Droop Gauge (5 horiz. M4 bores + 3 bridges + 4 overhangs)
  *   Board 7: Belt (GT2), Thin-Wall V-Tire & Motor Shaft Gauge (5 shaft bores + 3 GT2 pulleys + 3 V-tires)
+ *   Board 8: Printable Mock Diamond Ring Blade (dry-fit check before mounting real blade)
+ *   Board 9: Bearing Snap-Fit Retention Lip Gauge (5× main bearing + 5× 624ZZ thin-rim snap cups)
  */
 
 import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
@@ -26,7 +28,9 @@ import {
 import {
   addStackedZLayers,
   addGroovedPulley,
-  addRevolveProfile
+  addRevolveProfile,
+  addLoftRingWall,
+  computeSnapLipMetrics
 } from '../../../cad/primitives.js';
 import {
   buildStencilTextLoops,
@@ -991,6 +995,170 @@ function buildBoard8MockBlade(params) {
 }
 
 /**
+ * BOARD 9: Bearing Snap-Fit Retention Lip Gauge (Realistic Thin-Wall Wheel Cups).
+ * Tests true wheel-rim snap-fit elasticity (NOT rigid infinite-wall blocks!) by rising 10 free-standing
+ * thin-walled circular snap-fit cups from a slim 2.4 mm labeled carrier base with bottom push-out bores:
+ *   - Top Row:    5× Main Bearing (608-2RS / active bearing) snap-fit cups (+0.10 / .16 / .22 / .28 / .36 mm radial lip)
+ *   - Bottom Row: 5× 624ZZ (4×13×5 mm) snap-fit cups (+0.10 / .16 / .24 / .36 / .48 mm radial lip)
+ * Print once in ABS Black (40101) to dial in Rigid Wheel Bearing Snap Lip (preset 0.22 / 0.16 mm),
+ * and optionally once in TPU 95A HF Red (51200) to dial in TPU V-Tire Snap Lip (preset 0.38 mm)!
+ */
+function buildBoard9BearingSnapFit(params) {
+  const mainOD = params.bearingOD;
+  const mainW = params.bearingWidth;
+  const mainPocketR = mainOD * 0.5 + params.bearingFitClearance;
+  const mainCupOutR = mainPocketR + 3.0; // Matches real belt-idler rim thickness (~3 mm wall)
+  const mainPushR = Math.max(3.2, mainOD * 0.5 - 2.8);
+
+  const miniOD = 13.0; // 624ZZ
+  const miniW = 5.0;
+  const miniPocketR = miniOD * 0.5 + params.bearingFitClearance;
+  const miniCupOutR = miniPocketR + 2.1; // Matches real 19b/12c/17a–c roller rim thickness (~2.1 mm wall)
+  const miniPushR = 4.1;
+
+  const mainSteps = [0.10, 0.16, 0.22, 0.28, 0.36];
+  const miniSteps = [0.10, 0.16, 0.24, 0.36, 0.48];
+
+  const baseH = 2.4;
+  const pitchX = Math.max(31.5, Math.ceil((mainCupOutR * 2 + 4.0) * 2) / 2);
+  const xs = mainSteps.map((_, i) => (i - 2) * pitchX);
+  const halfSpanX = pitchX * 2 + mainCupOutR + 5.0;
+  const xMin = -halfSpanX;
+  const xMax = halfSpanX;
+
+  const mainRowY = mainCupOutR + 6.8;
+  const mainTextY = 2.6;
+  const miniRowY = -(miniCupOutR + 2.8);
+  const miniTextY = miniRowY - miniCupOutR - 4.0;
+  const yMax = mainRowY + mainCupOutR + 4.5;
+  const yMin = miniTextY - 4.2;
+
+  const outerPoly = makeChamferedBoardPoly(xMin, xMax, yMin, yMax, 4.5, 2.0);
+  const segs = 48;
+
+  const pushOutPolys = [];
+  const cupOuterPolys = [];
+  const engraveLoops = [];
+  const cupSpecs = [];
+
+  for (let i = 0; i < 5; i++) {
+    const cx = xs[i];
+
+    // Top row: Main bearing realistic-rim snap-fit cup
+    const mLip = mainSteps[i];
+    const mLipM = computeSnapLipMetrics(mLip, mainPocketR, mainCupOutR - 0.35, 1.8, mainPushR);
+    const mOuter = makeCircle2D(cx, mainRowY, mainCupOutR, segs);
+    const mPush = makeCircle2D(cx, mainRowY, mainPushR, 36);
+    pushOutPolys.push(mPush);
+    cupOuterPolys.push(mOuter);
+    cupSpecs.push({
+      cx,
+      cy: mainRowY,
+      cupOuter: mOuter,
+      pushPoly: mPush,
+      pocketR: mainPocketR,
+      bearingW: mainW,
+      lipM: mLipM
+    });
+
+    const mLabel = mLip.toFixed(2).slice(1);
+    const mLoops = buildStencilTextLoops(mLabel, cx, mainTextY, 2.5, 3.6, 0.62, 0.54);
+    for (let k = 0; k < mLoops.length; k++) engraveLoops.push(mLoops[k]);
+
+    // Bottom row: 624ZZ realistic-rim snap-fit cup
+    const sLip = miniSteps[i];
+    const sLipM = computeSnapLipMetrics(sLip, miniPocketR, miniCupOutR - 0.3, 1.6, miniPushR);
+    const sOuter = makeCircle2D(cx, miniRowY, miniCupOutR, segs);
+    const sPush = makeCircle2D(cx, miniRowY, miniPushR, 32);
+    pushOutPolys.push(sPush);
+    cupOuterPolys.push(sOuter);
+    cupSpecs.push({
+      cx,
+      cy: miniRowY,
+      cupOuter: sOuter,
+      pushPoly: sPush,
+      pocketR: miniPocketR,
+      bearingW: miniW,
+      lipM: sLipM
+    });
+
+    const sLabel = sLip.toFixed(2).slice(1);
+    const sLoops = buildStencilTextLoops(sLabel, cx, miniTextY, 2.4, 3.4, 0.60, 0.52);
+    for (let k = 0; k < sLoops.length; k++) engraveLoops.push(sLoops[k]);
+  }
+
+  const mb = new ManifoldMeshBuilder();
+
+  // Slim 2.4 mm carrier base plate (bottom cap + outer walls + push-out bore walls + top cap w/ cup islands & engravings)
+  mb.addTriangulatedZ(outerPoly, pushOutPolys, 0, false);
+  mb.addWallLoop(outerPoly, 0, baseH, false);
+  for (let i = 0; i < pushOutPolys.length; i++) {
+    mb.addWallLoop(pushOutPolys[i], 0, baseH, true);
+  }
+  mb.addTriangulatedZ(outerPoly, [...cupOuterPolys, ...engraveLoops], baseH, true);
+  addEngravedStencilPockets(mb, engraveLoops, baseH, 0.65, true);
+
+  // 10 free-standing thin-walled snap-fit cups rising cleanly from z = baseH (zero wall stiffening!)
+  for (let i = 0; i < cupSpecs.length; i++) {
+    const c = cupSpecs[i];
+    const lm = c.lipM;
+    const zSeatBot = baseH;
+    const zLipBot = zSeatBot + c.bearingW + 0.15;
+    const zLipCrestBot = zLipBot + lm.rampH;
+    const zLipCrestTop = zLipCrestBot + lm.crestH;
+    const zCupTop = zLipBot + lm.totalH;
+
+    const pocketPoly = makeCircle2D(c.cx, c.cy, c.pocketR, segs);
+    const lipPoly = makeCircle2D(c.cx, c.cy, lm.lipR, segs);
+    const entryPoly = makeCircle2D(c.cx, c.cy, lm.entryR, segs);
+
+    // Outer thin-wall cylinder
+    mb.addWallLoop(c.cupOuter, zSeatBot, zCupTop, false);
+    // Bearing floor shelf at z = baseH
+    mb.addTriangulatedZ(pocketPoly, [c.pushPoly], zSeatBot, true);
+    // Straight bearing seat wall -> 45° snap-fit retention ramp -> crest -> 45° entry lead-in chamfer
+    mb.addWallLoop(pocketPoly, zSeatBot, zLipBot, true);
+    addLoftRingWall(mb, pocketPoly, lipPoly, zLipBot, zLipCrestBot, true);
+    mb.addWallLoop(lipPoly, zLipCrestBot, zLipCrestTop, true);
+    addLoftRingWall(mb, lipPoly, entryPoly, zLipCrestTop, zCupTop, true);
+    // Top annular rim
+    mb.addTriangulatedZ(c.cupOuter, [entryPoly], zCupTop, true);
+  }
+
+  mb.ensureOutwardWinding();
+  mb.shiftToBedOrigin(true);
+
+  const presetTag = params.bearingName.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  return createPart({
+    id: 'gauge_board_bearing_snap_fit',
+    name: `Board 9: Bearing Snap-Fit Retention Lip Gauge (${params.bearingName} & 624ZZ)`,
+    category: 'calibration',
+    filename: `calibration_09_bearing_snap_fit_${presetTag}.stl`,
+    mesh: mb,
+    printable: true,
+    qty: 1,
+    color: 0xec4899,
+    roughness: 0.36,
+    metalness: 0.12,
+    assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+    explodedOffset: [0, 0, 0],
+    printOrientationNote: `Print flat on Z=0 (0.16 mm layers, 4 walls, ZERO supports) in the SAME filament as your wheels! Top row = 5 realistic thin-rim ${params.bearingName} snap cups (+0.10 / .16 / .22 / .28 / .36 mm lip; ABS Black preset = 0.22 mm). Bottom row = 5 thin-rim 624ZZ snap cups (+0.10 / .16 / .24 / .36 / .48 mm lip; ABS preset = 0.16 mm, TPU 95A HF preset = 0.38 mm). Push bearings back out through the bottom relief holes to reuse.`,
+    meta: {
+      boardNumber: 9,
+      boardLabel: '9 · Snap-Fit',
+      boardSummary: `Thin-rim snap cups: 5× ${params.bearingName} (.10→.36 mm lip) + 5× 624ZZ (.10→.48 mm lip) w/ bottom push-out bores`,
+      calibratesDesc: `Dials in material-specific Bearing Snap-Fit Lip retention so pulleys/wheels click onto bearings and cannot slide off (print in ABS Black 40101 for idlers & TPU 95A HF 51200 for V-tires).`,
+      relatedParts: [
+        { id: 'belt_idler_p1', label: '09a–f · Belt Idler Pulleys', why: `${params.bearingName} snap-fit lip (ABS Black preset: 0.22 mm)` },
+        { id: 'omega_wrap_roller_bot', label: '19b · Slack-Side Wrap Roller', why: '624ZZ snap-fit lip (ABS Black preset: 0.16 mm)' },
+        { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: '624ZZ snap-fit lip (ABS Black preset: 0.16 mm)' },
+        { id: 'vguide_roller_1', label: '17a–c · TPU V-Groove Guides', why: '624ZZ deep TPU snap-fit lip (TPU 95A preset: 0.38 mm)' }
+      ]
+    }
+  });
+}
+
+/**
  * Arranges calibration boards and structural test sections in a clean, non-overlapping
  * multi-row workbench gallery (4 calibration boards per row + 3 structural test kits per row)
  * using each board's exact bounding box.
@@ -1074,7 +1242,8 @@ export function buildToleranceGauge(params, kin = null) {
     buildBoard5SlotsXYandZ(),
     buildBoard6BridgesAndOverhangs(),
     buildBoard7DrivetrainGauge(params),
-    buildBoard8MockBlade(params)
+    buildBoard8MockBlade(params),
+    buildBoard9BearingSnapFit(params)
   ];
   calibrationBoards.forEach(b => {
     b.meta = { ...b.meta, boardGroup: 'calibration' };
@@ -1090,7 +1259,7 @@ export function buildToleranceGauge(params, kin = null) {
     primaryPart: allBoards[0],
     steps,
     summary: testSections.length > 0
-      ? `${calibrationBoards.length} calibration gauges + ${testSections.length} structural test kits — pick any board or test section to inspect & download STL`
-      : `8 calibration boards (7 multi-step gauges + 5.75" mock blade) — pick a board to inspect linked parts & download STL`
+      ? `${calibrationBoards.length} calibration gauges (incl. Snap-Fit Board 9) + ${testSections.length} structural test kits — pick any board or test section to inspect & download STL`
+      : `${calibrationBoards.length} calibration boards (incl. Bearing Snap-Fit Board 9 & 5.75" mock blade) — pick a board to inspect linked parts & download STL`
   };
 }

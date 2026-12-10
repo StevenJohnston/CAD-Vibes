@@ -22,6 +22,7 @@ import {
   addKnurledKnob
 } from '../../../cad/primitives.js';
 import { createPart } from '../../../cad/part-contract.js';
+import { partFilamentSpec } from '../materials.js';
 
 // Proper right-handed Three.js Euler XYZ rotations:
 //   FRONT_PROFILE = [-PI/2, 0, PI]:  local (x, y, z) -> world (-x, +z, +y)
@@ -180,15 +181,13 @@ export function buildBladeGuides(params, kin) {
       mesh: mb,
       printable: true,
       qty: 1,
-      color: 0x10b981,
-      roughness: 0.36,
-      metalness: 0.14,
+      ...partFilamentSpec('ABS_GF_RED', 'Maximum glass-fiber stiffness keeps the 0.10 mm lateral pinch-bearing gap rock-solid under heavy side cutting loads with zero wet creep.'),
       assemblyTransform: {
         position: [0, pl.originY, pl.originZ],
         rotation: [-Math.PI * 0.5 + pl.tiltRad, 0, Math.PI]
       },
       explodedOffset: [0, -48, -14],
-      printOrientationNote: `Print flat on Z=0 (front face down, raised bearing standoffs UP — ZERO supports!). Outer walls slope ${pl.tiltDeg.toFixed(1)}° so the 624ZZ axles point directly at the ring center for pure-tangent zero-friction rolling when dropped into the angled sump saddle notches.`
+      printOrientationNote: `ABS-GF — Red (41200). Print flat on Z=0 (4 walls, 35% gyroid, front face down, raised bearing standoffs UP — ZERO supports!). Outer walls slope ${pl.tiltDeg.toFixed(1)}° so the 624ZZ axles point directly at the ring center for pure-tangent zero-friction rolling.`
     }));
   }
 
@@ -253,15 +252,13 @@ export function buildBladeGuides(params, kin) {
         mesh: mb,
         printable: true,
         qty: 1,
-        color: 0x10b981,
-        roughness: 0.36,
-        metalness: 0.14,
+        ...partFilamentSpec('ABS_GF_RED', 'Cantilevered L-arm needs maximum glass-fiber flexural rigidity so the upper 624ZZ pinch bearings never flex under side-cutting loads.'),
         assemblyTransform: {
           position: [0, ph.originY, ph.originZ],
           rotation: [-Math.PI * 0.5 + ph.tiltRad, 0, Math.PI]
         },
         explodedOffset: [-42, -74, 24],
-        printOrientationNote: `Print flat on Z=0 (front face down, raised bearing standoffs UP — ZERO supports!). Tilted ${Math.abs(ph.tiltDeg).toFixed(1)}° along the ring tangent so the 624ZZ pinch bearings roll inline with the blade and track the ring curve as height adjusts.`
+        printOrientationNote: `ABS-GF — Red (41200). Print flat on Z=0 (4 walls, 40% gyroid, front face down, raised bearing standoffs UP — ZERO supports!). Tilted ${Math.abs(ph.tiltDeg).toFixed(1)}° along the ring tangent so the 624ZZ pinch bearings track the blade curve cleanly.`
       }));
     }
 
@@ -377,15 +374,13 @@ export function buildBladeGuides(params, kin) {
         mesh: mb,
         printable: true,
         qty: 1,
-        color: 0x0ea5e9,
-        roughness: 0.38,
-        metalness: 0.14,
+        ...partFilamentSpec('ABS_BLACK', 'Smooth unfilled ABS slides smoothly inside the ABS-GF spine tangent track without fiber-on-fiber galling, and clamps the ABS-GF T-head rigidly.'),
         assemblyTransform: {
           position: [clampOuterX, ph.clampY, ph.clampZ],
           rotation: [Math.PI * 0.5 + ph.tiltRad, -Math.PI * 0.5, 0]
         },
         explodedOffset: [54, -22, 22],
-        printOrientationNote: 'Print flat on Z=0 (outer clamp plate down, T-pocket and anti-rotation guide key facing UP — ZERO supports!). Locks the tilted stabilizer foot cleanly into the blade-tangent slide track on the C-frame spine.'
+        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (4 walls, outer clamp plate down, T-pocket and anti-rotation guide key UP — ZERO supports!). Slides smoothly in the ABS-GF spine track.'
       }));
     }
 
@@ -415,15 +410,13 @@ export function buildBladeGuides(params, kin) {
         mesh: mb,
         printable: true,
         qty: 1,
-        color: 0xf59e0b,
-        roughness: 0.38,
-        metalness: 0.12,
+        ...partFilamentSpec('PLA_TOUGH_YELLOW', 'High-visibility safety-yellow thumbscrew in the cool front work zone for instant tool-free height adjustment.'),
         assemblyTransform: {
           position: [clampOuterX + 11.5, ph.clampY, ph.clampZ],
           rotation: [0, -Math.PI * 0.5, 0]
         },
         explodedOffset: [86, -22, 22],
-        printOrientationNote: 'Print flat on Z=0. Press an M4×45 hex bolt head into the hexagonal socket for tool-free stabilizer height adjustment (M4 hex nut sits flush inside the tilted spine slot).'
+        printOrientationNote: 'PLA Tough+ — Yellow (12401). Print flat on Z=0 (4 walls). Press an M4×45 hex bolt head into the hexagonal socket for tool-free stabilizer height adjustment.'
       }));
     }
   }
@@ -500,16 +493,14 @@ export function buildBladeGuides(params, kin) {
       mesh: mb,
       printable: true,
       qty: 1,
-      color: 0xf59e0b,
-      roughness: 0.34,
-      metalness: 0.1,
+      ...partFilamentSpec('PLA_TOUGH_YELLOW', 'High-visibility yellow kerf marker on the white worktable, crisp stiff 2.7 mm slot, smooth glass slide, and fast consumable reprint when worn.'),
       cutawayGroup: true,
       assemblyTransform: {
         position: [0, 0, kin.tableTopZ],
         rotation: [0, Math.PI, 0]
       },
       explodedOffset: [0, -108, 64],
-      printOrientationNote: 'Pre-flipped flat on its top glass face (Z=0, ZERO supports!). Drops in from ABOVE into the worktable 45° beveled seat so downward glass pressure locks it rigidly in place.'
+      printOrientationNote: 'PLA Tough+ — Yellow (12401). Pre-flipped flat on its top glass face (Z=0, 4 walls, ZERO supports!). High-vis consumable throat plate drops in from ABOVE into the worktable 45° beveled seat.'
     }));
   }
 
@@ -527,12 +518,13 @@ export function buildBladeGuides(params, kin) {
       [-28,  -6,  34]  // G3 upper arch
     ];
 
-    const pocketDepth = Math.min(kin.vGuideBearingW + 0.25, kin.vGuideWidth - 2.2);
+    const pocketDepth = kin.vGuidePocketDepth;
+    const snapLip = kin.vGuideSnapLip;
     const grooveFlatW = Math.min(kin.vGuideWidth - 3.6, kin.bladeThickness + 0.35);
 
     kin.vGuideStations.forEach((st, idx) => {
       const letter = String.fromCharCode(97 + idx);
-      // 4a. Printable Plastic V-Groove Tire / Roller Shell over standard 624ZZ (4 x 13 x 5 mm)
+      // 4a. Printable TPU 95A HF V-Groove Tire / Roller Shell over standard 624ZZ (4 x 13 x 5 mm w/ deep Snap-Fit Lip!)
       const rmb = new ManifoldMeshBuilder();
       addGroovedPulley(rmb, {
         outerR: st.rOut,
@@ -544,6 +536,7 @@ export function buildBladeGuides(params, kin) {
         boreR: 4.1, // Ø8.2 mm clears M4 socket head (Ø7 mm) so bolt clamps ONLY the 624ZZ inner race!
         bearingPocketR: kin.vGuideBearingPocketR,
         bearingPocketDepth: pocketDepth,
+        bearingSnapLip: snapLip,
         doubleBearingPocket: false,
         lipChamfer: 0.35,
         segments: 48
@@ -553,15 +546,13 @@ export function buildBladeGuides(params, kin) {
 
       parts.push(createPart({
         id: `vguide_roller_${idx + 1}`,
-        name: st.name,
+        name: `${st.name}${snapLip > 0.01 ? ' (TPU Snap-Fit)' : ''}`,
         category: 'guides',
         filename: `17${letter}_vguide_roller_g${idx + 1}.stl`,
         mesh: rmb,
         printable: true,
         qty: 1,
-        color: 0x34d399, // Bright emerald polymer tire — distinct visual clarity!
-        roughness: 0.38,
-        metalness: 0.08,
+        ...partFilamentSpec('TPU_95A_RED', 'Elastomeric Shore 95A cushions diamond blade contact with zero grit wear, resists wet glass-slurry abrasion, and snaps effortlessly over the 624ZZ bearing with a deep retention lip.'),
         assemblyTransform: {
           position: [-st.width * 0.5, st.y, st.z],
           rotation: [0, Math.PI * 0.5, 0]
@@ -572,11 +563,13 @@ export function buildBladeGuides(params, kin) {
           pivot: [0, 0, st.width * 0.5],
           speedMultiplier: +vGuideSpinRatio // Inside the ring -> spins SAME direction as blade!
         },
-        printOrientationNote: 'Print flat on Z=0 (PETG or TPU 95A, 0.16 mm layers, ZERO supports — bearing pocket faces UP). Press one 624ZZ (4×13×5 mm) bearing into the +X pocket.'
+        printOrientationNote: snapLip > 0.01
+          ? `TPU 95A HF — Red (51200). Print flat on Z=0 (0.16 mm layers, 100% walls, ZERO supports — snap-fit bearing pocket UP). Thumb-snap one 624ZZ (4×13×5 mm) past the ${snapLip.toFixed(2)} mm TPU retention lip so the tire locks permanently onto the bearing.`
+          : 'TPU 95A HF — Red (51200). Print flat on Z=0 (0.16 mm layers, 100% walls, ZERO supports — bearing pocket faces UP). Press one 624ZZ (4×13×5 mm) bearing into the +X pocket.'
       }));
 
-      // 4b. Printable Right Standoff Sleeve spacing the 8 mm plastic roller dead-center on X = 0 (+X spine side)
-      const bearingRightX = st.width * 0.5 - 0.1;
+      // 4b. Printable Right Standoff Sleeve spacing the 8 mm TPU roller dead-center on X = 0 (+X spine side)
+      const bearingRightX = st.width * 0.5 - kin.vGuideBearingRightOffset;
       const bearingLeftX = bearingRightX - kin.vGuideBearingW;
       const spacerLenR = Math.max(1.8, kin.spineInnerX - bearingRightX - 0.1);
       const innerR = kin.m4HoleR;
@@ -595,15 +588,13 @@ export function buildBladeGuides(params, kin) {
         mesh: smb,
         printable: true,
         qty: 1,
-        color: 0x10b981,
-        roughness: 0.4,
-        metalness: 0.12,
+        ...partFilamentSpec('ABS_BLACK', 'Rigid zero-creep inner-race sleeve passes cleanly past the TPU snap lip to clamp the 624ZZ inner race.', { alt: true }),
         assemblyTransform: {
           position: [bearingRightX + 0.05, st.y, st.z],
           rotation: [0, Math.PI * 0.5, 0]
         },
         explodedOffset: [vExps[idx][0] * 0.4, vExps[idx][1], vExps[idx][2]],
-        printOrientationNote: 'Print flat on Z=0. Presses strictly against the +X face of the 624ZZ inner race to center the plastic V-groove roller on X=0.'
+        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (100% walls). Passes cleanly past the TPU snap lip to press strictly against the +X face of the 624ZZ inner race.'
       }));
 
       // 4c. Printable Left Bridge Standoff Sleeve (-X double-shear support against 03b_cframe_left_bridge.stl!)
@@ -623,15 +614,13 @@ export function buildBladeGuides(params, kin) {
         mesh: lmb,
         printable: true,
         qty: 1,
-        color: 0x059669,
-        roughness: 0.4,
-        metalness: 0.12,
+        ...partFilamentSpec('ABS_BLACK', 'Rigid zero-creep double-shear sleeve clamping the 624ZZ inner race against the left axle bridge.', { alt: true }),
         assemblyTransform: {
           position: [xBridgeFace, st.y, st.z],
           rotation: [0, Math.PI * 0.5, 0]
         },
         explodedOffset: [vExps[idx][0] - 20, vExps[idx][1], vExps[idx][2]],
-        printOrientationNote: 'Print flat on Z=0. Passes cleanly through the roller front bore to clamp the 624ZZ inner race against 03b_cframe_left_bridge.stl in double shear.'
+        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (100% walls). Passes cleanly through the roller front bore to clamp the 624ZZ inner race against 03b_cframe_left_bridge.stl in double shear.'
       }));
     });
   }
@@ -716,7 +705,7 @@ export function buildBladeGuides(params, kin) {
 
       parts.push(createPart({
         id: `ref_vguide_bearing_${idx + 1}`,
-        name: `Inner V-Guide Bearing G${idx + 1} (624ZZ inside plastic tire)`,
+        name: `Inner V-Guide Bearing G${idx + 1} (624ZZ inside TPU tire)`,
         category: 'hardware',
         filename: `ref_vguide_bearing_${idx + 1}.stl`,
         mesh: mb,
@@ -726,7 +715,7 @@ export function buildBladeGuides(params, kin) {
         roughness: 0.22,
         metalness: 0.88,
         assemblyTransform: {
-          position: [st.width * 0.5 - kin.vGuideBearingW - 0.1, st.y, st.z],
+          position: [st.width * 0.5 - kin.vGuideBearingRightOffset - kin.vGuideBearingW, st.y, st.z],
           rotation: [0, Math.PI * 0.5, 0]
         },
         explodedOffset: vExps[idx],

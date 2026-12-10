@@ -9,6 +9,7 @@ import {
   BEARING_PRESETS,
   MOTOR_PRESETS,
   PRINTER_PRESETS,
+  BEARING_SNAP_PRESETS,
   validateParams,
   applyPreset,
   encodeParamsToString,
@@ -111,8 +112,19 @@ export const ringSawProject = {
       title: '3D Print Fit Tolerances',
       titleColor: 'text-amber-400',
       showGaugeJump: true,
+      presets: [
+        {
+          key: 'bearingSnap',
+          paramKey: 'bearingSnapPreset',
+          label: 'Bearing Snap-Fit Profile (Material-Specific)',
+          options: BEARING_SNAP_PRESETS,
+          hint: 'Preset to ABS Black (0.22 mm lip) for wheels/idlers + TPU 95A HF (0.38 mm lip) for V-tires. Print Board 9 to verify!'
+        }
+      ],
       sliders: [
         { key: 'bearingFitClearance', label: 'Bearing Press-Fit (+radial)', min: 0.04, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
+        { key: 'bearingSnapLip', label: 'Wheel Bearing Snap Lip (+radial)', min: 0.00, max: 0.45, step: 0.02, unit: 'mm', decimals: 2 },
+        { key: 'tpuSnapLip', label: 'TPU V-Tire Snap Lip (+radial)', min: 0.00, max: 0.60, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'boltClearance', label: 'Bolt Clearance (+radial)', min: 0.10, max: 0.35, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'slidingClearance', label: 'Sliding Fit Clearance', min: 0.15, max: 0.45, step: 0.05, unit: 'mm', decimals: 2 },
         { key: 'gt2ToothClearance', label: 'GT2 Pulley Tooth Clearance', min: -0.04, max: 0.20, step: 0.02, unit: 'mm', decimals: 2 },
@@ -159,8 +171,8 @@ export const ringSawProject = {
         colorClass: 'text-sky-300'
       },
       {
-        label: 'Est. PETG:',
-        value: `~${assembly.estFilamentGrams} g`,
+        label: 'Est. Filament:',
+        value: `~${assembly.estFilamentGrams} g (5 spools)`,
         colorClass: 'text-indigo-300'
       }
     ];
@@ -168,9 +180,12 @@ export const ringSawProject = {
 
   exportConfig: {
     stlHeaderPrefix: 'RingSaw',
-    plateStlHeader: (idx, total) => `Stained Glass Ring Saw Plate ${idx + 1}/${total} (mm)`,
-    plateFilename: (idx, total, bb) =>
-      `ring_saw_plate_${idx + 1}of${total}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`,
+    plateStlHeader: (idx, total, plate) =>
+      `Stained Glass Ring Saw Plate ${idx + 1}/${total}${plate?.plateLabel ? ` (${plate.plateLabel})` : ''} (mm)`,
+    plateFilename: (idx, total, bb, plate) => {
+      const mat = plate?.plateSlug ? `_${plate.plateSlug}` : '';
+      return `ring_saw_plate_${idx + 1}of${total}${mat}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`;
+    },
     gaugeHeaderPrefix: 'RingSaw Calibration',
     zipFilename: (params) =>
       `stained_glass_ring_saw_${Math.round(params.bladeOD)}mm_${params.bearingName}.zip`,
