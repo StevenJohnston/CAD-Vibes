@@ -5,6 +5,12 @@
  */
 
 import { PROJECTS, getProjectById } from './projects/registry.js';
+import {
+  parseRoute,
+  buildProjectUrl,
+  syncRouteUrl,
+  subscribeRouteChanges
+} from './router.js';
 import { CADViewport } from './cad/viewport.js';
 import {
   exportSinglePartStl,
@@ -209,16 +215,6 @@ function getVisibleProjects() {
   return PROJECTS.filter(p => !isProjectHidden(p));
 }
 
-function parseUrlHash() {
-  const hash = (window.location.hash || '').replace(/^#/, '');
-  const out = { projectId: null, cfg: null };
-  if (!hash) return out;
-  const params = new URLSearchParams(hash);
-  if (params.has('project')) out.projectId = params.get('project');
-  if (params.has('cfg')) out.cfg = params.get('cfg');
-  return out;
-}
-
 // =========================================================================
 // DOM References
 // =========================================================================
@@ -242,6 +238,7 @@ const els = {
   projectVersionBadge: document.getElementById('project-version-badge'),
   projectSubtitle: document.getElementById('project-subtitle'),
   manifoldBadge: document.getElementById('manifold-badge'),
+  btnCopyProjectLink: document.getElementById('btn-copy-project-link'),
 
   sidebar: document.getElementById('sidebar'),
   mobileSidebarBtn: document.getElementById('mobile-sidebar-btn'),
@@ -931,7 +928,9 @@ function renderProjectSidebar() {
     }
 
     const activate = () => {
-      selectProject(project.id);
+      if (!activeProject || activeProject.id !== project.id) {
+        selectProject(project.id, null, { historyMode: 'push' });
+      }
       closeMobileDrawers();
     };
     card.addEventListener('click', activate);
@@ -949,22 +948,19 @@ function renderProjectSidebar() {
 function toggleShowHiddenProjects() {
   showHiddenProjects = !showHiddenProjects;
 
-  // If hiding secret projects while currently viewing a hidden one, immediately switch to a visible project
-  // and clear any hidden project reference from the URL hash!
+  // If hiding secret projects while currently viewing a hidden one, switch to a visible project
+  // and update the URL route accordingly.
   if (!showHiddenProjects && activeProject && isProjectHidden(activeProject)) {
-    const hashInfo = parseUrlHash();
-    if (hashInfo.projectId === activeProject.id) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    }
     const fallback = getVisibleProjects()[0] || null;
     if (fallback) {
-      selectProject(fallback.id);
+      selectProject(fallback.id, null, { historyMode: 'replace' });
     } else {
       clearActiveProject();
+      syncRouteUrl(null, { replace: true });
     }
   } else if (showHiddenProjects && !activeProject) {
     const first = getVisibleProjects()[0] || null;
-    if (first) selectProject(first.id);
+    if (first) selectProject(first.id, null, { historyMode: 'replace' });
   }
 
   renderProjectSidebar();
@@ -1158,6 +1154,7 @@ function clearActiveProject() {
   els.projectTitle.textContent = 'Parametric 3D CAD Studio';
   els.projectSubtitle.textContent = 'Select a project from the sidebar';
   els.manifoldBadge.textContent = 'Idle';
+  els.btnCopyProjectLink?.classList.add('hidden');
   els.hudMetricsBar.innerHTML = '';
   els.dynamicControlsRoot.innerHTML = '';
   els.printablePartsList.innerHTML = '';
@@ -1167,14 +1164,16 @@ function clearActiveProject() {
   viewport.renderScene({ mode: 'assembled', parts: [], refitCamera: false });
 }
 
-function selectProject(projectId, initialRawParams = null) {
+function selectProject(projectId, initialRawParams = null, options = {}) {
   const project = getProjectById(projectId);
   if (!project) return;
+  const { historyMode = 'push', routeCfg = null } = options;
 
   activeProject = project;
   lastPickMeta = null;
   activeColorUndoSession = null;
   els.emptyWorkspace.classList.add('hidden');
+  els.btnCopyProjectLink?.classList.remove('hidden');
 
   // Stop live animation when switching projects so labels stay synced
   mainAnimate = false;
@@ -1244,6 +1243,13 @@ function selectProject(projectId, initialRawParams = null) {
   syncControlsFromParams();
   renderProjectSidebar();
   syncModeChrome(currentMode);
+
+  if (historyMode === 'push') {
+    syncRouteUrl(project.id, { replace: false, cfg: routeCfg });
+  } else if (historyMode === 'replace') {
+    syncRouteUrl(project.id, { replace: true, cfg: routeCfg });
+  }
+
   rebuildAssembly(true);
 }
 
@@ -2706,24 +2712,38 @@ els.btnReset.addEventListener('click', () => {
   stateParams = activeProject.validateParams(activeProject.defaultParams);
   projectParamsCache.set(activeProject.id, stateParams);
   syncControlsFromParams();
+  syncRouteUrl(activeProject.id, { replace: true, cfg: null });
   rebuildAssembly(true);
   showToast(activeProject.resetMessage || `Reset ${activeProject.name} to defaults`);
+});
+
+// Direct Project Link (top header button — always clean project URL)
+els.btnCopyProjectLink?.addEventListener('click', async () => {
+  if (!activeProject) return;
+  const url = buildProjectUrl(activeProject.id, { absolute: true });
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast(`Copied link to ${activeProject.shortName || activeProject.name}!`);
+  } catch {
+    showToast(`Direct link: ${url}`);
+  }
 });
 
 // Share / Save / Load Config
 els.btnCopyLink.addEventListener('click', async () => {
   if (!activeProject || !stateParams) return;
-  const token = activeProject.encodeParamsToString(stateParams);
-  const hash = `#project=${encodeURIComponent(activeProject.id)}&cfg=${encodeURIComponent(token)}`;
-  const url = `${window.location.origin}${window.location.pathname}${hash}`;
-  if (!isProjectHidden(activeProject)) {
-    window.history.replaceState(null, '', hash);
-  }
+  const report = getExportSettingsReport(activeProject, stateParams);
+  const hasCustomParams = report.modified.length > 0;
+  const cfg = hasCustomParams ? activeProject.encodeParamsToString(stateParams) : null;
+  const url = buildProjectUrl(activeProject.id, { cfg, absolute: true });
+  syncRouteUrl(activeProject.id, { replace: true, cfg });
   try {
     await navigator.clipboard.writeText(url);
-    showToast('Shareable parametric config URL copied to clipboard!');
+    showToast(hasCustomParams
+      ? 'Shareable parametric config URL copied to clipboard!'
+      : `Copied direct link to ${activeProject.shortName || activeProject.name}!`);
   } catch {
-    showToast('Shareable config URL ready!');
+    showToast('Shareable project URL ready!');
   }
 });
 
@@ -2895,8 +2915,74 @@ els.btnExportZip.addEventListener('click', () => {
 });
 
 // =========================================================================
-// Initial Boot
+// Initial Boot & Client-Side Route Synchronization
 // =========================================================================
+function decodeRouteParams(project, cfg) {
+  if (!project || !cfg) return null;
+  try {
+    return project.decodeParamsFromString(cfg);
+  } catch (err) {
+    console.warn('Could not parse config from URL:', err);
+    return null;
+  }
+}
+
+function applyRoute(route, { isBoot = false } = {}) {
+  const visible = getVisibleProjects();
+  let targetProject = null;
+  let decodedParams = null;
+  let missingProjectId = null;
+
+  if (route.projectId) {
+    const requested = getProjectById(route.projectId);
+    if (requested) {
+      // Allow direct links to any project, including hidden/unlisted ones
+      targetProject = requested;
+      decodedParams = decodeRouteParams(requested, route.cfg);
+    } else {
+      missingProjectId = route.projectId;
+    }
+  }
+
+  if (!targetProject) {
+    targetProject = visible[0] || null;
+  }
+
+  if (isBoot) {
+    renderProjectSidebar();
+  }
+
+  if (targetProject) {
+    const validCfg = decodedParams ? route.cfg : null;
+    const needsCanonicalize =
+      isBoot ||
+      Boolean(missingProjectId) ||
+      route.source === 'redirect' ||
+      route.source === 'hash-query' ||
+      route.source === 'query';
+    const historyMode = needsCanonicalize ? 'replace' : 'none';
+    const sameProject = activeProject && activeProject.id === targetProject.id;
+
+    if (isBoot || !sameProject || decodedParams) {
+      selectProject(targetProject.id, decodedParams, { historyMode, routeCfg: validCfg });
+    } else if (needsCanonicalize) {
+      syncRouteUrl(targetProject.id, { replace: true, cfg: validCfg });
+    }
+
+    if (missingProjectId) {
+      showToast(
+        `Project "${missingProjectId}" not found — loaded ${targetProject.shortName || targetProject.name}`,
+        true
+      );
+    }
+  } else {
+    clearActiveProject();
+    if (isBoot) {
+      syncRouteUrl(null, { replace: true });
+    }
+  }
+}
+
 (function boot() {
   try {
     if (window.localStorage.getItem(STORAGE_COLLAPSED_KEY) === '1') {
@@ -2908,35 +2994,6 @@ els.btnExportZip.addEventListener('click', () => {
     // ignore
   }
 
-  const visible = getVisibleProjects();
-  const hashInfo = parseUrlHash();
-
-  // Only honor a URL hash target if it points to a currently visible (non-hidden) project!
-  let initialProject = null;
-  let initialParams = null;
-
-  if (hashInfo.projectId) {
-    const requested = getProjectById(hashInfo.projectId);
-    if (requested && !isProjectHidden(requested)) {
-      initialProject = requested;
-      if (hashInfo.cfg) {
-        try {
-          initialParams = requested.decodeParamsFromString(hashInfo.cfg);
-        } catch (err) {
-          console.warn('Could not parse config from URL hash:', err);
-        }
-      }
-    }
-  }
-
-  if (!initialProject) {
-    initialProject = visible[0] || null;
-  }
-
-  renderProjectSidebar();
-  if (initialProject) {
-    selectProject(initialProject.id, initialParams);
-  } else {
-    clearActiveProject();
-  }
+  applyRoute(parseRoute(), { isBoot: true });
+  subscribeRouteChanges((nextRoute) => applyRoute(nextRoute, { isBoot: false }));
 })();
