@@ -493,7 +493,7 @@ function buildBoard4MiniBearingsAndPins(params) {
       calibratesDesc: `Compares small-bore female bearing shrinkage (624ZZ) against outer-perimeter male expansion for printed Ø${pinNomDia}→M4 idler bushings.`,
       relatedParts: [
         { id: 'idler_bushing_1', label: '10a · Printed Idler Bushings', why: `Stepped Ø${pinNomDia}→M4 plastic barrels pressed into steel bearing inner races` },
-        { id: 'vguide_roller_1', label: '17a–c · Plastic V-Groove Guides', why: '3× 624ZZ inner blade-guide bearing pockets' },
+        { id: 'vguide_roller_1', label: '17a–d · Plastic V-Groove Guides', why: '3× 624ZZ inner blade-guide bearing pockets' },
         { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: '624ZZ backside tensioner bearing pocket' },
         { id: 'gt2_idler_spacer', label: '12d · GT2 Idler Spacer', why: 'Inner-race standoff concentricity' }
       ]
@@ -873,7 +873,7 @@ function buildBoard7DrivetrainGauge(params) {
       relatedParts: [
         { id: 'belt_idler_p1', label: '09a–f · Belt Idler Pulleys', why: 'Printed GT2 2 mm toothed C-belt idler groove mesh' },
         { id: 'driven_gt2_pulley', label: '08 · 60T Driven GT2 Pulley', why: 'Printed GT2 2 mm timing belt tooth mesh & backlash' },
-        { id: 'vguide_roller_1', label: '17a–c · Plastic V-Groove Guides', why: 'Thin-wall plastic V-tire stretch over 624ZZ bearings' },
+        { id: 'vguide_roller_1', label: '17a–d · Plastic V-Groove Guides', why: 'Thin-wall plastic V-tire stretch over 624ZZ bearings' },
         { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: 'Thin-wall 624ZZ plastic belt roller fit' },
         { id: 'primary_belt_drive_pulley', label: '07 · Primary Drive Pulley', why: 'Toothed GT2 primary drive gear & shaft press-fit' }
       ]
@@ -986,7 +986,7 @@ function buildBoard8MockBlade(params) {
         { id: 'under_table_pinch_bridge', label: '14 · Under-Table Pinch Bridge', why: 'Lower 624ZZ pinch-bearing lateral gap & tracking' },
         { id: 'upper_stabilizer_foot', label: '15b · Upper Stabilizer Foot', why: 'Upper 624ZZ stabilizer clearance & blade alignment' },
         { id: 'worktable_throat_insert', label: '16 · Worktable Throat Insert', why: 'Zero-clearance blade passage kerf slot' },
-        { id: 'vguide_roller_1', label: '17a–c · Plastic V-Groove Guides', why: `Inner-rim guard-rail gap (tracks ${radialH.toFixed(2)} mm radial blade depth)` },
+        { id: 'vguide_roller_1', label: '17a–d · Plastic V-Groove Guides', why: `Inner-rim guard-rail gap (tracks ${radialH.toFixed(2)} mm radial blade depth)` },
         { id: 'upper_splash_hood', label: '06 · Front Splash Guard', why: 'Blade exit slot & upper shroud clearance' },
         { id: 'primary_belt_drive_pulley', label: '07 · Primary Drive Pulley', why: 'C-belt groove & blade concentric wrap check' }
       ]
@@ -1152,7 +1152,7 @@ function buildBoard9BearingSnapFit(params) {
         { id: 'belt_idler_p1', label: '09a–f · Belt Idler Pulleys', why: `${params.bearingName} snap-fit lip (ABS Black preset: 0.22 mm)` },
         { id: 'omega_wrap_roller_bot', label: '19b · Slack-Side Wrap Roller', why: '624ZZ snap-fit lip (ABS Black preset: 0.16 mm)' },
         { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: '624ZZ snap-fit lip (ABS Black preset: 0.16 mm)' },
-        { id: 'vguide_roller_1', label: '17a–c · TPU V-Groove Guides', why: '624ZZ deep TPU snap-fit lip (TPU 95A preset: 0.38 mm)' }
+        { id: 'vguide_roller_1', label: '17a–d · TPU V-Groove Guides', why: '624ZZ deep TPU snap-fit lip (TPU 95A preset: 0.38 mm)' }
       ]
     }
   });

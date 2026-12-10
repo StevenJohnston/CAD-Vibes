@@ -17,7 +17,7 @@ All are standard ISO metric deep-groove metal-shielded (`ZZ`) bearings:
 
 | Bearing | ID × OD × Width (mm) | Bolt / Shaft | Notes / Current Allocation |
 | :--- | :--- | :--- | :--- |
-| **`624ZZ`** | `4 × 13 × 5` | M4 | **8× allocated in default saw:** 2× Under-Table Pinch Bridge, 2× Adjustable Upper Stabilizer Foot, 3× inside 3D-printed Plastic V-Groove Inner Guides (`G1–G3`), 1× inside Secondary GT2 Backside Tensioner Idler (`12c`) |
+| **`624ZZ`** | `4 × 13 × 5` | M4 | **10× allocated in default saw:** 2× Under-Table Pinch Bridge, 2× Adjustable Upper Stabilizer Foot, 4× inside 3D-printed Stepped Belt-Flanged V-Groove Inner Guides (`G1–G4`), 1× Slack-Side Backside Wrap Roller (`W_bot`), 1× inside Secondary GT2 Backside Tensioner Idler (`12c`) |
 | **`623ZZ`** | `3 × 10 × 4` | M3 | Available (~10×) for ultra-compact rollers or micro-guides |
 | **`627ZZ`** | `7 × 22 × 7` | Ø7 mm | Available (~10×); same OD & width as `608` (`22 × 7 mm`) |
 | **`685ZZ`** | `5 × 11 × 5` | M5 | Available (~10×); compact M5 bore, selectable as main bearing preset |

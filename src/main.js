@@ -107,6 +107,10 @@ let inspectDropdownDirty = true;
 let lastPickMeta = null;
 let hiddenPanelOpen = false;
 let activeColorUndoSession = null;
+let partSearchQuery = '';
+let partSearchIsolatedId = null;
+let partSearchDropdownOpen = false;
+let partSearchHighlightIdx = -1;
 let embedSpecTagInStl = true;
 let cachedSpecTagPart = null;
 
@@ -290,6 +294,13 @@ const els = {
   hiddenPartsBadge: document.getElementById('hidden-parts-badge'),
   btnUndoPartAction: document.getElementById('btn-undo-part-action'),
   btnResetPartOverrides: document.getElementById('btn-reset-part-overrides'),
+
+  ctxPartSearch: document.getElementById('ctx-part-search'),
+  inputPartSearch: document.getElementById('input-part-search'),
+  partSearchCount: document.getElementById('part-search-count'),
+  btnClearPartSearch: document.getElementById('btn-clear-part-search'),
+  btnTogglePartDropdown: document.getElementById('btn-toggle-part-dropdown'),
+  partSearchDropdown: document.getElementById('part-search-dropdown'),
 
   infoBanner: document.getElementById('info-banner'),
   infoBannerTitle: document.getElementById('info-banner-title'),
@@ -500,6 +511,12 @@ function updatePieceOverridesUI() {
   const showTools = currentMode !== 'gauge';
   els.ctxPieceTools.classList.toggle('hidden', !showTools);
   els.btnToggleHiddenParts.classList.toggle('hidden', !isAsmOrExp);
+  if (els.ctxPartSearch) {
+    els.ctxPartSearch.classList.toggle('hidden', !isAsmOrExp);
+    if (!isAsmOrExp && partSearchDropdownOpen) {
+      closePartSearchDropdown();
+    }
+  }
 
   els.hiddenPartsBadge.textContent = String(hiddenCount);
   els.hiddenPartsBadge.className = hiddenCount > 0
@@ -1163,8 +1180,16 @@ function selectProject(projectId, initialRawParams = null) {
   mainAnimate = false;
   kitAnimate = false;
   selectedKitSubPartId = null;
+  partSearchQuery = '';
+  partSearchIsolatedId = null;
+  partSearchDropdownOpen = false;
+  partSearchHighlightIdx = -1;
+  if (els.inputPartSearch) els.inputPartSearch.value = '';
+  if (els.partSearchDropdown) els.partSearchDropdown.classList.add('hidden');
   viewport.animateParts = false;
   viewport.selectedPartId = null;
+  viewport.searchMatchedIds = null;
+  viewport.searchForceShowIds = null;
   viewport.resetClickThrough();
 
   // Header & document title (never leaks hidden projects when another is active)
@@ -1283,6 +1308,7 @@ function rebuildAssembly(refitCamera = false) {
   }
   updateGaugeControls();
   updatePieceOverridesUI();
+  syncPartSearchUI();
   renderCurrentView(refitCamera);
   lastRebuildMs = performance.now() - t0;
 }
@@ -1853,6 +1879,8 @@ function renderCurrentView(refitCamera = false) {
       refitCamera,
       extraCadObjects: [],
       hiddenPartIds: new Set(),
+      searchMatchedIds: null,
+      searchForceShowIds: null,
       colorOverrides: new Map(),
       minCameraDist: 65
     });
@@ -1861,6 +1889,10 @@ function renderCurrentView(refitCamera = false) {
     viewport.showHardware = els.chkHardware.checked;
     viewport.explodeFactor = (parseInt(els.sliderExplode.value, 10) || 0) / 100;
     viewport.animateParts = mainAnimate;
+
+    const searchFilter = (currentMode === 'assembled' || currentMode === 'exploded')
+      ? computePartSearchFilter()
+      : { matchedIds: null, forceShowIds: null };
 
     viewport.renderScene({
       mode: currentMode,
@@ -1872,6 +1904,8 @@ function renderCurrentView(refitCamera = false) {
       refitCamera,
       extraCadObjects,
       hiddenPartIds: displayState.hiddenPartIds,
+      searchMatchedIds: searchFilter.matchedIds,
+      searchForceShowIds: searchFilter.forceShowIds,
       colorOverrides: displayState.colorOverrides
     });
   }
@@ -1970,6 +2004,7 @@ function setMode(mode, refitCamera = true) {
 
   updateGaugeControls();
   updatePieceOverridesUI();
+  syncPartSearchUI();
   renderCurrentView(refitCamera);
 
   if (mode === 'part') {
@@ -2040,7 +2075,13 @@ els.chkCutaway.addEventListener('change', () => {
   viewport.setCutaway(els.chkCutaway.checked);
 });
 els.chkHardware.addEventListener('change', () => {
-  viewport.setVisibilityState({ showHardware: els.chkHardware.checked });
+  const filter = computePartSearchFilter();
+  viewport.setVisibilityState({
+    showHardware: els.chkHardware.checked,
+    searchMatchedIds: filter.matchedIds,
+    searchForceShowIds: filter.forceShowIds
+  });
+  syncPartSearchUI();
 });
 els.chkExtraOverlay.addEventListener('change', () => {
   showExtraOverlay = els.chkExtraOverlay.checked;
@@ -2146,6 +2187,385 @@ els.btnPanelUndo.addEventListener('click', undoLastPartAction);
 els.btnResetPartOverrides.addEventListener('click', resetAllPartOverrides);
 els.btnPanelResetAll.addEventListener('click', resetAllPartOverrides);
 
+// =========================================================================
+// Part Search & Dropdown Filter (Assembled / Exploded)
+// =========================================================================
+function getPartSearchMatches(query) {
+  const allParts = assembly?.parts || [];
+  const tokens = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matched = tokens.length === 0
+    ? allParts.slice()
+    : allParts.filter(part => {
+        const hay = [
+          part.name,
+          part.id,
+          part.filename,
+          part.category,
+          part.meta?.filament,
+          part.meta?.material
+        ].filter(Boolean).join(' ').toLowerCase();
+        return tokens.every(tok => hay.includes(tok));
+      });
+  // Printable parts first, then reference hardware (preserving assembly order within each group)
+  return matched.sort((a, b) => Number(Boolean(b.printable)) - Number(Boolean(a.printable)));
+}
+
+function computePartSearchFilter() {
+  const allParts = assembly?.parts || [];
+  if (partSearchIsolatedId && allParts.some(p => p.id === partSearchIsolatedId)) {
+    const matches = getPartSearchMatches(partSearchQuery);
+    return {
+      isFiltering: true,
+      matchedIds: new Set([partSearchIsolatedId]),
+      forceShowIds: new Set([partSearchIsolatedId]),
+      matches,
+      visibleCount: 1
+    };
+  }
+  partSearchIsolatedId = null;
+
+  const trimmed = partSearchQuery.trim();
+  if (!trimmed) {
+    return {
+      isFiltering: false,
+      matchedIds: null,
+      forceShowIds: null,
+      matches: getPartSearchMatches(''),
+      visibleCount: allParts.length
+    };
+  }
+
+  const matches = getPartSearchMatches(trimmed);
+  const matchedIds = new Set(matches.map(p => p.id));
+  const showHw = Boolean(els.chkHardware?.checked);
+  const hasPrintableMatch = matches.some(p => p.printable);
+  // If user searches specifically for hardware (e.g. "624ZZ" or "bolt") while Ref Hardware is unchecked, reveal matched hardware!
+  const forceShowIds = (!showHw && !hasPrintableMatch && matches.length > 0)
+    ? new Set(matchedIds)
+    : null;
+  const visibleCount = matches.filter(p => p.printable || showHw || (forceShowIds && forceShowIds.has(p.id))).length;
+  return {
+    isFiltering: true,
+    matchedIds,
+    forceShowIds,
+    matches,
+    visibleCount
+  };
+}
+
+function closePartSearchDropdown() {
+  partSearchDropdownOpen = false;
+  partSearchHighlightIdx = -1;
+  if (els.partSearchDropdown) {
+    els.partSearchDropdown.classList.add('hidden');
+  }
+}
+
+function renderPartSearchDropdown() {
+  if (!els.partSearchDropdown) return;
+  if (!partSearchDropdownOpen) {
+    els.partSearchDropdown.classList.add('hidden');
+    return;
+  }
+
+  const filter = computePartSearchFilter();
+  const st = getActiveDisplayState();
+  const dd = els.partSearchDropdown;
+  dd.innerHTML = '';
+
+  // Header quick-action row when filtering or isolating
+  if (filter.isFiltering) {
+    const bar = document.createElement('div');
+    bar.className = 'px-2.5 py-1.5 bg-slate-950/80 flex items-center justify-between gap-2 text-[10px] sticky top-0 z-10';
+
+    const left = document.createElement('span');
+    left.className = 'text-slate-400 truncate';
+    left.textContent = partSearchIsolatedId
+      ? 'Isolating 1 selected piece'
+      : `${filter.matches.length} matching piece${filter.matches.length === 1 ? '' : 's'}`;
+
+    const actions = document.createElement('div');
+    actions.className = 'flex items-center gap-1 shrink-0';
+
+    if (partSearchIsolatedId && partSearchQuery.trim() && filter.matches.length > 1) {
+      const btnAllMatches = document.createElement('button');
+      btnAllMatches.type = 'button';
+      btnAllMatches.className = 'px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 border border-sky-400/40 font-semibold transition';
+      btnAllMatches.textContent = `Show all ${filter.matches.length}`;
+      btnAllMatches.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        partSearchIsolatedId = null;
+        els.inputPartSearch.value = partSearchQuery;
+        applyPartSearchFilter();
+      });
+      actions.appendChild(btnAllMatches);
+    }
+
+    const btnClear = document.createElement('button');
+    btnClear.type = 'button';
+    btnClear.className = 'px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold transition';
+    btnClear.textContent = 'Show All';
+    btnClear.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      clearPartSearch();
+    });
+    actions.appendChild(btnClear);
+
+    bar.append(left, actions);
+    dd.appendChild(bar);
+  }
+
+  if (filter.matches.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'px-3 py-3 text-[11px] text-slate-400 text-center';
+    empty.textContent = `No parts matching "${partSearchQuery.trim()}"`;
+    dd.appendChild(empty);
+    dd.classList.remove('hidden');
+    return;
+  }
+
+  if (partSearchHighlightIdx >= filter.matches.length) {
+    partSearchHighlightIdx = filter.matches.length - 1;
+  }
+
+  filter.matches.forEach((part, idx) => {
+    const isIsolated = partSearchIsolatedId === part.id;
+    const isSelected = viewport.selectedPartId === part.id;
+    const isHighlighted = idx === partSearchHighlightIdx;
+    const isManuallyHidden = st.hiddenPartIds.has(part.id);
+
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.role = 'option';
+    row.dataset.partId = part.id;
+    row.className = [
+      'w-full text-left px-2.5 py-1.5 flex items-center gap-2 transition',
+      isHighlighted
+        ? 'bg-sky-500/25 text-white'
+        : isIsolated || isSelected
+          ? 'bg-sky-950/60 text-sky-100 hover:bg-sky-900/60'
+          : 'text-slate-200 hover:bg-slate-800/80'
+    ].join(' ');
+
+    const dot = document.createElement('span');
+    dot.className = 'w-2.5 h-2.5 rounded-full shrink-0 border border-white/25';
+    dot.style.backgroundColor = hexIntToCss(getResolvedPartColor(part));
+
+    const textWrap = document.createElement('div');
+    textWrap.className = 'min-w-0 flex-1';
+
+    const title = document.createElement('div');
+    title.className = 'text-[11px] font-medium truncate leading-tight';
+    title.textContent = part.name;
+
+    const sub = document.createElement('div');
+    sub.className = 'text-[9px] font-mono text-slate-400 truncate leading-tight mt-0.5';
+    sub.textContent = part.filename || part.id;
+
+    textWrap.append(title, sub);
+    row.append(dot, textWrap);
+
+    if (!part.printable) {
+      const hwTag = document.createElement('span');
+      hwTag.className = 'px-1 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 font-mono text-[8px] uppercase shrink-0';
+      hwTag.textContent = 'HW';
+      row.appendChild(hwTag);
+    }
+    if (isManuallyHidden) {
+      const hidTag = document.createElement('span');
+      hidTag.className = 'px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-[8px] uppercase shrink-0';
+      hidTag.textContent = 'Hidden';
+      row.appendChild(hidTag);
+    }
+
+    row.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      selectPartFromSearch(part.id);
+    });
+
+    dd.appendChild(row);
+  });
+
+  dd.classList.remove('hidden');
+
+  if (partSearchHighlightIdx >= 0) {
+    const activeRow = dd.querySelectorAll('button[role="option"]')[partSearchHighlightIdx];
+    if (activeRow) activeRow.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function syncPartSearchUI() {
+  if (!els.inputPartSearch) return;
+  const filter = computePartSearchFilter();
+  const hasActive = filter.isFiltering;
+
+  if (els.partSearchCount) {
+    if (hasActive) {
+      const total = assembly?.parts?.length || 0;
+      els.partSearchCount.textContent = `${filter.visibleCount}/${total}`;
+      els.partSearchCount.className = filter.visibleCount > 0
+        ? 'absolute right-6 px-1 rounded bg-sky-500/20 text-sky-300 font-mono text-[9px] pointer-events-none'
+        : 'absolute right-6 px-1 rounded bg-rose-500/20 text-rose-300 font-mono text-[9px] pointer-events-none';
+    } else {
+      els.partSearchCount.className = 'hidden absolute right-6 px-1 rounded bg-sky-500/20 text-sky-300 font-mono text-[9px] pointer-events-none';
+    }
+  }
+  if (els.btnClearPartSearch) {
+    els.btnClearPartSearch.classList.toggle('hidden', !hasActive);
+  }
+  if (els.btnTogglePartDropdown) {
+    els.btnTogglePartDropdown.classList.toggle('hidden', hasActive);
+  }
+  els.inputPartSearch.classList.toggle('border-sky-500/70', hasActive);
+  els.inputPartSearch.classList.toggle('border-slate-700', !hasActive);
+
+  if (partSearchDropdownOpen) {
+    renderPartSearchDropdown();
+  }
+}
+
+function applyPartSearchFilter({ selectSingle = false } = {}) {
+  const filter = computePartSearchFilter();
+  if (currentMode === 'assembled' || currentMode === 'exploded') {
+    viewport.setVisibilityState({
+      searchMatchedIds: filter.matchedIds,
+      searchForceShowIds: filter.forceShowIds
+    });
+
+    if (partSearchIsolatedId) {
+      const p = getPartById(partSearchIsolatedId);
+      if (p) {
+        if (p.printable) inspectPartId = p.id;
+        viewport.setSelectedPart(p.id);
+        lastPickMeta = null;
+        updateInfoBanner(p);
+      }
+    } else if (selectSingle && filter.matches.length === 1) {
+      const p = filter.matches[0];
+      if (p.printable) inspectPartId = p.id;
+      viewport.setSelectedPart(p.id);
+      lastPickMeta = null;
+      updateInfoBanner(p);
+    } else if (filter.matchedIds && viewport.selectedPartId && !filter.matchedIds.has(viewport.selectedPartId)) {
+      viewport.setSelectedPart(null);
+      lastPickMeta = null;
+      updateInfoBanner(null);
+    }
+  }
+  syncPartSearchUI();
+}
+
+function selectPartFromSearch(partId) {
+  const part = getPartById(partId);
+  if (!part) return;
+  const st = getActiveDisplayState();
+  if (st.hiddenPartIds.has(partId)) {
+    unhidePart(partId);
+  }
+  partSearchIsolatedId = part.id;
+  if (!partSearchQuery.trim()) {
+    els.inputPartSearch.value = part.name;
+  }
+  closePartSearchDropdown();
+  applyPartSearchFilter();
+}
+
+function clearPartSearch({ keepFocus = false } = {}) {
+  partSearchQuery = '';
+  partSearchIsolatedId = null;
+  partSearchHighlightIdx = -1;
+  if (els.inputPartSearch) {
+    els.inputPartSearch.value = '';
+    if (keepFocus) els.inputPartSearch.focus();
+  }
+  closePartSearchDropdown();
+  if (currentMode === 'assembled' || currentMode === 'exploded') {
+    viewport.setVisibilityState({ searchMatchedIds: null, searchForceShowIds: null });
+  }
+  syncPartSearchUI();
+}
+
+if (els.inputPartSearch) {
+  els.inputPartSearch.addEventListener('focus', () => {
+    partSearchDropdownOpen = true;
+    partSearchHighlightIdx = -1;
+    renderPartSearchDropdown();
+  });
+
+  els.inputPartSearch.addEventListener('input', () => {
+    partSearchQuery = els.inputPartSearch.value;
+    partSearchIsolatedId = null;
+    partSearchDropdownOpen = true;
+    partSearchHighlightIdx = -1;
+    applyPartSearchFilter({ selectSingle: true });
+  });
+
+  els.inputPartSearch.addEventListener('keydown', (e) => {
+    const filter = computePartSearchFilter();
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      partSearchDropdownOpen = true;
+      if (filter.matches.length > 0) {
+        partSearchHighlightIdx = (partSearchHighlightIdx + 1) % filter.matches.length;
+      }
+      renderPartSearchDropdown();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      partSearchDropdownOpen = true;
+      if (filter.matches.length > 0) {
+        partSearchHighlightIdx = partSearchHighlightIdx <= 0
+          ? filter.matches.length - 1
+          : partSearchHighlightIdx - 1;
+      }
+      renderPartSearchDropdown();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (partSearchHighlightIdx >= 0 && filter.matches[partSearchHighlightIdx]) {
+        selectPartFromSearch(filter.matches[partSearchHighlightIdx].id);
+      } else if (filter.matches.length === 1) {
+        selectPartFromSearch(filter.matches[0].id);
+      } else {
+        closePartSearchDropdown();
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      if (partSearchDropdownOpen) {
+        closePartSearchDropdown();
+      } else if (partSearchQuery || partSearchIsolatedId) {
+        clearPartSearch();
+      } else {
+        els.inputPartSearch.blur();
+      }
+    }
+  });
+}
+
+if (els.btnClearPartSearch) {
+  els.btnClearPartSearch.addEventListener('click', () => {
+    clearPartSearch({ keepFocus: false });
+  });
+}
+
+if (els.btnTogglePartDropdown) {
+  els.btnTogglePartDropdown.addEventListener('click', (e) => {
+    e.stopPropagation();
+    partSearchDropdownOpen = !partSearchDropdownOpen;
+    if (partSearchDropdownOpen) {
+      els.inputPartSearch.focus();
+      renderPartSearchDropdown();
+    } else {
+      closePartSearchDropdown();
+    }
+  });
+}
+
+document.addEventListener('pointerdown', (e) => {
+  if (!partSearchDropdownOpen || !els.ctxPartSearch) return;
+  if (!els.ctxPartSearch.contains(e.target)) {
+    closePartSearchDropdown();
+  }
+});
+
 window.addEventListener('keydown', (e) => {
   const tag = (document.activeElement?.tagName || '').toLowerCase();
   const isTextField = tag === 'input' || tag === 'textarea' || tag === 'select';
@@ -2164,13 +2584,25 @@ window.addEventListener('keydown', (e) => {
 
   if (isTextField) return;
 
-  if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'h') {
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/') {
+    if ((currentMode === 'assembled' || currentMode === 'exploded') && els.inputPartSearch) {
+      e.preventDefault();
+      els.inputPartSearch.focus();
+      els.inputPartSearch.select();
+    }
+  } else if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'h') {
     if ((currentMode === 'assembled' || currentMode === 'exploded') && viewport.selectedPartId) {
       e.preventDefault();
       hidePart(viewport.selectedPartId);
     }
   } else if (e.key === 'Escape') {
-    if ((currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed') && viewport.selectedPartId) {
+    if (partSearchDropdownOpen) {
+      e.preventDefault();
+      closePartSearchDropdown();
+    } else if (partSearchQuery || partSearchIsolatedId) {
+      e.preventDefault();
+      clearPartSearch();
+    } else if ((currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed') && viewport.selectedPartId) {
       e.preventDefault();
       viewport.setSelectedPart(null);
       lastPickMeta = null;

@@ -29,6 +29,7 @@ import {
   addTube,
   addToothedPulley,
   addGroovedPulley,
+  addSteppedVGuideRoller,
   addRevolveProfile,
   addKnurledKnob
 } from '../../../cad/primitives.js';
@@ -173,10 +174,10 @@ function makeKitSubPart(spec) {
 function buildTestSection1DoubleShear(params, kin) {
   const items = [];
   const subParts = [];
-  const plateW = 62.0;
-  const plateH = 34.0;
-  const idlerY = -15.0;
-  const vGuideY = +16.0;
+  const plateW = 68.0;
+  const plateH = 36.0;
+  const idlerY = -16.0;
+  const vGuideY = +19.0;
   const tieY = 0.0;
   const tieZRel = -10.5;
   const axleZRel = 3.5;
@@ -389,24 +390,23 @@ function buildTestSection1DoubleShear(params, kin) {
     }
   }
 
-  // 5. Plastic V-Guide Roller (624ZZ) + Right & Left Spacers + Span Tie-Tube + Ref Bolts/Nuts!
+  // 5. Stepped Belt-Flanged Plastic V-Guide Roller (624ZZ) + Right & Left Spacers + Span Tie-Tube + Ref Bolts/Nuts!
   {
     const st = kin.g1;
     const pocketDepth = kin.vGuidePocketDepth;
-    const grooveFlatW = Math.min(kin.vGuideWidth - 3.6, kin.bladeThickness + 0.35);
+    const grooveFlatW = Math.min(kin.vGuideBeltSlotW - 2.0, kin.bladeThickness + 0.35);
     const rmb = new ManifoldMeshBuilder();
-    addGroovedPulley(rmb, {
-      outerR: st.rOut,
+    addSteppedVGuideRoller(rmb, {
+      beltFlangeR: st.rBeltFlange,
+      innerRimR: st.rOut,
       grooveR: st.rRoot,
       width: st.width,
-      flangeThick: 1.5,
-      grooveType: 'U',
+      beltFlangeThick: kin.vGuideBeltFlangeT,
       grooveFlatWidth: grooveFlatW,
       boreR: 4.1,
       bearingPocketR: kin.vGuideBearingPocketR,
       bearingPocketDepth: pocketDepth,
       bearingSnapLip: kin.vGuideSnapLip,
-      doubleBearingPocket: false,
       lipChamfer: 0.35,
       segments: 44
     });
@@ -416,13 +416,13 @@ function buildTestSection1DoubleShear(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't1_vguide_roller',
-      name: `Plastic V-Groove Guide Roller (624ZZ${kin.vGuideSnapLip > 0.01 ? ', Snap-Fit' : ''})`,
+      name: `Flanged Plastic V-Groove Guide Roller (624ZZ${kin.vGuideSnapLip > 0.01 ? ', Snap-Fit' : ''})`,
       mesh: rmb,
       color: 0x34d399,
       assemblyTransform: { position: [-st.width * 0.5, vGuideY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
       explodedOffset: [0, 14, 0],
       animation: { axis: 'z', pivot: [0, 0, st.width * 0.5], speedMultiplier: 2.0 },
-      printOrientationNote: 'Houses one 624ZZ bearing (snap-fit lip in TPU 95A); slides ±2 mm in the spine & bridge radial slots.'
+      printOrientationNote: 'Stepped belt-flanged 624ZZ V-guide (print with supports under top outer belt flange); slides ±2 mm in the spine & bridge radial slots.'
     }));
 
     const bRightX = st.width * 0.5 - kin.vGuideBearingRightOffset;
@@ -543,7 +543,7 @@ function buildTestSection1DoubleShear(params, kin) {
         { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: '18 mm spine wall + wCore0 hex bolt-head seat' },
         { id: 'cframe_left_bridge', label: '03b · Left Axle Bridge', why: '7 mm double-shear plate + recessed Nyloc pockets' },
         { id: 'belt_idler_p1', label: '09a–f · Belt Idler Pulleys', why: 'Toothed idler pulley & bearing pocket fit' },
-        { id: 'vguide_roller_1', label: '17a–c · Plastic V-Groove Guides', why: '624ZZ V-guide & ±2 mm radial adjustment slot' }
+        { id: 'vguide_roller_1', label: '17a–d · Flanged V-Groove Guides', why: '624ZZ stepped belt-flanged V-guide & ±2 mm radial adjustment slot' }
       ]
     }
   });

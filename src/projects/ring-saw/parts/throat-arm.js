@@ -46,6 +46,7 @@ export function buildThroatArm(params, kin) {
     const g1 = kin.g1;
     const g2 = kin.g2;
     const g3 = kin.g3;
+    const g4 = kin.g4;
     const ph = kin.pinchHigh;
     const pt = kin.primaryTensioner;
     const gt = kin.gt2Tensioner;
@@ -107,15 +108,15 @@ export function buildThroatArm(params, kin) {
 
     // Clean rounded inner-mouth & beefy outer C-arch control dimensions (sweeping fillets eliminate sharp stress risers!)
     const yInnerSpine = Math.max(yMouthRear, p3.y - rBossIdler);
-    const yG2Front = Math.min(yInnerSpine - 1.5, g2.y - rVBoss);
-    const zG2Bot = Math.max(kin.tableTopZ + 6.0, g2.z - rVBoss);
-    const zG2Top = g2.z + rVBoss;
     const zArchCeil = Math.min(tensSlotZMin - 10.0, p5Base.z - 19.0);
     const zG3Ceil = Math.min(zArchCeil, g3.z - rVBoss);
-    const yArchRearCorner = Math.min(pt.y + 14.0, yG2Front - 1.5);
-    // Keep the upper-inner throat arch significantly beefier than a deep rectangular cutout while clearing G2 & G3!
-    const zUpperThroatCorner = Math.min(zArchCeil, Math.max(zG3Ceil + 8.0, zG2Top + 14.0));
-    const zLowerThroatRoot = Math.min(zMouthBot - 10.0, kin.tableBottomZ - 11.0);
+    const zG2Ceil = Math.min(zArchCeil, g2.z - rVBoss);
+    const zUpperThroatCorner = Math.max(kin.tableTopZ + 14.0, Math.min(zG2Ceil - 10.0, g2.z - rVBoss - 12.0));
+    const zLowerThroatRoot = Math.min(zMouthBot - 10.0, kin.tableBottomZ - 11.0, g4.z + rVBoss + 14.0);
+    const zG4Top = g4.z + rVBoss;
+    const zG1Top = g1.z + rVBoss;
+    const ySumpBridgeMid = 0.5 * (g1.y + g4.y);
+    const zSumpBridgeCeil = Math.min(zG1Top, zG4Top) - 2.0;
     const yGt2RightFlat = Math.min(yRear - 15.0, gt.y + Math.max(12.5, gt2SlotW * 0.5 + 4.0));
     const yGt2LeftFlat = Math.max(ySpineRearUpper + 1.0, gt.y - 12.2);
     const yP5RightFlat = Math.min(yCrownRight - 2.0, pt.y + Math.max(13.5, tensSlotW * 0.5 + 4.0));
@@ -172,20 +173,21 @@ export function buildThroatArm(params, kin) {
       { x: yP6Front, y: zP6Top, r: 14 },
       { x: yP6Front, y: zP6Bot, r: 10 },
       { x: p6.y + 10.0, y: zMouthTop, r: 12 },
-      // Strengthened rounded inner C-mouth: huge concave fillets at upper & lower throat roots eliminate stress risers!
+      // Strengthened rounded inner C-mouth wrapping G3 (+106°), G2 (+54°), rear throat, G4 (-52°), and G1 (-118°)!
       { x: g3.y - rVBoss, y: zG3Ceil, r: 12 },
       { x: g3.y + rVBoss, y: zG3Ceil, r: 14 },
-      { x: yArchRearCorner, y: zUpperThroatCorner, r: 26 },
-      { x: yG2Front, y: zG2Top, r: 12 },
-      { x: yG2Front, y: zG2Bot, r: 12 },
-      { x: yInnerSpine, y: zG2Bot - 4.0, r: 14 },
+      { x: g2.y - rVBoss, y: zG2Ceil, r: 12 },
+      { x: g2.y + rVBoss, y: zG2Ceil, r: 14 },
+      { x: yInnerSpine, y: zUpperThroatCorner, r: 22 },
       { x: yInnerSpine, y: kin.tableTopZ + 2.0, r: 0 },
       { x: yInnerSpine, y: kin.tableBottomZ - 7.0, r: 0 },
       { x: yInnerSpine, y: zLowerThroatRoot, r: 20 },
-      // Sweeping lower-inner C-throat curve from spine root across sump jaw past G1 to rounded P1 nose
-      { x: p2.y + 24.0, y: p2.z + 24.0, r: 26 },
-      { x: g1.y + rVBoss, y: g1.z + rVBoss, r: 12 },
-      { x: g1.y - rVBoss, y: g1.z + rVBoss, r: 12 },
+      // Sweeping lower-inner C-throat curve from spine root across sump jaw past G4 (-52°) & G1 (-118°) to rounded P1 nose
+      { x: g4.y + rVBoss, y: zG4Top, r: 12 },
+      { x: g4.y - rVBoss, y: zG4Top, r: 12 },
+      { x: ySumpBridgeMid, y: zSumpBridgeCeil, r: 22 },
+      { x: g1.y + rVBoss, y: zG1Top, r: 12 },
+      { x: g1.y - rVBoss, y: zG1Top, r: 12 },
       { x: p1.y + 16.0, y: zP1Top, r: 14 },
       { x: yP1Front, y: zP1Top, r: 11 }
     ];
@@ -575,19 +577,20 @@ export function buildThroatArm(params, kin) {
         { x: yP6Left, y: zP6BridgeTop, r: 12 },
         { x: yP6Left, y: zMouthTop, r: 10 },
         { x: p6.y + 10.0, y: zMouthTop, r: 12 },
-        // Matching strengthened rounded inner C-mouth (G3, upper throat fillet, G2, worktable clear, lower throat fillet, G1, P1!)
+        // Matching strengthened rounded inner C-mouth (G3, G2, rear throat, G4, G1, P1!)
         { x: g3.y - rVBoss, y: zG3Ceil, r: 12 },
         { x: g3.y + rVBoss, y: zG3Ceil, r: 14 },
-        { x: yArchRearCorner, y: zUpperThroatCorner, r: 26 },
-        { x: yG2Front, y: zG2Top, r: 12 },
-        { x: yG2Front, y: zG2Bot, r: 12 },
-        { x: yInnerSpine, y: zG2Bot - 4.0, r: 14 },
+        { x: g2.y - rVBoss, y: zG2Ceil, r: 12 },
+        { x: g2.y + rVBoss, y: zG2Ceil, r: 14 },
+        { x: yInnerSpine, y: zUpperThroatCorner, r: 22 },
         { x: yInnerSpine, y: kin.tableTopZ + 2.0, r: 0 },
         { x: yInnerSpine, y: kin.tableBottomZ - 7.0, r: 0 },
         { x: yInnerSpine, y: zLowerThroatRoot, r: 20 },
-        { x: p2.y + 24.0, y: p2.z + 24.0, r: 26 },
-        { x: g1.y + rVBoss, y: g1.z + rVBoss, r: 12 },
-        { x: g1.y - rVBoss, y: g1.z + rVBoss, r: 12 },
+        { x: g4.y + rVBoss, y: zG4Top, r: 12 },
+        { x: g4.y - rVBoss, y: zG4Top, r: 12 },
+        { x: ySumpBridgeMid, y: zSumpBridgeCeil, r: 22 },
+        { x: g1.y + rVBoss, y: zG1Top, r: 12 },
+        { x: g1.y - rVBoss, y: zG1Top, r: 12 },
         { x: p1.y + 16.0, y: zP1Top, r: 14 },
         { x: yP1Front, y: zP1Top, r: 11 }
       ], 6));

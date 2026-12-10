@@ -424,6 +424,7 @@ export function buildBladeAndRollers(params, kin) {
         bearingSnapLip: snapLip,
         doubleBearingPocket: false,
         lipChamfer: 0.45,
+        flatChamfer: 0.15,
         segments: 56
       });
     }
@@ -652,6 +653,7 @@ export function buildBladeAndRollers(params, kin) {
         bearingSnapLip: snapLip,
         doubleBearingPocket: false,
         lipChamfer: 0.35,
+        flatChamfer: 0.15,
         segments: 48
       });
       rmb.ensureOutwardWinding();

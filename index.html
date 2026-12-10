@@ -346,6 +346,50 @@
               Reset All
             </button>
           </div>
+
+          <!-- Part Search & Dropdown Filter (Assembled / Exploded) -->
+          <div id="ctx-part-search" class="relative flex items-center gap-1 pl-1.5 border-l border-slate-700">
+            <div class="relative flex items-center">
+              <svg class="w-3 h-3 text-slate-400 absolute left-2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                id="input-part-search"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Search parts (G2, P4…)"
+                title="Search parts & hide non-matching pieces (/ to focus, Esc to clear)"
+                class="w-40 sm:w-48 bg-slate-950/90 border border-slate-700 focus:border-sky-400 focus:outline-none rounded-lg pl-6 pr-12 py-0.5 text-[11px] text-slate-100 placeholder-slate-500 transition"
+              >
+              <span id="part-search-count" class="hidden absolute right-6 px-1 rounded bg-sky-500/20 text-sky-300 font-mono text-[9px] pointer-events-none"></span>
+              <button
+                id="btn-clear-part-search"
+                type="button"
+                title="Clear part search (Esc)"
+                class="hidden absolute right-1 w-4 h-4 flex items-center justify-center rounded text-slate-400 hover:text-white hover:bg-slate-700 text-[10px] leading-none transition"
+              >✕</button>
+              <button
+                id="btn-toggle-part-dropdown"
+                type="button"
+                title="Browse & select parts"
+                class="absolute right-1 w-4 h-4 flex items-center justify-center rounded text-slate-400 hover:text-white hover:bg-slate-700 transition"
+              >
+                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"></path>
+                </svg>
+              </button>
+            </div>
+
+            <!-- Searchable Parts Dropdown -->
+            <div
+              id="part-search-dropdown"
+              role="listbox"
+              aria-label="Matching parts"
+              class="hidden absolute top-full left-0 mt-1.5 w-80 max-w-[min(22rem,90vw)] max-h-72 overflow-y-auto bg-slate-900/95 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-2xl z-50 divide-y divide-slate-800/70"
+            ></div>
+          </div>
         </div>
 
         <!-- Selected Part / Mode Info Banner -->

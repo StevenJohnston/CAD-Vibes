@@ -321,6 +321,7 @@ export function addGroovedPulley(mb, opts) {
     bearingSnapLip = 0,
     doubleBearingPocket = false,
     lipChamfer = 0.5,
+    flatChamfer = null,
     segments = 64
   } = opts;
 
@@ -362,7 +363,9 @@ export function addGroovedPulley(mb, opts) {
     prof.push({ r: rMid, z: zLead1 });
   } else {
     // 'flat' belt groove
-    const slope = Math.min(0.8, (width - 2 * fl) * 0.12);
+    const slope = flatChamfer !== null
+      ? Math.max(0, Math.min(flatChamfer, (width - 2 * fl) * 0.2))
+      : Math.min(0.8, (width - 2 * fl) * 0.12);
     prof.push({ r: grooveR, z: z0 + fl + slope });
     prof.push({ r: grooveR, z: z1 - fl - slope });
   }
@@ -407,6 +410,111 @@ export function addGroovedPulley(mb, opts) {
   } else {
     prof.push({ r: boreR, z: z0 });
   }
+
+  addRevolveProfile(mb, prof, { segments, cx, cy, closedLoop: true });
+}
+
+/**
+ * Watertight 1-piece stepped inner V-guide + outer belt-capture flanged roller:
+ *   - Outer tall flanges (`beltFlangeR`, thickness `beltFlangeThick`) capture the primary C-belt cheeks
+ *   - Inner shoulder (`innerRimR`) clears the belt underside while flanking the centered blade U/V-groove (`grooveR`)
+ *   - Top (+Z) bearing pocket with optional 45° snap-fit retention lip (`bearingSnapLip`)
+ */
+export function addSteppedVGuideRoller(mb, opts) {
+  const {
+    cx = 0,
+    cy = 0,
+    zBase = 0,
+    beltFlangeR = 13.2,
+    innerRimR = 9.8,
+    grooveR = 8.5,
+    width = 10.6,
+    beltFlangeThick = 1.7,
+    grooveFlatWidth = 2.2,
+    boreR = 4.1,
+    bearingPocketR = 0,
+    bearingPocketDepth = 0,
+    bearingSnapLip = 0,
+    lipChamfer = 0.35,
+    segments = 48
+  } = opts;
+
+  const fl = Math.max(0.9, Math.min(beltFlangeThick, width * 0.30));
+  const ch = Math.max(0, Math.min(lipChamfer, fl * 0.42, (beltFlangeR - innerRimR) * 0.35));
+  const lead = Math.min(0.18, (width - 2 * fl) * 0.04);
+  const z0 = zBase;
+  const z1 = zBase + width;
+  const zMid = zBase + width * 0.5;
+  const zSlot0 = z0 + fl;
+  const zSlot1 = z1 - fl;
+
+  // Inner blade U-groove strictly inside [zSlot0 + lead .. zSlot1 - lead]
+  const slotSpan = Math.max(2.0, (zSlot1 - lead) - (zSlot0 + lead));
+  const halfFlat = Math.max(0.35, Math.min(grooveFlatWidth * 0.5, slotSpan * 0.36));
+  const flareW = Math.min(Math.max(0.65, (innerRimR - grooveR) * 0.95), (slotSpan * 0.5 - halfFlat) * 0.82);
+  const zG0 = zMid - halfFlat;
+  const zG1 = zMid + halfFlat;
+  const zV0 = zG0 - flareW;
+  const zV1 = zG1 + flareW;
+  const zLead0 = zV0 + (zG0 - zV0) * 0.55;
+  const zLead1 = zV1 - (zV1 - zG1) * 0.55;
+  const rMid = grooveR + (innerRimR - grooveR) * 0.28;
+
+  const prof = [];
+
+  // 1. Bottom outer belt flange -> inner shoulder -> blade U-groove -> inner shoulder -> top outer belt flange
+  prof.push({ r: boreR, z: z0 });
+  if (ch > 1e-4) {
+    prof.push({ r: beltFlangeR - ch, z: z0 });
+    prof.push({ r: beltFlangeR, z: z0 + ch });
+  } else {
+    prof.push({ r: beltFlangeR, z: z0 });
+  }
+  prof.push({ r: beltFlangeR, z: zSlot0 });
+  prof.push({ r: innerRimR, z: zSlot0 + lead });
+  if (zV0 > zSlot0 + lead + 0.08) {
+    prof.push({ r: innerRimR, z: zV0 });
+  }
+  prof.push({ r: rMid, z: zLead0 });
+  prof.push({ r: grooveR, z: zG0 });
+  prof.push({ r: grooveR, z: zG1 });
+  prof.push({ r: rMid, z: zLead1 });
+  if (zV1 < zSlot1 - lead - 0.08) {
+    prof.push({ r: innerRimR, z: zV1 });
+  }
+  prof.push({ r: innerRimR, z: zSlot1 - lead });
+  prof.push({ r: beltFlangeR, z: zSlot1 });
+  if (ch > 1e-4) {
+    prof.push({ r: beltFlangeR, z: z1 - ch });
+    prof.push({ r: beltFlangeR - ch, z: z1 });
+  } else {
+    prof.push({ r: beltFlangeR, z: z1 });
+  }
+
+  // 2. Top (+Z) bearing pocket & optional snap-fit retention lip back down to z0
+  const hasTopPocket = bearingPocketR > boreR + 0.2 && bearingPocketDepth > 0.2 && bearingPocketDepth < width - 0.8;
+  if (hasTopPocket) {
+    const lipM = computeSnapLipMetrics(
+      bearingSnapLip,
+      bearingPocketR,
+      beltFlangeR - ch - 0.35,
+      Math.max(0.45, bearingPocketDepth - 1.2),
+      boreR
+    );
+    if (lipM.active) {
+      prof.push({ r: lipM.entryR, z: z1 });
+      prof.push({ r: lipM.lipR, z: z1 - lipM.entryH });
+      prof.push({ r: lipM.lipR, z: z1 - lipM.entryH - lipM.crestH });
+      prof.push({ r: bearingPocketR, z: z1 - lipM.totalH });
+    } else {
+      prof.push({ r: bearingPocketR, z: z1 });
+    }
+    prof.push({ r: bearingPocketR, z: z1 - bearingPocketDepth });
+    prof.push({ r: boreR, z: z1 - bearingPocketDepth });
+  } else {
+    prof.push({ r: boreR, z: z1 });
+  }
+  prof.push({ r: boreR, z: z0 });
 
   addRevolveProfile(mb, prof, { segments, cx, cy, closedLoop: true });
 }

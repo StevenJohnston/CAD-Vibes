@@ -33,6 +33,8 @@ export class CADViewport {
     this.animationSpeed = 3.2; // rad/s base drive speed
     this.selectedPartId = null;
     this.hiddenPartIds = new Set();
+    this.searchMatchedIds = null;
+    this.searchForceShowIds = null;
     this.colorOverrides = new Map();
 
     this._animatedEntries = [];
@@ -265,12 +267,27 @@ export class CADViewport {
     this._needsRender = true;
   }
 
+  _isPartVisible(part) {
+    if (this.hiddenPartIds && this.hiddenPartIds.has(part.id)) return false;
+    if (this.searchMatchedIds instanceof Set) {
+      if (!this.searchMatchedIds.has(part.id)) return false;
+      if (this.searchForceShowIds instanceof Set && this.searchForceShowIds.has(part.id)) return true;
+    }
+    return Boolean(part.printable || this.showHardware);
+  }
+
   /**
-   * Immediately toggles hardware / hidden part visibility in place (zero scene rebuild).
+   * Immediately toggles hardware / hidden / search-filtered part visibility in place (zero scene rebuild).
    */
-  setVisibilityState({ showHardware, hiddenPartIds } = {}) {
+  setVisibilityState({ showHardware, hiddenPartIds, searchMatchedIds, searchForceShowIds } = {}) {
     if (showHardware !== undefined) this.showHardware = Boolean(showHardware);
     if (hiddenPartIds instanceof Set) this.hiddenPartIds = hiddenPartIds;
+    if (searchMatchedIds !== undefined) {
+      this.searchMatchedIds = searchMatchedIds instanceof Set ? searchMatchedIds : null;
+    }
+    if (searchForceShowIds !== undefined) {
+      this.searchForceShowIds = searchForceShowIds instanceof Set ? searchForceShowIds : null;
+    }
 
     if (this.mode !== 'assembled' && this.mode !== 'exploded') {
       this._needsRender = true;
@@ -282,9 +299,7 @@ export class CADViewport {
     for (let i = 0; i < this._partEntries.length; i++) {
       const entry = this._partEntries[i];
       const { part, holder, mesh, leaderLine } = entry;
-      const visible =
-        (part.printable || this.showHardware) &&
-        !(this.hiddenPartIds && this.hiddenPartIds.has(part.id));
+      const visible = this._isPartVisible(part);
       holder.visible = visible;
       if (visible) {
         this._pickableMeshes.push(mesh);
@@ -623,6 +638,8 @@ export class CADViewport {
       refitCamera = false,
       extraCadObjects = [],
       hiddenPartIds,
+      searchMatchedIds,
+      searchForceShowIds,
       colorOverrides,
       minCameraDist = 120
     } = payload;
@@ -630,6 +647,12 @@ export class CADViewport {
     this.mode = mode;
     if (hiddenPartIds instanceof Set) {
       this.hiddenPartIds = hiddenPartIds;
+    }
+    if (searchMatchedIds !== undefined) {
+      this.searchMatchedIds = searchMatchedIds instanceof Set ? searchMatchedIds : null;
+    }
+    if (searchForceShowIds !== undefined) {
+      this.searchForceShowIds = searchForceShowIds instanceof Set ? searchForceShowIds : null;
     }
     if (colorOverrides instanceof Map) {
       this.colorOverrides = colorOverrides;
@@ -668,9 +691,7 @@ export class CADViewport {
         const part = parts[i];
         if (!part.mesh || part.mesh.indices.length === 0) continue;
 
-        const visible =
-          (part.printable || this.showHardware) &&
-          !(this.hiddenPartIds && this.hiddenPartIds.has(part.id));
+        const visible = this._isPartVisible(part);
 
         const at = part.assemblyTransform;
         const eo = part.explodedOffset;

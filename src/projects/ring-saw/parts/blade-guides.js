@@ -19,6 +19,7 @@ import {
 import {
   addTube,
   addGroovedPulley,
+  addSteppedVGuideRoller,
   addKnurledKnob
 } from '../../../cad/primitives.js';
 import { createPart } from '../../../cad/part-contract.js';
@@ -505,39 +506,39 @@ export function buildBladeGuides(params, kin) {
   }
 
   // =========================================================================
-  // 4. PRINTABLE: 3x Plastic V-Groove Inner Guard Rollers (pressed over 624ZZ!)
-  //    + 3x Precision Standoff Sleeves (G1 bottom sump, G2 rear spine, G3 upper arch).
-  //    Flared plastic guard groove lets the blade float touch-free during straight cuts
-  //    (~0.35 mm radial gap, adjustable via ±2 mm slots) and cushions lateral deflection
-  //    without wearing diamond grit off the blade!
+  // 4. PRINTABLE: 4x 1-Piece Stepped Belt-Flanged Plastic V-Groove Guard Rollers (pressed over 624ZZ!)
+  //    + 8x Precision Standoff Sleeves (G1 lower-front sump, G2 upper-rear arch, G3 upper-front arch, G4 lower-rear sump).
+  //    Inner flared guard groove lets the blade float touch-free (~0.35 mm radial gap, adjustable via ±2 mm slots)
+  //    while tall outer belt flanges (+2.5 mm overlap) lock the primary C-belt coaxially onto the ring!
   // =========================================================================
   {
     const vExps = [
-      [-28, -16, -22], // G1 lower sump
-      [-28,  18,   6], // G2 rear spine
-      [-28,  -6,  34]  // G3 upper arch
+      [-28, -16, -22], // G1 lower-front sump
+      [-28,  14,  24], // G2 upper-rear arch (+54 deg)
+      [-28,  -8,  34], // G3 upper-front arch (+106 deg)
+      [-28,  16, -22]  // G4 lower-rear sump (-52 deg)
     ];
 
     const pocketDepth = kin.vGuidePocketDepth;
     const snapLip = kin.vGuideSnapLip;
-    const grooveFlatW = Math.min(kin.vGuideWidth - 3.6, kin.bladeThickness + 0.35);
+    const grooveFlatW = Math.min(kin.vGuideBeltSlotW - 2.0, kin.bladeThickness + 0.35);
 
     kin.vGuideStations.forEach((st, idx) => {
       const letter = String.fromCharCode(97 + idx);
-      // 4a. Printable TPU 95A HF V-Groove Tire / Roller Shell over standard 624ZZ (4 x 13 x 5 mm w/ deep Snap-Fit Lip!)
+      const exp = vExps[idx] || [-28, 0, 0];
+      // 4a. Printable 1-Piece Stepped Belt-Flanged TPU 95A HF V-Groove Roller over 624ZZ (4×13×5 mm w/ Snap-Fit Lip!)
       const rmb = new ManifoldMeshBuilder();
-      addGroovedPulley(rmb, {
-        outerR: st.rOut,
+      addSteppedVGuideRoller(rmb, {
+        beltFlangeR: st.rBeltFlange,
+        innerRimR: st.rOut,
         grooveR: st.rRoot,
         width: st.width,
-        flangeThick: 1.5,
-        grooveType: 'U',
+        beltFlangeThick: kin.vGuideBeltFlangeT,
         grooveFlatWidth: grooveFlatW,
         boreR: 4.1, // Ø8.2 mm clears M4 socket head (Ø7 mm) so bolt clamps ONLY the 624ZZ inner race!
         bearingPocketR: kin.vGuideBearingPocketR,
         bearingPocketDepth: pocketDepth,
         bearingSnapLip: snapLip,
-        doubleBearingPocket: false,
         lipChamfer: 0.35,
         segments: 48
       });
@@ -552,23 +553,23 @@ export function buildBladeGuides(params, kin) {
         mesh: rmb,
         printable: true,
         qty: 1,
-        ...partFilamentSpec('TPU_95A_RED', 'Elastomeric Shore 95A cushions diamond blade contact with zero grit wear, resists wet glass-slurry abrasion, and snaps effortlessly over the 624ZZ bearing with a deep retention lip.'),
+        ...partFilamentSpec('TPU_95A_RED', 'Elastomeric Shore 95A cushions diamond blade contact with zero grit wear, resists wet glass-slurry abrasion, and its tall 1-piece outer flanges positively capture the primary C-belt cheeks.'),
         assemblyTransform: {
           position: [-st.width * 0.5, st.y, st.z],
           rotation: [0, Math.PI * 0.5, 0]
         },
-        explodedOffset: vExps[idx],
+        explodedOffset: exp,
         animation: {
           axis: 'z',
           pivot: [0, 0, st.width * 0.5],
-          speedMultiplier: +vGuideSpinRatio // Inside the ring -> spins SAME direction as blade!
+          speedMultiplier: +vGuideSpinRatio // Inside the ring -> spins SAME direction as blade & belt!
         },
         printOrientationNote: snapLip > 0.01
-          ? `TPU 95A HF — Red (51200). Print flat on Z=0 (0.16 mm layers, 100% walls, ZERO supports — snap-fit bearing pocket UP). Thumb-snap one 624ZZ (4×13×5 mm) past the ${snapLip.toFixed(2)} mm TPU retention lip so the tire locks permanently onto the bearing.`
-          : 'TPU 95A HF — Red (51200). Print flat on Z=0 (0.16 mm layers, 100% walls, ZERO supports — bearing pocket faces UP). Press one 624ZZ (4×13×5 mm) bearing into the +X pocket.'
+          ? `TPU 95A HF — Red (51200). Print flat on Z=0 (0.16 mm layers, 100% walls, bearing snap-fit pocket UP — enable supports under the top outer belt-capture flange rim!). Thumb-snap one 624ZZ (4×13×5 mm) past the ${snapLip.toFixed(2)} mm TPU retention lip until it clicks home.`
+          : 'TPU 95A HF — Red (51200). Print flat on Z=0 (0.16 mm layers, 100% walls, bearing pocket UP — enable supports under the top outer belt-capture flange rim!). Press one 624ZZ (4×13×5 mm) bearing into the +X pocket.'
       }));
 
-      // 4b. Printable Right Standoff Sleeve spacing the 8 mm TPU roller dead-center on X = 0 (+X spine side)
+      // 4b. Printable Right Standoff Sleeve spacing the stepped flanged roller dead-center on X = 0 (+X spine side)
       const bearingRightX = st.width * 0.5 - kin.vGuideBearingRightOffset;
       const bearingLeftX = bearingRightX - kin.vGuideBearingW;
       const spacerLenR = Math.max(1.8, kin.spineInnerX - bearingRightX - 0.1);
@@ -593,12 +594,12 @@ export function buildBladeGuides(params, kin) {
           position: [bearingRightX + 0.05, st.y, st.z],
           rotation: [0, Math.PI * 0.5, 0]
         },
-        explodedOffset: [vExps[idx][0] * 0.4, vExps[idx][1], vExps[idx][2]],
+        explodedOffset: [exp[0] * 0.4, exp[1], exp[2]],
         printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (100% walls). Passes cleanly past the TPU snap lip to press strictly against the +X face of the 624ZZ inner race.'
       }));
 
       // 4c. Printable Left Bridge Standoff Sleeve (-X double-shear support against 03b_cframe_left_bridge.stl!)
-      const leftLetter = String.fromCharCode(100 + idx); // d, e, f
+      const leftLetter = String.fromCharCode(97 + kin.vGuideStations.length + idx); // e, f, g, h
       const xBridgeFace = kin.leftBridgeInnerX + 0.05;
       const spacerLenL = Math.max(1.8, bearingLeftX - xBridgeFace);
       const lmb = new ManifoldMeshBuilder();
@@ -619,7 +620,7 @@ export function buildBladeGuides(params, kin) {
           position: [xBridgeFace, st.y, st.z],
           rotation: [0, Math.PI * 0.5, 0]
         },
-        explodedOffset: [vExps[idx][0] - 20, vExps[idx][1], vExps[idx][2]],
+        explodedOffset: [exp[0] - 20, exp[1], exp[2]],
         printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (100% walls). Passes cleanly through the roller front bore to clamp the 624ZZ inner race against 03b_cframe_left_bridge.stl in double shear.'
       }));
     });
@@ -690,12 +691,13 @@ export function buildBladeGuides(params, kin) {
     );
   }
 
-  // 3x Standard 624ZZ Bearings (4 x 13 x 5 mm) seated inside Plastic V-Groove Rollers (G1, G2, G3)
+  // 4x Standard 624ZZ Bearings (4 x 13 x 5 mm) seated inside Flanged Plastic V-Groove Rollers (G1–G4)
   {
     const vExps = [
       [-20, -16, -22],
-      [-20,  18,   6],
-      [-20,  -6,  34]
+      [-20,  14,  24],
+      [-20,  -8,  34],
+      [-20,  16, -22]
     ];
 
     kin.vGuideStations.forEach((st, idx) => {
@@ -705,7 +707,7 @@ export function buildBladeGuides(params, kin) {
 
       parts.push(createPart({
         id: `ref_vguide_bearing_${idx + 1}`,
-        name: `Inner V-Guide Bearing G${idx + 1} (624ZZ inside TPU tire)`,
+        name: `Inner V-Guide Bearing G${idx + 1} (624ZZ inside flanged TPU tire)`,
         category: 'hardware',
         filename: `ref_vguide_bearing_${idx + 1}.stl`,
         mesh: mb,
@@ -718,7 +720,7 @@ export function buildBladeGuides(params, kin) {
           position: [st.width * 0.5 - kin.vGuideBearingRightOffset - kin.vGuideBearingW, st.y, st.z],
           rotation: [0, Math.PI * 0.5, 0]
         },
-        explodedOffset: vExps[idx],
+        explodedOffset: vExps[idx] || [-20, 0, 0],
         animation: {
           axis: 'z',
           pivot: [0, 0, kin.vGuideBearingW * 0.5],
