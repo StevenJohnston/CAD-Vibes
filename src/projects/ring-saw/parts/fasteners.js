@@ -557,9 +557,10 @@ export function buildFasteners(params, kin) {
   }
 
   // =========================================================================
-  // 7. 4x Dry Rear Deck Mount Hex Bolts + 4x Captive Hex Nuts (anchoring 03c Portal Saddle & 03d Right Clamp!)
-  //    + 3x Horizontal C-Frame Portal Saddle Cross-Bolts & Nyloc Nuts (tying spine + left bridge + saddle!)
-  //    + 2x Slotted Motor Cradle Deck Bolts + 2x Top Motor Clamp Strap Bolts & Captive Nuts!
+  // 7. 3x Horizontal Base-Integrated Mortise Cross-Bolts + 3x Top-Drop Captive M4 Hex Nuts
+  //    (locking BOTH C-frame tenons directly inside 01_water_sump_base.stl — zero loose brackets!)
+  //    + 2x Slotted Motor Cradle Deck Bolts + 2x Underside Deck Nuts
+  //    + 2x Top Motor Clamp Strap Bolts & Captive Nuts!
   // =========================================================================
   {
     const bDia = params.boltSize;
@@ -567,67 +568,37 @@ export function buildFasteners(params, kin) {
     const zTop = kin.tableBottomZ;
     const zDeckNutTop = kin.rearAccessBay.zDeckNutTop; // Underside captive hex-nut bearing ceiling in 01_water_sump_base.stl
     const zDeckNutBot = zDeckNutTop - spec.nutH;
-    const cs = kin.cframeSaddle;
-    const chHW = Math.max(2.3, kin.boltHoleR + 0.1);
-    const zSadSeat = zTop + Math.min(cs.height - 2.4, (cs.crossBoltZ - zTop) + chHW); // Counterbore floor in 03c
-    const zRightSeat = zTop + Math.max(2.0, cs.flangeH - 3.0);                        // Counterbore floor in 03d
+    const cm = kin.cframeMortise;
 
     const deckNutMesh = buildNutMesh(bDia, { nyloc: false, hexRot: 0 });
-    const sadBoltLen = Math.ceil(((zSadSeat - zDeckNutBot) + 2.0) / 5) * 5;
-    const rightBoltLen = Math.max(16, Math.ceil(((zRightSeat - zDeckNutBot) + 2.0) / 5) * 5);
-    const sadBoltMesh = buildHexBoltMesh(bDia, sadBoltLen, { hexRot: 0 });
-    const rightBoltMesh = buildHexBoltMesh(bDia, rightBoltLen, { hexRot: 0 });
 
-    kin.cframeMountBolts.forEach((b, idx) => {
-      const isRightClamp = idx === 1 || idx === 3;
-      const zSeat = isRightClamp ? zRightSeat : zSadSeat;
-      const bLen = isRightClamp ? rightBoltLen : sadBoltLen;
-      parts.push(makeBoltPart(
-        `ref_deck_mount_bolt_${idx + 1}`,
-        `Rear Deck Saddle Mount Hex Bolt #${idx + 1} (M${Math.round(bDia)}×${bLen})`,
-        isRightClamp ? rightBoltMesh : sadBoltMesh,
-        [b.x, b.y, zSeat],
-        ROT_NEG_Z,
-        [isRightClamp ? 58 : -18, 12, 42]
-      ));
-
-      parts.push(makeNutPart(
-        `ref_deck_mount_nut_${idx + 1}`,
-        `Rear Deck Underside Captive Hex Nut #${idx + 1} (M${Math.round(bDia)})`,
-        deckNutMesh,
-        [b.x, b.y, zDeckNutTop],
-        ROT_NEG_Z,
-        [0, 12, -52]
-      ));
-    });
-
-    // 7b. 3x Horizontal C-Frame Portal Saddle Cross-Bolts (heads flush inside spine +X hex pockets at motorMountFaceX!)
-    const xCrossHeadSeat = kin.motorMountFaceX; // spineInnerX + zFlangeStart
-    const crossNutMesh = buildNutMesh(bDia, { nyloc: true, hexRot: Math.PI / 6 });
-    cs.crossBolts.forEach((cb, idx) => {
-      const xNut = cb.throughLeftBridge ? cs.leftWingOuterX : cs.rearLeftOuterX;
-      const shankLen = Math.ceil(((xCrossHeadSeat - xNut) + spec.nylocH + 1.5) / 5) * 5;
-      const crossBoltMesh = buildHexBoltMesh(bDia, shankLen, { hexRot: Math.PI / 6 });
+    // 7a. 3x Horizontal Base-Integrated Mortise Cross-Bolts (heads bear on exterior right wall X = sumpRightOuterX,
+    //     threading straight through monolithic base walls & C-frame tenons into 3x top-drop captive M4 hex nuts!)
+    const xCrossHeadSeat = kin.sumpRightOuterX;
+    const captiveNutMesh = buildNutMesh(bDia, { nyloc: false, hexRot: 0 });
+    cm.crossBolts.forEach((cb, idx) => {
+      const shankLen = Math.ceil(((xCrossHeadSeat - (cb.nutX1 - spec.nutH)) + 2.5) / 5) * 5;
+      const crossBoltMesh = buildHexBoltMesh(bDia, shankLen, { hexRot: 0 });
 
       parts.push(makeBoltPart(
-        `ref_saddle_cross_bolt_${idx + 1}`,
-        `C-Frame Portal Cross-Bolt #${idx + 1} (M${Math.round(bDia)}×${shankLen})`,
+        `ref_mortise_cross_bolt_${idx + 1}`,
+        `Base-Integrated Mortise Cross-Bolt #${idx + 1} (M${Math.round(bDia)}×${shankLen})`,
         crossBoltMesh,
         [xCrossHeadSeat, cb.y, cb.z],
         ROT_NEG_X,
-        [52, 12, 14]
+        [58, 0, -10]
       ));
       parts.push(makeNutPart(
-        `ref_saddle_cross_nut_${idx + 1}`,
-        `C-Frame Portal Cross Nyloc Nut #${idx + 1} (M${Math.round(bDia)})`,
-        crossNutMesh,
-        [xNut, cb.y, cb.z],
+        `ref_mortise_cross_nut_${idx + 1}`,
+        `Top-Drop Captive Mortise Hex Nut #${idx + 1} (M${Math.round(bDia)})`,
+        captiveNutMesh,
+        [cb.nutX1, cb.y, cb.z],
         ROT_NEG_X,
-        [-48, 12, 14]
+        [0, 0, 56]
       ));
     });
 
-    // 7c. 2x Slotted Motor Cradle Deck Mount Bolts + 2x Underside Captive Deck Hex Nuts
+    // 7b. 2x Slotted Motor Cradle Deck Mount Bolts + 2x Underside Captive Deck Hex Nuts
     const zCradleEarTop = zTop + 5.8;
     const cradleDeckLen = Math.ceil(((zCradleEarTop - zDeckNutBot) + 2.0) / 5) * 5;
     const cradleDeckBoltMesh = buildHexBoltMesh(bDia, cradleDeckLen, { hexRot: 0 });

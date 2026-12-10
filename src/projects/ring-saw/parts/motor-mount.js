@@ -392,9 +392,9 @@ export function buildMotorMount(params, kin) {
     const rMotClear = Math.max(kin.motorPulleyFlangeR + 6.5, 19.0);
     const y0 = Math.min(kin.pDrive.y - rDrvClear, bFrontTop.y - 6.0);
     const y1 = Math.max(kin.motorY + gt.motorSlotTravel + rMotClear + 2.0, bRearTop.y + 6.0);
-    // Keep bottom cleanly clear of 03d_cframe_right_clamp (top = tableBottomZ + flangeH)!
+    // Keep bottom cleanly clear of the flush rear base top deck (Z = tableBottomZ)!
     const z0 = Math.max(
-      kin.tableBottomZ + kin.cframeSaddle.flangeH + 1.6,
+      kin.tableBottomZ + 2.0,
       Math.min(kin.pDrive.z - Math.max(rDrvClear, rMotClear) - 1.5, bRearBot.z - 5.5)
     );
     const z1 = Math.min(

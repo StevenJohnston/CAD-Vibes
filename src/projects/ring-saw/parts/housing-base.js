@@ -1,8 +1,8 @@
 /**
  * Housing Base: 100% Seamless Monolithic Waterproof Water Sump (zero side wall holes!),
- * Integral Sump-Floor C-Frame Cradle Pedestals, 48-deg Corbelled Worktable Outrigger Wings,
- * Enclosed 4-Wall Hollow Dry Rear Fastener Access Bay (open bottom Z=0 access for maximum torsional rigidity,
- * 10 mm solid mounting deck & 6x underside captive M4 hex-nut traps for C-Frame Saddle & Motor Cradle),
+ * Deep 7.5 mm Integral Sump-Floor C-Frame Cradle Rails, 48-deg Corbelled Worktable Outrigger Wings,
+ * Stepped Bottom-Open Hollow Dry Rear Access Bay + Monolithic 32 mm Deep C-Frame Mortise Socket Block
+ * (with 3x top-drop captive M4 hex-nut pockets & 3x bridged horizontal cross-bolt channels — zero loose clamp brackets!),
  * 1-Piece Removable Slotted Worktable (with 45-deg top-drop-in throat seat & perimeter stiffening skirt),
  * and Top-Seated Flush Sump Drain Plug (Z >= 0.5 mm, zero workbench interference!).
  */
@@ -154,8 +154,8 @@ export function buildHousingBase(params, kin) {
   const parts = [];
 
   // =========================================================================
-  // 1. PRINTABLE: Seamless Zero-Hole Monolithic Water Sump, C-Frame Floor Cradles,
-  //    48-deg Corbelled Worktable Wings & Solid Dry Rear Chassis Pedestal
+  // 1. PRINTABLE: Seamless Zero-Hole Monolithic Water Sump, Deep Sump Floor Cradle Rails,
+  //    48-deg Corbelled Worktable Wings & Integrated Slotted/Cross-Bolted Rear Mortise Chassis
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
@@ -165,6 +165,10 @@ export function buildHousingBase(params, kin) {
     const yFront = kin.sumpOuterMinY;
     const yRear = kin.rearChassisOuterY;
     const tol = params.slidingClearance;
+    const cm = kin.cframeMortise;
+    const chHW = cm.chHW;
+    const nutHY = cm.nutSlotW * 0.5;
+    const [cb0, cb1, cb2] = cm.crossBolts;
 
     // Flush angled top-rim saddle notch bounds for Radially Aligned Under-Table Pinch-Bearing Bridge
     const tolY = tol / kin.pinchLow.cos;
@@ -172,7 +176,12 @@ export function buildHousingBase(params, kin) {
     const yNotchMaxBot = kin.pinchLow.backYAtSaddle + tolY;
     const yNotchMinTop = kin.pinchLow.frontYAtTop - tolY;
     const yNotchMaxTop = kin.pinchLow.backYAtTop + tolY;
-    const splitYs = [yNotchMinBot, yNotchMaxBot];
+    const splitYs = [
+      yNotchMinBot, yNotchMaxBot,
+      cb0.y - chHW, cb0.y + chHW,
+      cb1.y - chHW, cb1.y + chHW,
+      cb2.y - chHW, cb2.y + chHW
+    ];
 
     // Corbelled worktable wing geometry (strictly behind pinch-bridge notch, under worktable!)
     const tw = kin.tableWings;
@@ -200,22 +209,28 @@ export function buildHousingBase(params, kin) {
       makeCircle2D(footX1 - 8.5, footY1 - 14.0, kin.boltHoleR, 24)
     ];
 
-    // Enclosed 4-wall hollow dry rear fastener access bay (open at bottom Z = 0 .. zDeckBot for full nut access
-    // while keeping all 4 vertical walls continuous for maximum torsional/bending rigidity!)
+    // Strictly ordered Z-stack breakpoints for stepped rear bay + 32 mm deep mortise sockets + bridged cross-bolts!
     const bay = kin.rearAccessBay;
     const z0 = 0;
     const zFloor = kin.baseFloorZ;
     const sc = kin.sumpCradle;
     const zSeat = Math.max(zFloor + 2.0, sc.zSeat - 0.1);
     const zLipTop = sc.zLipTop;
-    const zSaddle = kin.pinchLow.saddleZ;
-    const zTop = kin.tableBottomZ;
+    const zMortiseBayCeil = cm.zMortiseBayCeil;
+    const zSlotFloor = cm.zSlotFloor;
+    const zNutSlotBot = cm.zNutSlotBot;
+    const zBoltBot = cm.zBoltBot;
+    const zBoltTop = cm.zBoltTop;
     const zDeckBot = bay.zDeckBot;
     const zDeckNutTop = bay.zDeckNutTop;
+    const zSaddle = kin.pinchLow.saddleZ;
+    const zTop = kin.tableBottomZ;
 
+    // 48-deg corbelled worktable wings complete their loft cleanly by zMortiseBayCeil so all upper
+    // mortise & horizontal bolt-channel layers have a 100% constant vertical outer profile!
     const wingOutMax = Math.max(xL - tw.leftX, tw.rightX - xR);
-    const corbelRise = Math.min(zSaddle - zLipTop - 4.0, Math.max(14.0, Math.ceil(wingOutMax * 1.12)));
-    const zWingBot = zSaddle - corbelRise;
+    const corbelRise = Math.min(zMortiseBayCeil - zLipTop - 3.0, Math.max(14.0, Math.ceil(wingOutMax * 1.12)));
+    const zWingBot = zMortiseBayCeil - corbelRise;
 
     // Closed outer body contours (exact same vertex count for clean 48-deg corbel loft!)
     const bodyBaseBuilt = buildSplitRoundedRect(xL, xR, yFront, yRear, 5.0, 5, splitYs, wingFlatOpts);
@@ -223,8 +238,10 @@ export function buildHousingBase(params, kin) {
     const bodyBasePoly = bodyBaseBuilt.poly;
     const bodyWingPoly = bodyWingBuilt.poly;
 
-    // Continuous 4-wall closed box cavity open strictly at Z = 0 up to the underside of the 10 mm deck (Z = zDeckBot)!
-    const rearBayCavityPoly = makeRoundedRect2D(
+    // Stepped bottom-open rear access bay cavities:
+    //   - Lower bay [0 .. zMortiseBayCeil]: full-width enclosed hollow box (saves filament + open underside access!)
+    //   - Upper motor bay [zMortiseBayCeil .. zDeckBot]: strictly inset rear-left chamber directly under 11_motor_rear_cradle!
+    const fullBayPoly = makeRoundedRect2D(
       0.5 * (bay.minX + bay.maxX),
       0.5 * (bay.minY + bay.maxY),
       bay.maxX - bay.minX,
@@ -232,10 +249,148 @@ export function buildHousingBase(params, kin) {
       bay.cornerR,
       4
     );
+    const motorBayPoly = makeRoundedRect2D(
+      0.5 * (bay.motorMinX + bay.motorMaxX),
+      0.5 * (bay.motorMinY + bay.motorMaxY),
+      bay.motorMaxX - bay.motorMinX,
+      bay.motorMaxY - bay.motorMinY,
+      bay.motorCornerR,
+      4
+    );
+
+    // Helper: CCW rectangle [x0, x1] x [y0, y1] with exact collinear split vertices on right/left edges!
+    const makeSplitRect = (rx0, rx1, ry0, ry1, rYs = [], lYs = []) => {
+      const rSorted = rYs.filter(y => y > ry0 + 1e-4 && y < ry1 - 1e-4).sort((a, b) => a - b);
+      const lSorted = lYs.filter(y => y > ry0 + 1e-4 && y < ry1 - 1e-4).sort((a, b) => b - a);
+      return ensureCCW2D([
+        { x: rx0, y: ry0 },
+        { x: rx1, y: ry0 },
+        ...rSorted.map(y => ({ x: rx1, y })),
+        { x: rx1, y: ry1 },
+        { x: rx0, y: ry1 },
+        ...lSorted.map(y => ({ x: rx0, y }))
+      ]);
+    };
+
+    const sX0 = cm.spineSlotX0;
+    const sX1 = cm.spineSlotX1;
+    const sY0 = cm.spineSlotMinY;
+    const sY1 = cm.spineSlotMaxY;
+    const lX0 = cm.leftSlotX0;
+    const lX1 = cm.leftSlotX1;
+    const lY0 = cm.leftSlotMinY;
+    const lY1 = cm.leftSlotMaxY;
+    const n0X0 = cm.leftNutX0;
+    const n0X1 = cm.leftNutX1;
+    const n0TipX = cm.leftTipX0;
+    const n1X0 = cm.spineNutX0;
+    const n1X1 = cm.spineNutX1;
+    const n1TipX = cm.spineTipX0;
+
+    const allBoltYs = [cb0.y - chHW, cb0.y + chHW, cb1.y - chHW, cb1.y + chHW, cb2.y - chHW, cb2.y + chHW];
+    const b0Ys = [cb0.y - chHW, cb0.y + chHW];
+    const b1Ys = [cb1.y - chHW, cb1.y + chHW];
+    const b2Ys = [cb2.y - chHW, cb2.y + chHW];
+
+    // Deep vertical C-frame mortise pockets + 3x top-drop captive M4 hex-nut pockets (exact split vertices!)
+    const spineSlotPoly = makeSplitRect(sX0, sX1, sY0, sY1, allBoltYs, allBoltYs);
+    const leftSlotPoly = makeSplitRect(lX0, lX1, lY0, lY1, b0Ys, b0Ys);
+    const nut0Poly = makeSplitRect(n0X0, n0X1, cb0.y - nutHY, cb0.y + nutHY, b0Ys, b0Ys);
+    const nut1Poly = makeSplitRect(n1X0, n1X1, cb1.y - nutHY, cb1.y + nutHY, b1Ys, b1Ys);
+    const nut2Poly = makeSplitRect(n1X0, n1X1, cb2.y - nutHY, cb2.y + nutHY, b2Ys, b2Ys);
+    const nutSlots = [nut0Poly, nut1Poly, nut2Poly];
+
+    // Horizontal bolt-band [zBoltBot .. zBoltTop] geometry:
+    //   - `bodyBoltedPoly`: main outer perimeter indented cleanly through all 3 bolt passages, both mortise slots,
+    //     all 3 nut pockets, and 3x blind thread-tip clearance recesses!
+    //   - `cheekIsland1` & `cheekIsland2`: solid right-cheek vertical pillars bridging between bolts #0-#1 and #1-#2!
+    const rightBeforeB0 = bodyWingBuilt.rightSplits.filter(p => p.y <= cb0.y - chHW + 1e-4);
+    const rightAfterB2 = bodyWingBuilt.rightSplits.filter(p => p.y >= cb2.y + chHW - 1e-4);
+    const boltDetour = [
+      // Enter right exterior wall at (xR, cb0.y - chHW) -> Spine Slot -> Center Web -> Left Bridge Slot -> Nut #0 -> Blind Tip #0!
+      { x: sX1, y: cb0.y - chHW },
+      { x: sX1, y: sY0 },
+      { x: sX0, y: sY0 },
+      { x: sX0, y: cb0.y - chHW },
+      { x: lX1, y: cb0.y - chHW },
+      { x: lX1, y: lY0 },
+      { x: lX0, y: lY0 },
+      { x: lX0, y: cb0.y - chHW },
+      { x: n0X1, y: cb0.y - chHW },
+      { x: n0X1, y: cb0.y - nutHY },
+      { x: n0X0, y: cb0.y - nutHY },
+      { x: n0X0, y: cb0.y - chHW },
+      { x: n0TipX, y: cb0.y - chHW },
+      { x: n0TipX, y: cb0.y + chHW },
+      { x: n0X0, y: cb0.y + chHW },
+      { x: n0X0, y: cb0.y + nutHY },
+      { x: n0X1, y: cb0.y + nutHY },
+      { x: n0X1, y: cb0.y + chHW },
+      { x: lX0, y: cb0.y + chHW },
+      { x: lX0, y: lY1 },
+      { x: lX1, y: lY1 },
+      { x: lX1, y: cb0.y + chHW },
+      { x: sX0, y: cb0.y + chHW },
+      // Mid Spine Bolt #1 -> Nut #1 -> Blind Tip #1
+      { x: sX0, y: cb1.y - chHW },
+      { x: n1X1, y: cb1.y - chHW },
+      { x: n1X1, y: cb1.y - nutHY },
+      { x: n1X0, y: cb1.y - nutHY },
+      { x: n1X0, y: cb1.y - chHW },
+      { x: n1TipX, y: cb1.y - chHW },
+      { x: n1TipX, y: cb1.y + chHW },
+      { x: n1X0, y: cb1.y + chHW },
+      { x: n1X0, y: cb1.y + nutHY },
+      { x: n1X1, y: cb1.y + nutHY },
+      { x: n1X1, y: cb1.y + chHW },
+      { x: sX0, y: cb1.y + chHW },
+      // Rear Spine Bolt #2 -> Nut #2 -> Blind Tip #2 -> exit back to (xR, cb2.y + chHW)
+      { x: sX0, y: cb2.y - chHW },
+      { x: n1X1, y: cb2.y - chHW },
+      { x: n1X1, y: cb2.y - nutHY },
+      { x: n1X0, y: cb2.y - nutHY },
+      { x: n1X0, y: cb2.y - chHW },
+      { x: n1TipX, y: cb2.y - chHW },
+      { x: n1TipX, y: cb2.y + chHW },
+      { x: n1X0, y: cb2.y + chHW },
+      { x: n1X0, y: cb2.y + nutHY },
+      { x: n1X1, y: cb2.y + nutHY },
+      { x: n1X1, y: cb2.y + chHW },
+      { x: sX0, y: cb2.y + chHW },
+      { x: sX0, y: sY1 },
+      { x: sX1, y: sY1 },
+      { x: sX1, y: cb2.y + chHW }
+    ];
+    const bodyBoltedPoly = ensureCCW2D([
+      ...bodyWingBuilt.br,
+      ...rightBeforeB0,
+      ...boltDetour,
+      ...rightAfterB2,
+      ...bodyWingBuilt.tr,
+      ...bodyWingBuilt.tl,
+      ...bodyWingBuilt.leftSplits,
+      ...bodyWingBuilt.bl
+    ]);
+    const cheekIsland1 = makeSplitRect(sX1, xR, cb0.y + chHW, cb1.y - chHW);
+    const cheekIsland2 = makeSplitRect(sX1, xR, cb1.y + chHW, cb2.y - chHW);
+
+    // Exact 10 horizontal bolt-channel floor (+Z at zBoltBot) & bridged ceiling (-Z at zBoltTop) quads!
+    const boltChannelCaps = [
+      makeSplitRect(sX1, xR, cb0.y - chHW, cb0.y + chHW),       // Right cheek #0
+      makeSplitRect(sX1, xR, cb1.y - chHW, cb1.y + chHW),       // Right cheek #1
+      makeSplitRect(sX1, xR, cb2.y - chHW, cb2.y + chHW),       // Right cheek #2
+      makeSplitRect(lX1, sX0, cb0.y - chHW, cb0.y + chHW),      // Center web #0
+      makeSplitRect(n0X1, lX0, cb0.y - chHW, cb0.y + chHW),     // Left cheek #0
+      makeSplitRect(n0TipX, n0X0, cb0.y - chHW, cb0.y + chHW),  // Blind tip #0
+      makeSplitRect(n1X1, sX0, cb1.y - chHW, cb1.y + chHW),     // Inner cheek #1
+      makeSplitRect(n1TipX, n1X0, cb1.y - chHW, cb1.y + chHW),  // Blind tip #1
+      makeSplitRect(n1X1, sX0, cb2.y - chHW, cb2.y + chHW),     // Inner cheek #2
+      makeSplitRect(n1TipX, n1X0, cb2.y - chHW, cb2.y + chHW)   // Blind tip #2
+    ];
 
     // 3-tier unbroken waterproof sump interior cavity:
     //   - Lower tier [zFloor .. zSeat]: integral floor cradle pedestals under BOTH C-frame plates at P2!
-    //   - Lip tier [zSeat .. zLipTop]: 4 mm lateral anti-shift shoulders hugging outer faces of both plates!
+    //   - Lip tier [zSeat .. zLipTop]: deep 7.5 mm lateral anti-shift cheeks hugging outer faces of both plates!
     //   - Upper tier [zLipTop .. zTop]: full unobstructed wet sump!
     const cy0 = sc.yMin;
     const cy1 = sc.yMax;
@@ -276,8 +431,6 @@ export function buildHousingBase(params, kin) {
     ]);
 
     // Upper rim polygons above zSaddle (Z = zSaddle .. zTop) with matching angled saddle-notch loft:
-    //   1) Front U-wall (yFront .. yNotchMinBot -> yNotchMinTop)
-    //   2) Rear U-wall + Corbelled Worktable Wings + 100% SOLID Dry Rear Pedestal Deck (yNotchMaxBot -> yNotchMaxTop .. yRear)
     const makeFrontRimPoly = (yNMin) => ensureCCW2D([
       ...bodyWingBuilt.br,
       { x: xR, y: yNMin },
@@ -291,8 +444,6 @@ export function buildHousingBase(params, kin) {
     const frontRimPolyBot = makeFrontRimPoly(yNotchMinBot);
     const frontRimPolyTop = makeFrontRimPoly(yNotchMinTop);
 
-    // Extract wing outer splits strictly above yNotchMaxBot so rearDeckPolyBot matches bodyWingPoly vertex-for-vertex,
-    // and shift only the notch-edge vertices at zTop to yNotchMaxTop for a 1-to-1 watertight angled loft!
     const rightRearPtsBot = bodyWingBuilt.rightSplits.filter(p => p.y >= yNotchMaxBot - 1e-4);
     const leftRearPtsBot = bodyWingBuilt.leftSplits.filter(p => p.y >= yNotchMaxBot - 1e-4);
     const rightRearPtsTop = rightRearPtsBot.map((p, idx) => idx === 0 ? { x: p.x, y: yNotchMaxTop } : p);
@@ -332,57 +483,104 @@ export function buildHousingBase(params, kin) {
     // Top-seated flush floor drain port in open front-left sump corner (strictly clear of Left Axle Bridge!)
     const drainHolePoly = makeCircle2D(kin.drainPort.x, kin.drainPort.y, kin.drainPort.boreR, 32);
 
-    // 6x M4 through-bores + UNDERSIDE captive hex-nut pockets in the 10 mm rear mounting deck slab
-    // (100% accessible from the open bottom of the enclosed 4-wall rear structural box!):
-    //   - 4x anchoring 03c_cframe_portal_saddle.stl & 03d_cframe_right_clamp.stl (wide-stance portal mount!)
-    //   - 2x anchoring 11_motor_rear_cradle.stl (slotted ±3.0 mm Y-travel!)
-    const allDeckBolts = [...kin.cframeMountBolts, ...kin.motorCradleBolts];
-    const deckBoltHoles = allDeckBolts.map(b => makeCircle2D(b.x, b.y, kin.boltHoleR, 24));
-    const deckNutHoles = allDeckBolts.map(b => makeHex2D(b.x, b.y, kin.boltHexAF));
+    // 2x M4 through-bores + UNDERSIDE captive hex-nut pockets for 11_motor_rear_cradle.stl
+    // (100% accessible from the open bottom of the stepped rear-left access bay!)
+    const deckBoltHoles = kin.motorCradleBolts.map(b => makeCircle2D(b.x, b.y, kin.boltHoleR, 24));
+    const deckNutHoles = kin.motorCradleBolts.map(b => makeHex2D(b.x, b.y, kin.boltHexAF));
 
-    // Layer 0 [0 .. zFloor]: Stabilizer foot flange + 4 bench holes + sump drain hole + bottom-open rear access bay
-    mb.addTriangulatedZ(baseFootPoly, [...footHoles, drainHolePoly, rearBayCavityPoly], z0, false);
+    // ---- Z-STACK ASSEMBLY (100% Watertight, Zero T-Junctions!) ----
+
+    // Layer 0 [0 .. zFloor]: Stabilizer foot flange + 4 bench holes + sump drain hole + bottom-open lower rear bay
+    mb.addTriangulatedZ(baseFootPoly, [...footHoles, drainHolePoly, fullBayPoly], z0, false);
     mb.addWallLoop(baseFootPoly, z0, zFloor, false);
     footHoles.forEach(h => mb.addWallLoop(h, z0, zFloor, true));
     mb.addWallLoop(drainHolePoly, z0, zFloor, true);
 
-    // Top of Layer 0 outside bodyBasePoly + sump interior floor (rearBayCavityPoly continues seamlessly up to zDeckBot!)
+    // Top of Layer 0 outside bodyBasePoly + sump interior floor
     mb.addTriangulatedZ(baseFootPoly, [bodyBasePoly, ...footHoles], zFloor, true);
     mb.addTriangulatedZ(sumpBaseBuilt.poly, [drainHolePoly], zFloor, true);
 
-    // Continuous 4-wall enclosed rear hollow bay inner wall [z0 .. zDeckBot] + downward-facing deck ceiling with 6x nut traps!
-    mb.addWallLoop(rearBayCavityPoly, z0, zDeckBot, true);
-    mb.addTriangulatedZ(rearBayCavityPoly, deckNutHoles, zDeckBot, false);
+    // Continuous 4-wall lower hollow rear bay [z0 .. zMortiseBayCeil] -> steps to inset motor-cradle upper bay!
+    mb.addWallLoop(fullBayPoly, z0, zMortiseBayCeil, true);
+    mb.addTriangulatedZ(fullBayPoly, [motorBayPoly], zMortiseBayCeil, false);
+    mb.addWallLoop(motorBayPoly, zMortiseBayCeil, zDeckBot, true);
+    mb.addTriangulatedZ(motorBayPoly, deckNutHoles, zDeckBot, false);
 
-    // Layer 1a [zFloor .. zSeat]: Seamless sump walls + enclosed rear box + sump floor cradle pedestals under P2
+    // Layer 1a [zFloor .. zSeat]: Seamless sump walls + sump floor cradle pedestals under P2
     mb.addWallLoop(bodyBasePoly, zFloor, zSeat, false);
     mb.addWallLoop(sumpBaseBuilt.poly, zFloor, zSeat, true);
     mb.addTriangulatedZ(leftSeatPoly, [], zSeat, true);
     mb.addTriangulatedZ(rightSeatPoly, [], zSeat, true);
 
-    // Layer 1b [zSeat .. zLipTop]: Lateral anti-shift cradle shoulders hugging outer faces of both C-frame plates
+    // Layer 1b [zSeat .. zLipTop]: Deep 7.5 mm lateral anti-shift cradle cheeks hugging both C-frame plates
     mb.addWallLoop(bodyBasePoly, zSeat, zLipTop, false);
     mb.addWallLoop(sumpLipBuilt.poly, zSeat, zLipTop, true);
     mb.addTriangulatedZ(leftLipTopPoly, [], zLipTop, true);
     mb.addTriangulatedZ(rightLipTopPoly, [], zLipTop, true);
 
-    // Layer 1c [zLipTop .. zWingBot]: Straight full-width wet sump walls & enclosed rear structural box below corbelled wings
+    // Layer 1c [zLipTop .. zWingBot]: Straight full-width wet sump walls below corbelled wings
     mb.addWallLoop(bodyBasePoly, zLipTop, zWingBot, false);
     mb.addWallLoop(sumpFullBuilt.poly, zLipTop, zWingBot, true);
 
-    // Layer 1d [zWingBot .. zSaddle]: 48-deg support-free corbel loft expanding left/right worktable wings!
-    addLoftWallLoop(mb, bodyBasePoly, bodyWingPoly, zWingBot, zSaddle, false);
-    mb.addWallLoop(sumpFullBuilt.poly, zWingBot, zSaddle, true);
+    // Layer 1d [zWingBot .. zMortiseBayCeil]: 48-deg support-free corbel loft expanding left/right worktable wings!
+    addLoftWallLoop(mb, bodyBasePoly, bodyWingPoly, zWingBot, zMortiseBayCeil, false);
+    mb.addWallLoop(sumpFullBuilt.poly, zWingBot, zMortiseBayCeil, true);
+
+    // Layer 2a [zMortiseBayCeil .. zSlotFloor]: Solid 6.0 mm mortise floor block under BOTH C-frame sockets
+    mb.addWallLoop(bodyWingPoly, zMortiseBayCeil, zSlotFloor, false);
+    mb.addWallLoop(sumpFullBuilt.poly, zMortiseBayCeil, zSlotFloor, true);
+
+    // Step at zSlotFloor: BOTH 32 mm deep C-frame mortise sockets open UPWARD (+Z)!
+    mb.addTriangulatedZ(spineSlotPoly, [], zSlotFloor, true);
+    mb.addTriangulatedZ(leftSlotPoly, [], zSlotFloor, true);
+
+    // Layer 2b [zSlotFloor .. zNutSlotBot]: Deep mortise walls below captive hex-nut drop slots
+    mb.addWallLoop(bodyWingPoly, zSlotFloor, zNutSlotBot, false);
+    mb.addWallLoop(sumpFullBuilt.poly, zSlotFloor, zNutSlotBot, true);
+    mb.addWallLoop(spineSlotPoly, zSlotFloor, zNutSlotBot, true);
+    mb.addWallLoop(leftSlotPoly, zSlotFloor, zNutSlotBot, true);
+
+    // Step at zNutSlotBot: 3x top-drop anti-rotation captive M4 hex-nut pockets open UPWARD (+Z)!
+    nutSlots.forEach(np => mb.addTriangulatedZ(np, [], zNutSlotBot, true));
+
+    // Layer 2c [zNutSlotBot .. zBoltBot]: Mortise walls + nut drop pockets below horizontal cross-bolt channels
+    mb.addWallLoop(bodyWingPoly, zNutSlotBot, zBoltBot, false);
+    mb.addWallLoop(sumpFullBuilt.poly, zNutSlotBot, zBoltBot, true);
+    mb.addWallLoop(spineSlotPoly, zNutSlotBot, zBoltBot, true);
+    mb.addWallLoop(leftSlotPoly, zNutSlotBot, zBoltBot, true);
+    nutSlots.forEach(np => mb.addWallLoop(np, zNutSlotBot, zBoltBot, true));
+
+    // Step at zBoltBot: 3x horizontal M4 cross-bolt channels + blind tip reliefs open UPWARD (+Z)!
+    boltChannelCaps.forEach(cap => mb.addTriangulatedZ(cap, [], zBoltBot, true));
+
+    // Layer 2d [zBoltBot .. zBoltTop]: 4.6 mm tall bridged horizontal cross-bolt band (main body + 2 right-cheek pillars!)
+    mb.addWallLoop(bodyBoltedPoly, zBoltBot, zBoltTop, false);
+    mb.addWallLoop(cheekIsland1, zBoltBot, zBoltTop, false);
+    mb.addWallLoop(cheekIsland2, zBoltBot, zBoltTop, false);
+    mb.addWallLoop(sumpFullBuilt.poly, zBoltBot, zBoltTop, true);
+
+    // Step at zBoltTop: 4.6 mm bridged bolt-channel ceilings close cleanly (-Z, zero supports!)
+    boltChannelCaps.forEach(cap => mb.addTriangulatedZ(cap, [], zBoltTop, false));
+
+    // Layer 2e [zBoltTop .. zSaddle]: Upper continuous monolithic mortise block + nut drop slots!
+    mb.addWallLoop(bodyWingPoly, zBoltTop, zSaddle, false);
+    mb.addWallLoop(sumpFullBuilt.poly, zBoltTop, zSaddle, true);
+    mb.addWallLoop(spineSlotPoly, zBoltTop, zSaddle, true);
+    mb.addWallLoop(leftSlotPoly, zBoltTop, zSaddle, true);
+    nutSlots.forEach(np => mb.addWallLoop(np, zBoltTop, zSaddle, true));
 
     // Horizontal saddle floors at Z = zSaddle (left & right notches for under-table pinch bridge!)
     mb.addTriangulatedZ(leftSaddleFloor, [], zSaddle, true);
     mb.addTriangulatedZ(rightSaddleFloor, [], zSaddle, true);
 
-    // Layer 2 [zSaddle .. zTop]: Angled-saddle front rim + winged rear mounting deck rim
+    // Layer 3 [zSaddle .. zTop]: Angled-saddle front rim + winged rear mortise deck rim
     addLoftWallLoop(mb, frontRimPolyBot, frontRimPolyTop, zSaddle, zTop, false);
     addLoftWallLoop(mb, rearDeckPolyBot, rearDeckPolyTop, zSaddle, zTop, false);
+    mb.addWallLoop(spineSlotPoly, zSaddle, zTop, true);
+    mb.addWallLoop(leftSlotPoly, zSaddle, zTop, true);
+    nutSlots.forEach(np => mb.addWallLoop(np, zSaddle, zTop, true));
 
-    // 6x through-deck M4 bolt bores stepping down to UNDERSIDE captive hex-nut pockets (clamps 6.2 mm solid PETG!)
+    // 2x through-deck M4 motor-cradle bolt bores stepping down to UNDERSIDE captive hex-nut pockets
     deckBoltHoles.forEach((h, i) => {
       const hex = deckNutHoles[i];
       mb.addWallLoop(hex, zDeckBot, zDeckNutTop, true);
@@ -390,14 +588,14 @@ export function buildHousingBase(params, kin) {
       mb.addWallLoop(h, zDeckNutTop, zTop, true);
     });
 
-    // Top deck caps at Z = tableBottomZ (6 crisp M4 through-bores on flat top mounting deck!)
+    // Top deck caps at Z = tableBottomZ (2 deep C-frame mortise slots + 3 top-drop M4 nut pockets + 2 motor cradle bores!)
     mb.addTriangulatedZ(frontRimPolyTop, [], zTop, true);
-    mb.addTriangulatedZ(rearDeckPolyTop, deckBoltHoles, zTop, true);
+    mb.addTriangulatedZ(rearDeckPolyTop, [spineSlotPoly, leftSlotPoly, ...nutSlots, ...deckBoltHoles], zTop, true);
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
       id: 'housing_sump_base',
-      name: 'Seamless Waterproof Sump, Corbelled Table Wings & Bottom-Open Rear Box Bay',
+      name: 'Seamless Waterproof Sump, Corbelled Table Wings & Integrated Slotted Rear Mortise Base',
       category: 'chassis',
       filename: '01_water_sump_base.stl',
       mesh: mb,
@@ -407,7 +605,7 @@ export function buildHousingBase(params, kin) {
       cutawayGroup: true,
       assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
       explodedOffset: [0, 0, -34],
-      printOrientationNote: 'PETG Basic — White (30106). Print flat on Z=0 (5 perimeters, 5 bottom layers, 30% gyroid, slow outer walls for 100% leak-proof sump fusion; enable Tree Supports — On Build Plate Only under the bottom-open rear fastener-access bay ceiling, which snaps right out the open bottom!). Enclosed 4-wall structural rear box houses 6× underside captive M4 hex-nut pockets clamping 6.2 mm of solid rear deck for C-frame saddle & motor cradle.'
+      printOrientationNote: 'PETG Basic — White (30106). Print flat on Z=0 (5 perimeters, 5 bottom layers, 30% gyroid, slow outer walls for 100% leak-proof sump fusion; enable Tree Supports — On Build Plate Only under the bottom-open rear access bay ceiling, which snaps right out the open bottom!). Features monolithic 32 mm deep vertical mortise sockets for BOTH C-frame plates, 3× top-drop captive M4 hex-nut slots, 3× 4.6 mm bridged horizontal cross-bolt channels (zero supports!), and deep 7.5 mm sump floor cradle rails under P2.'
     }));
   }
 

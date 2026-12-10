@@ -1878,213 +1878,219 @@ function buildTestSection5BladeGuides(params, kin) {
 }
 
 // =========================================================================
-// T6 · C-Frame Portal Base Saddle, Clamping Joint & Flush Drain Seal Kit
+// T6 · Monolithic Slotted C-Frame Mortise Socket, Cross-Bolt & Drain Seal Kit
 // =========================================================================
 function buildTestSection6PortalSaddle(params, kin) {
   const items = [];
   const subParts = [];
-  const cs = kin.cframeSaddle;
+  const cm = kin.cframeMortise;
   const tol = params.slidingClearance;
-  const sliceLenY = 24.0;
+  const chHW = cm.chHW;
+  const nutHY = cm.nutSlotW * 0.5;
+  const slotDepth = Math.min(26.0, cm.slotDepth); // Compact 26 mm test depth (~30 min print!) with exact clearances & cross-bolt!
+  const floorH = 6.0;
+  const totalH = floorH + slotDepth;
+  const crossZ = floorH + slotDepth * 0.5;
+  const zNutBot = crossZ - (kin.boltHexAF / Math.sqrt(3) + 0.15);
+  const zBoltBot = crossZ - chHW;
+  const zBoltTop = crossZ + chHW;
+
+  const sliceLenY = 26.0;
   const y0 = -sliceLenY * 0.5;
   const y1 = +sliceLenY * 0.5;
-  const chHW = Math.max(2.3, kin.boltHoleR + 0.1);
-  const crossY = -4.5;
-  const deckBoltY = +6.0;
+  const slotY0 = y0 + 5.0;
+  const slotY1 = y1 - 5.0;
+  const crossY = 0;
 
-  const xRight = kin.spineInnerX - tol;
-  const xBridgeIn = kin.leftBridgeInnerX + tol;
-  const xBridgeOut = kin.leftBridgeOuterX - tol;
-  const xLeftWing = cs.leftWingOuterX;
-  const rcX0 = kin.spineOuterX + tol;
-  const rcX1 = cs.rightWingOuterX;
+  const sX0 = cm.spineSlotX0;
+  const sX1 = cm.spineSlotX1;
+  const lX0 = cm.leftSlotX0;
+  const lX1 = cm.leftSlotX1;
+  const n0X0 = cm.leftNutX0;
+  const n0X1 = cm.leftNutX1;
+  const n0TipX = cm.leftTipX0;
+  const baseX0 = n0TipX - 4.5;
+  const baseX1 = kin.sumpRightOuterX;
+  const baseY0 = y0 - 15.0; // Front extension for Ø10 mm flush drain port test!
+  const baseY1 = y1;
+  const drainY = baseY0 + 8.0;
 
-  const dbLeftX = kin.leftBridgeOuterX - 6.5;
-  const dbRightX = kin.spineOuterX + 6.0;
-  const floorH = kin.rearAccessBay.deckThick;
-  const baseY0 = y0 - 16.0;
-  const boltLocalZ = cs.crossBoltZ - kin.tableBottomZ;
+  const makeSplitRect = (rx0, rx1, ry0, ry1, rYs = [], lYs = []) => {
+    const rSorted = rYs.filter(y => y > ry0 + 1e-4 && y < ry1 - 1e-4).sort((a, b) => a - b);
+    const lSorted = lYs.filter(y => y > ry0 + 1e-4 && y < ry1 - 1e-4).sort((a, b) => b - a);
+    return ensureCCW2D([
+      { x: rx0, y: ry0 },
+      { x: rx1, y: ry0 },
+      ...rSorted.map(y => ({ x: rx1, y })),
+      { x: rx1, y: ry1 },
+      { x: rx0, y: ry1 },
+      ...lSorted.map(y => ({ x: rx0, y }))
+    ]);
+  };
 
-  // 1. Mini Rear Deck & Sump Drain Base Coupon (exact rear-deck thickness + underside captive hex pockets!)
+  // 1. Mini Monolithic Slotted Mortise Base & Sump Drain Coupon
+  //    Exact twin mortise slots, top-drop captive M4 hex-nut pocket, bridged 4.6 mm horizontal cross-bolt channel,
+  //    and Ø10 mm flush sump drain port!
   {
     const mb = new ManifoldMeshBuilder();
-    const baseX0 = xLeftWing - 4.0;
-    const baseX1 = rcX1 + 4.0;
-    const baseY1 = y1 + 4.0;
-    const nutDepth = kin.rearAccessBay.nutPocketD;
+    const bYs = [crossY - chHW, crossY + chHW];
 
-    const basePoly = makeRoundedRect2D(
-      0.5 * (baseX0 + baseX1),
-      0.5 * (baseY0 + baseY1),
-      baseX1 - baseX0,
-      baseY1 - baseY0,
-      4.0,
-      5
-    );
-    const bL = makeCircle2D(dbLeftX, deckBoltY, kin.boltHoleR, 24);
-    const bR = makeCircle2D(dbRightX, deckBoltY, kin.boltHoleR, 24);
-    const hexL = makeHex2D(dbLeftX, deckBoltY, kin.boltHexAF);
-    const hexR = makeHex2D(dbRightX, deckBoltY, kin.boltHexAF);
-    const drainHole = makeCircle2D(0, baseY0 + 8.5, kin.drainPort.boreR, 32);
+    const baseSolidOuter = makeSplitRect(baseX0, baseX1, baseY0, baseY1, bYs, []);
+    const spineSlot = makeSplitRect(sX0, sX1, slotY0, slotY1, bYs, bYs);
+    const leftSlot = makeSplitRect(lX0, lX1, slotY0, slotY1, bYs, bYs);
+    const nutSlot = makeSplitRect(n0X0, n0X1, crossY - nutHY, crossY + nutHY, bYs, bYs);
+    const drainHole = makeCircle2D(0, drainY, kin.drainPort.boreR, 32);
 
-    addStackedZLayers(mb, [
-      { zLow: 0, zHigh: nutDepth, outer: basePoly, holes: [hexL, hexR, drainHole] },
-      { zLow: nutDepth, zHigh: floorH, outer: basePoly, holes: [bL, bR, drainHole] }
+    const baseBoltedOuter = ensureCCW2D([
+      { x: baseX0, y: baseY0 },
+      { x: baseX1, y: baseY0 },
+      { x: baseX1, y: crossY - chHW },
+      { x: sX1, y: crossY - chHW },
+      { x: sX1, y: slotY0 },
+      { x: sX0, y: slotY0 },
+      { x: sX0, y: crossY - chHW },
+      { x: lX1, y: crossY - chHW },
+      { x: lX1, y: slotY0 },
+      { x: lX0, y: slotY0 },
+      { x: lX0, y: crossY - chHW },
+      { x: n0X1, y: crossY - chHW },
+      { x: n0X1, y: crossY - nutHY },
+      { x: n0X0, y: crossY - nutHY },
+      { x: n0X0, y: crossY - chHW },
+      { x: n0TipX, y: crossY - chHW },
+      { x: n0TipX, y: crossY + chHW },
+      { x: n0X0, y: crossY + chHW },
+      { x: n0X0, y: crossY + nutHY },
+      { x: n0X1, y: crossY + nutHY },
+      { x: n0X1, y: crossY + chHW },
+      { x: lX0, y: crossY + chHW },
+      { x: lX0, y: slotY1 },
+      { x: lX1, y: slotY1 },
+      { x: lX1, y: crossY + chHW },
+      { x: sX0, y: crossY + chHW },
+      { x: sX0, y: slotY1 },
+      { x: sX1, y: slotY1 },
+      { x: sX1, y: crossY + chHW },
+      { x: baseX1, y: crossY + chHW },
+      { x: baseX1, y: baseY1 },
+      { x: baseX0, y: baseY1 }
     ]);
+
+    const boltCaps = [
+      makeSplitRect(sX1, baseX1, crossY - chHW, crossY + chHW),
+      makeSplitRect(lX1, sX0, crossY - chHW, crossY + chHW),
+      makeSplitRect(n0X1, lX0, crossY - chHW, crossY + chHW),
+      makeSplitRect(n0TipX, n0X0, crossY - chHW, crossY + chHW)
+    ];
+
+    // Layer 0 [0 .. floorH]: Solid base floor with drain port
+    mb.addTriangulatedZ(baseSolidOuter, [drainHole], 0, false);
+    mb.addWallLoop(baseSolidOuter, 0, floorH, false);
+    mb.addWallLoop(drainHole, 0, floorH, true);
+
+    // Step at floorH: BOTH mortise slots open UPWARD (+Z)!
+    mb.addTriangulatedZ(spineSlot, [], floorH, true);
+    mb.addTriangulatedZ(leftSlot, [], floorH, true);
+
+    // Layer 1 [floorH .. zNutBot]: Twin mortise slots below top-drop nut pocket
+    mb.addWallLoop(baseSolidOuter, floorH, zNutBot, false);
+    mb.addWallLoop(drainHole, floorH, zNutBot, true);
+    mb.addWallLoop(spineSlot, floorH, zNutBot, true);
+    mb.addWallLoop(leftSlot, floorH, zNutBot, true);
+
+    // Step at zNutBot: Top-drop captive M4 hex-nut pocket opens UPWARD (+Z)!
+    mb.addTriangulatedZ(nutSlot, [], zNutBot, true);
+
+    // Layer 2 [zNutBot .. zBoltBot]: Twin mortise slots + nut pocket below horizontal bolt passage
+    mb.addWallLoop(baseSolidOuter, zNutBot, zBoltBot, false);
+    mb.addWallLoop(drainHole, zNutBot, zBoltBot, true);
+    mb.addWallLoop(spineSlot, zNutBot, zBoltBot, true);
+    mb.addWallLoop(leftSlot, zNutBot, zBoltBot, true);
+    mb.addWallLoop(nutSlot, zNutBot, zBoltBot, true);
+
+    // Step at zBoltBot: Horizontal cross-bolt channel + blind tip relief open UPWARD (+Z)!
+    boltCaps.forEach(c => mb.addTriangulatedZ(c, [], zBoltBot, true));
+
+    // Layer 3 [zBoltBot .. zBoltTop]: Bridged 4.6 mm horizontal cross-bolt channel
+    mb.addWallLoop(baseBoltedOuter, zBoltBot, zBoltTop, false);
+    mb.addWallLoop(drainHole, zBoltBot, zBoltTop, true);
+
+    // Step at zBoltTop: Horizontal cross-bolt ceilings bridge cleanly closed (-Z)!
+    boltCaps.forEach(c => mb.addTriangulatedZ(c, [], zBoltTop, false));
+
+    // Layer 4 [zBoltTop .. totalH]: Upper monolithic mortise walls & top cap
+    mb.addWallLoop(baseSolidOuter, zBoltTop, totalH, false);
+    mb.addWallLoop(drainHole, zBoltTop, totalH, true);
+    mb.addWallLoop(spineSlot, zBoltTop, totalH, true);
+    mb.addWallLoop(leftSlot, zBoltTop, totalH, true);
+    mb.addWallLoop(nutSlot, zBoltTop, totalH, true);
+    mb.addTriangulatedZ(baseSolidOuter, [drainHole, spineSlot, leftSlot, nutSlot], totalH, true);
     mb.ensureOutwardWinding();
     items.push(mb);
 
     subParts.push(makeKitSubPart({
-      id: 't6_rear_deck_base',
-      name: 'Mini Rear Deck & Sump Drain Base',
+      id: 't6_mortise_base_coupon',
+      name: 'Mini Slotted Mortise Base & Sump Drain Coupon',
       mesh: mb,
       color: 0x334155,
       cutawayGroup: true,
       assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
-      explodedOffset: [0, 0, -10],
-      printOrientationNote: 'Houses 2× underside captive M4 hex-nut traps + working Ø10 mm flush drain port.'
+      explodedOffset: [0, 0, -14],
+      printOrientationNote: 'Houses twin mortise sockets, top-drop captive M4 hex-nut pocket, bridged 4.6 mm horizontal cross-bolt channel, and Ø10 mm flush drain port!'
     }));
   }
 
-  // 2. Short Portal Base Saddle Slice (bridged horizontal M4 cross-bolt channel!)
+  // 2. Right Spine Tenon Stub (18 mm) & Left Bridge Tenon Stub (7 mm) with 45° lead-in chamfers & deck shoulders!
   {
-    const mb = new ManifoldMeshBuilder();
-    const zB0 = Math.max(2.5, boltLocalZ - chHW);
-    const zB1 = Math.min(cs.height - 2.4, boltLocalZ + chHW);
-    const zTop = cs.height;
+    const tMinY = slotY0 + tol;
+    const tMaxY = slotY1 - tol;
+    const tBot = floorH + 0.5;
+    const tCh = 2.2;
+    const stubTopZ = totalH + 16.0;
+    const tenonProfile = ensureCCW2D([
+      { x: y0, y: totalH },
+      { x: tMinY, y: totalH },
+      { x: tMinY, y: tBot + tCh },
+      { x: tMinY + tCh, y: tBot },
+      { x: tMaxY - tCh, y: tBot },
+      { x: tMaxY, y: tBot + tCh },
+      { x: tMaxY, y: totalH },
+      { x: y1, y: totalH },
+      { x: y1, y: stubTopZ },
+      { x: y0, y: stubTopZ }
+    ]);
+    const boreHole = makeCircle2D(crossY, crossZ, kin.boltHoleR, 24);
 
-    const saddlePoly = ensureCCW2D([
-      { x: xLeftWing, y: y0 }, { x: xBridgeOut, y: y0 },
-      { x: xBridgeOut, y: crossY - chHW }, { x: xBridgeOut, y: crossY + chHW },
-      { x: xBridgeOut, y: y1 - 6.0 }, { x: xBridgeIn, y: y1 - 6.0 },
-      { x: xBridgeIn, y: crossY + chHW }, { x: xBridgeIn, y: crossY - chHW },
-      { x: xBridgeIn, y: y0 }, { x: xRight, y: y0 },
-      { x: xRight, y: crossY - chHW }, { x: xRight, y: crossY + chHW },
-      { x: xRight, y: y1 }, { x: xLeftWing, y: y1 },
-      { x: xLeftWing, y: crossY + chHW }, { x: xLeftWing, y: crossY - chHW }
-    ]);
-    const blkFL = ensureCCW2D([
-      { x: xLeftWing, y: y0 }, { x: xBridgeOut, y: y0 },
-      { x: xBridgeOut, y: crossY - chHW }, { x: xLeftWing, y: crossY - chHW }
-    ]);
-    const blkFC = ensureCCW2D([
-      { x: xBridgeIn, y: y0 }, { x: xRight, y: y0 },
-      { x: xRight, y: crossY - chHW }, { x: xBridgeIn, y: crossY - chHW }
-    ]);
-    const blkRear = ensureCCW2D([
-      { x: xLeftWing, y: crossY + chHW }, { x: xBridgeOut, y: crossY + chHW },
-      { x: xBridgeOut, y: y1 - 6.0 }, { x: xBridgeIn, y: y1 - 6.0 },
-      { x: xBridgeIn, y: crossY + chHW }, { x: xRight, y: crossY + chHW },
-      { x: xRight, y: y1 }, { x: xLeftWing, y: y1 }
-    ]);
-    const chFL = ensureCCW2D([
-      { x: xLeftWing, y: crossY - chHW }, { x: xBridgeOut, y: crossY - chHW },
-      { x: xBridgeOut, y: crossY + chHW }, { x: xLeftWing, y: crossY + chHW }
-    ]);
-    const chFC = ensureCCW2D([
-      { x: xBridgeIn, y: crossY - chHW }, { x: xRight, y: crossY - chHW },
-      { x: xRight, y: crossY + chHW }, { x: xBridgeIn, y: crossY + chHW }
-    ]);
-    const bL = makeCircle2D(dbLeftX, deckBoltY, kin.boltHoleR, 24);
-    const headL = makeCircle2D(dbLeftX, deckBoltY, 4.6, 26);
-
-    mb.addTriangulatedZ(saddlePoly, [bL], 0, false);
-    mb.addWallLoop(saddlePoly, 0, zB0, false);
-    mb.addWallLoop(bL, 0, zB0, true);
-    mb.addTriangulatedZ(chFL, [], zB0, true);
-    mb.addTriangulatedZ(chFC, [], zB0, true);
-    mb.addWallLoop(blkFL, zB0, zB1, false);
-    mb.addWallLoop(blkFC, zB0, zB1, false);
-    mb.addWallLoop(blkRear, zB0, zB1, false);
-    mb.addWallLoop(bL, zB0, zB1, true);
-    mb.addTriangulatedZ(chFL, [], zB1, false);
-    mb.addTriangulatedZ(chFC, [], zB1, false);
-    mb.addTriangulatedZ(headL, [bL], zB1, true);
-    mb.addWallLoop(saddlePoly, zB1, zTop, false);
-    mb.addWallLoop(headL, zB1, zTop, true);
-    mb.addTriangulatedZ(saddlePoly, [headL], zTop, true);
-    mb.ensureOutwardWinding();
-    items.push(mb);
-
-    subParts.push(makeKitSubPart({
-      id: 't6_portal_saddle_slice',
-      name: 'Portal Base Saddle Slice (Bridged Cross-Bolt)',
-      mesh: mb,
-      color: 0x0ea5e9,
-      cutawayGroup: true,
-      assemblyTransform: { position: [0, 0, floorH], rotation: [0, 0, 0] },
-      explodedOffset: [-10, 0, 14],
-      printOrientationNote: 'Toggle X-Ray to see the 4.6 mm bridged horizontal M4 cross-bolt channel passing right through!'
-    }));
-  }
-
-  // 3. Short Right Spine Clamp Slice
-  {
-    const mb = new ManifoldMeshBuilder();
-    const rcH = cs.flangeH;
-    const rcFloor = Math.max(2.0, rcH - 3.0);
-    const poly = makeRoundedRect2D(0.5 * (rcX0 + rcX1), 0, rcX1 - rcX0, sliceLenY, 2.0, 4);
-    const bR = makeCircle2D(dbRightX, deckBoltY, kin.boltHoleR, 24);
-    const headR = makeCircle2D(dbRightX, deckBoltY, 4.4, 26);
-    addStackedZLayers(mb, [
-      { zLow: 0, zHigh: rcFloor, outer: poly, holes: [bR] },
-      { zLow: rcFloor, zHigh: rcH, outer: poly, holes: [headR] }
-    ]);
-    mb.ensureOutwardWinding();
-    items.push(mb);
-
-    subParts.push(makeKitSubPart({
-      id: 't6_right_clamp_slice',
-      name: 'Right Spine Clamp Rail Slice',
-      mesh: mb,
-      color: 0x38bdf8,
-      assemblyTransform: { position: [0, 0, floorH], rotation: [0, 0, 0] },
-      explodedOffset: [20, 0, 14]
-    }));
-  }
-
-  // 4. Right Spine Base Stub & Left Bridge Base Stub
-  {
-    const stubH = 30.0;
-    const outerSp = makeRoundedRect2D(0, stubH * 0.5, sliceLenY, stubH, 2.5, 4);
-    const holeSp = makeCircle2D(crossY, boltLocalZ, kin.boltHoleR, 22);
-    const hexSp = makeHex2D(crossY, boltLocalZ, kin.boltHexAF);
     const mbSp = new ManifoldMeshBuilder();
-    addStackedZLayers(mbSp, [
-      { zLow: 0, zHigh: kin.zFlangeStart, outer: outerSp, holes: [holeSp] },
-      { zLow: kin.zFlangeStart, zHigh: kin.spineThick, outer: outerSp, holes: [hexSp] }
-    ]);
+    mbSp.addExtrudedPolygonWithHoles(tenonProfile, [boreHole], 0, kin.spineThick);
     mbSp.ensureOutwardWinding();
     items.push(mbSp);
 
     subParts.push(makeKitSubPart({
-      id: 't6_spine_base_stub',
-      name: 'Right Spine Base Stub (18 mm)',
+      id: 't6_spine_tenon_stub',
+      name: 'Right Spine Mortise Tenon Stub (18 mm)',
       mesh: mbSp,
-      color: 0x1e3a5f,
-      assemblyTransform: { position: [kin.spineInnerX, 0, floorH], rotation: SIDE_PROFILE_POS },
+      color: 0xb91c1c,
+      assemblyTransform: { position: [kin.spineInnerX, 0, 0], rotation: SIDE_PROFILE_POS },
       explodedOffset: [10, 0, 36]
     }));
 
-    const lbW = sliceLenY - 6.0 - tol;
-    const outerLb = makeRoundedRect2D(0, stubH * 0.5, lbW, stubH, 2.2, 4);
-    const holeLb = makeCircle2D(crossY - (y0 + lbW * 0.5), boltLocalZ, kin.boltHoleR, 22);
     const mbLb = new ManifoldMeshBuilder();
-    mbLb.addExtrudedPolygonWithHoles(outerLb, [holeLb], 0, kin.leftBridgeThick);
+    mbLb.addExtrudedPolygonWithHoles(tenonProfile, [boreHole], 0, kin.leftBridgeThick);
     mbLb.ensureOutwardWinding();
     items.push(mbLb);
 
     subParts.push(makeKitSubPart({
-      id: 't6_left_bridge_stub',
-      name: 'Left Axle Bridge Base Stub (7 mm)',
+      id: 't6_left_bridge_tenon_stub',
+      name: 'Left Axle Bridge Mortise Tenon Stub (7 mm)',
       mesh: mbLb,
-      color: 0x2563eb,
-      assemblyTransform: { position: [kin.leftBridgeOuterX, y0 + lbW * 0.5, floorH], rotation: SIDE_PROFILE_POS },
-      explodedOffset: [-14, 0, 36]
+      color: 0xdc2626,
+      assemblyTransform: { position: [kin.leftBridgeOuterX, 0, 0], rotation: SIDE_PROFILE_POS },
+      explodedOffset: [-12, 0, 36]
     }));
   }
 
-  // 5. Real Top-Seated Flush Sump Drain Plug + Ref Bolts/Nuts!
+  // 3. Real Top-Seated Flush Sump Drain Plug + Ref Cross-Bolt & Top-Drop Captive Nut!
   {
     const mb = new ManifoldMeshBuilder();
     const dp = kin.drainPort;
@@ -2092,13 +2098,13 @@ function buildTestSection6PortalSaddle(params, kin) {
     const capR = dp.capR;
     const plugLen = kin.baseFloorZ - 0.5;
     const capH = 4.0;
-    const totalH = capH + plugLen;
+    const totalPlugH = capH + plugLen;
     addRevolveProfile(mb, [
       { r: 0, z: 0 }, { r: capR - 0.8, z: 0 }, { r: capR, z: 0.8 },
       { r: capR, z: capH - 0.3 }, { r: plugR, z: capH },
       { r: plugR, z: capH + 1.8 }, { r: plugR - 1.1, z: capH + 2.3 },
       { r: plugR - 1.1, z: capH + 3.9 }, { r: plugR, z: capH + 4.4 },
-      { r: plugR - 0.6, z: totalH }, { r: 0, z: totalH }
+      { r: plugR - 0.6, z: totalPlugH }, { r: 0, z: totalPlugH }
     ], { segments: 32, closedLoop: false });
     mb.ensureOutwardWinding();
     mb.shiftToBedOrigin(true);
@@ -2109,67 +2115,40 @@ function buildTestSection6PortalSaddle(params, kin) {
       name: 'Top-Seated Flush Sump Drain Plug (Ø10 mm)',
       mesh: mb,
       color: 0xf59e0b,
-      assemblyTransform: { position: [0, baseY0 + 8.5, floorH + capH], rotation: [Math.PI, 0, 0] },
+      assemblyTransform: { position: [0, drainY, totalH + capH], rotation: [Math.PI, 0, 0] },
       explodedOffset: [0, -10, 28],
       printOrientationNote: 'Drops into the sump floor from ABOVE — stays strictly flush above Z=0.'
     }));
 
-    // Reference Horizontal Cross-Bolt + Nyloc Nut + 2× Vertical Deck Bolts & Captive Nuts
-    const crossLen = Math.ceil(((kin.motorMountFaceX - xLeftWing) + 6.5) / 5) * 5;
+    const nutH = params.boltSize >= 5.5 ? 5.0 : (params.boltSize >= 4.5 ? 4.0 : 3.2);
+    const crossLen = Math.ceil(((baseX1 - (n0X1 - nutH)) + 2.5) / 5) * 5;
     subParts.push(makeKitSubPart({
       id: 't6_ref_cross_bolt',
-      name: `Ref M${Math.round(params.boltSize)}×${crossLen} Horizontal Cross-Bolt`,
+      name: `Ref M${Math.round(params.boltSize)}×${crossLen} Horizontal Mortise Cross-Bolt`,
       mesh: makeRefHexBoltMesh(params.boltSize, crossLen, kin.boltHexAF - 0.3, params.boltSize * 0.72),
       printable: false,
-      color: 0x94a3b8,
-      assemblyTransform: { position: [kin.motorMountFaceX, crossY, floorH + boltLocalZ], rotation: [0, -Math.PI * 0.5, 0] },
-      explodedOffset: [42, 0, 14]
+      color: 0xa6cef2,
+      assemblyTransform: { position: [baseX1, crossY, crossZ], rotation: [0, -Math.PI * 0.5, 0] },
+      explodedOffset: [42, 0, 0]
     }));
     subParts.push(makeKitSubPart({
       id: 't6_ref_cross_nut',
-      name: `Ref M${Math.round(params.boltSize)} Cross-Bolt Nyloc Nut`,
-      mesh: makeRefHexNutMesh(params.boltSize, kin.boltHexAF - 0.3, params.boltSize * 1.15),
+      name: `Ref Top-Drop Captive M${Math.round(params.boltSize)} Hex Nut`,
+      mesh: makeRefHexNutMesh(params.boltSize, kin.boltHexAF - 0.3, nutH),
       printable: false,
-      color: 0x64748b,
-      assemblyTransform: { position: [xLeftWing, crossY, floorH + boltLocalZ], rotation: [0, -Math.PI * 0.5, 0] },
-      explodedOffset: [-34, 0, 14]
+      color: 0x607b96,
+      assemblyTransform: { position: [n0X1, crossY, crossZ], rotation: [0, -Math.PI * 0.5, 0] },
+      explodedOffset: [0, 0, 42]
     }));
-
-    const deckBolts = [
-      { id: 'left', x: dbLeftX, zHead: floorH + Math.min(cs.height - 2.4, boltLocalZ + chHW), len: 20, expX: -10 },
-      { id: 'right', x: dbRightX, zHead: floorH + Math.max(2.0, cs.flangeH - 3.0), len: 16, expX: 20 }
-    ];
-    const t6NutH = params.boltSize >= 5.5 ? 5.0 : (params.boltSize >= 4.5 ? 4.0 : 3.2);
-    const t6NutZ = Math.max(0.2, kin.rearAccessBay.nutPocketD - t6NutH);
-    deckBolts.forEach(db => {
-      subParts.push(makeKitSubPart({
-        id: `t6_ref_deck_bolt_${db.id}`,
-        name: `Ref M${Math.round(params.boltSize)}×${db.len} Vertical Deck Bolt (${db.id})`,
-        mesh: makeRefHexBoltMesh(params.boltSize, db.len, kin.boltHexAF - 0.3, params.boltSize * 0.7),
-        printable: false,
-        color: 0xcbd5e1,
-        assemblyTransform: { position: [db.x, deckBoltY, db.zHead], rotation: [Math.PI, 0, 0] },
-        explodedOffset: [db.expX, 0, 38]
-      }));
-      subParts.push(makeKitSubPart({
-        id: `t6_ref_deck_nut_${db.id}`,
-        name: `Ref Captive M${Math.round(params.boltSize)} Deck Nut (${db.id})`,
-        mesh: makeRefHexNutMesh(params.boltSize, kin.boltHexAF - 0.3, t6NutH),
-        printable: false,
-        color: 0x64748b,
-        assemblyTransform: { position: [db.x, deckBoltY, t6NutZ], rotation: [0, 0, 0] },
-        explodedOffset: [0, 0, -24]
-      }));
-    });
   }
 
   const plateMb = packTestKitPlate(items, 6.0, 148.0);
 
   return createPart({
     id: 'test_section_portal_saddle',
-    name: 'Test T6: C-Frame Portal Base Clamp & Flush Drain Seal Kit',
+    name: 'Test T6: Slotted C-Frame Mortise Socket, Cross-Bolt & Drain Seal Kit',
     category: 'test-sections',
-    filename: 'test_06_portal_saddle_drain_kit.stl',
+    filename: 'test_06_mortise_socket_drain_kit.stl',
     mesh: plateMb,
     printable: true,
     qty: 1,
@@ -2178,18 +2157,18 @@ function buildTestSection6PortalSaddle(params, kin) {
     metalness: 0.14,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: 'Structural test kit (flat on Z=0, zero supports, ~30 min). Bolt the Portal Saddle & Right Clamp onto the base coupon with 2× M4×16 deck bolts, lock the Spine & Left Bridge vertical stubs with 1× horizontal M4 cross-bolt, and hand-flex to verify zero-wobble rigidity — plus test the Ø10 mm flush sump drain plug seal!',
+    printOrientationNote: 'Structural test kit (flat on Z=0, zero supports, ~30 min). Drop an M4 hex nut from above into the captive nut slot, slide both C-frame tenon stubs straight down into the twin mortise sockets, lock with 1× M4×60 horizontal cross-bolt from the right wall, and hand-flex to verify rock-solid zero-wobble integration — plus test the Ø10 mm flush drain plug seal!',
     meta: {
       boardGroup: 'structural',
       boardNumber: 14,
-      boardLabel: 'T6 · Portal/Drain',
-      boardSummary: 'Deck & drain port base + Portal Saddle slice + Right Clamp + Spine/Bridge stubs + Ø10 mm drain plug',
-      calibratesDesc: 'Verifies the bolted C-frame-to-sump base clamping rigidity, bridged horizontal M4 cross-bolt channel, and flush drain plug fit.',
+      boardLabel: 'T6 · Mortise/Drain',
+      boardSummary: 'Monolithic slotted mortise base coupon + Spine & Bridge tenon stubs + Ø10 mm drain plug',
+      calibratesDesc: 'Verifies the integral C-frame mortise-and-tenon fit, top-drop captive M4 hex-nut slot, bridged 4.6 mm horizontal cross-bolt channel, and flush drain plug seal.',
       miniAssembly: subParts,
       relatedParts: [
-        { id: 'cframe_portal_saddle', label: '03c · Portal Base Saddle', why: 'Bridged horizontal cross-bolt & vertical clamping' },
-        { id: 'cframe_right_clamp', label: '03d · Right Spine Clamp Rail', why: 'Outer spine clamping against rear deck' },
-        { id: 'housing_sump_base', label: '01 · Waterproof Sump Base', why: 'Rear deck captive M4 nuts & flush Ø10 mm drain port' },
+        { id: 'housing_sump_base', label: '01 · Integrated Mortise Sump Base', why: 'Monolithic twin mortise sockets, top-drop nut pockets & flush drain port' },
+        { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: '18 mm integral downward mortise tenon & cross-bolt bores' },
+        { id: 'cframe_left_bridge', label: '03b · Left Axle Bridge', why: '7 mm integral downward mortise tenon & front cross-bolt bore' },
         { id: 'sump_drain_plug', label: '13 · Sump Drain Plug', why: 'Top-seated watertight drain plug fit & O-ring groove' }
       ]
     }

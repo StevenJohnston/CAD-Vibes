@@ -1003,22 +1003,25 @@ export function computeSawKinematics(rawParams) {
     engaged: secondaryBelt.engaged
   };
 
-  // 8. Monolithic Zero-Hole Lower Water Sump, Corbelled Worktable Wings & Hollowed Dry Rear Utility/Access Bay
+  // 8. Monolithic Zero-Hole Lower Water Sump, Corbelled Worktable Wings & Integrated Slotted Dry Rear Chassis
   const wallT = p.wallThickness;
   const nutHMap = { 3: 2.4, 4: 3.2, 5: 4.0, 6: 5.0 };
   const boltNutH = nutHMap[Math.round(p.boltSize)] || 3.2;
   const boltHexCircumR = boltHexAF / Math.sqrt(3);
-  const rearBayWallT = Math.max(6.0, wallT + 1.5); // Sturdy vertical portal legs (also clears R=5 rear outer corners cleanly!)
+  const fullBayWallT = Math.max(5.5, wallT + 1.5);   // Sturdy 4-wall hollow structural lower rear box
+  const rearBayWallT = fullBayWallT + 1.5;           // +1.5 mm strict interior inset for stepped motor-cradle access bay
   const rearBayNutInnerClear = boltHexCircumR + 2.8;
   const rearBayNutOuterMargin = rearBayWallT + rearBayNutInnerClear;
 
   const motorCradleWidthX = 14.0;
   const motorCradleEarOffsetX = motorCradleWidthX * 0.5 + 4.5; // ±11.5 mm from cradle center
   const rawMotorCradleCenterX = motorMountFaceX - p.motorLength + 12.5;
-  const minDeckBoltX = Math.min(leftBridgeOuterX - 6.5, rawMotorCradleCenterX - motorCradleEarOffsetX);
+  const maxMotorCradleCenterX = spineInnerX - p.slidingClearance - motorCradleEarOffsetX - rearBayNutInnerClear - 3.5;
+  const clampedMotorCradleCenterX = Math.min(rawMotorCradleCenterX, maxMotorCradleCenterX);
+  const minDeckBoltX = clampedMotorCradleCenterX - motorCradleEarOffsetX;
 
-  // Wet sump left wall clears Left Axle Bridge + front-left top-seated drain plug; right inner wall encloses C-Frame Lower Jaw.
-  // Outer rear-bay walls leave >= rearBayNutInnerClear around ALL 6 underside captive hex nuts!
+  // Wet sump left wall clears Left Axle Bridge + front-left top-seated drain plug; right wall forms a 9.25 mm
+  // solid monolithic clamping cheek directly beside the integrated C-Frame Spine Mortise Slot!
   const sumpInnerMinX = -Math.max(29.0, Math.abs(leftBridgeOuterX) + 14.5);
   const sumpInnerMaxX = spineOuterX + 3.5; // Lower jaw of C-Frame dips cleanly inside seamless wet tub!
   const sumpLeftOuterX = Math.floor(Math.min(
@@ -1028,7 +1031,7 @@ export function computeSawKinematics(rawParams) {
   ) * 2) / 2;
   const sumpRightOuterX = Math.ceil(Math.max(
     sumpInnerMaxX + wallT,
-    spineOuterX + 6.0 + rearBayNutOuterMargin
+    spineOuterX + p.slidingClearance + 9.25
   ) * 2) / 2;
 
   const sumpInnerMinY = Math.floor(Math.min(
@@ -1047,6 +1050,7 @@ export function computeSawKinematics(rawParams) {
   const rearChassisOuterY = Math.ceil(Math.max(
     motorY + p.motorOD * 0.5 + 8.2,
     motorRecessMaxY + 3.0,
+    motorY + rearBayNutInnerClear + 2.0 + boltHexAF + 13.0,
     motorY + 10.0 + rearBayNutOuterMargin
   ));
 
@@ -1058,14 +1062,16 @@ export function computeSawKinematics(rawParams) {
     capR: 6.5
   };
 
-  // Integral seamless sump-floor cradle pedestals supporting BOTH cframe_drive_spine & cframe_left_bridge under P2!
+  // Integral seamless sump-floor cradle pockets supporting BOTH cframe_drive_spine & cframe_left_bridge under P2!
+  // Upgraded to 7.5 mm deep lateral anti-shift cheeks (strictly clear of P2's hex head/nut above!).
   const rBossIdlerRef = Math.max(15.5, idlerBeltPulleyR + 2.5);
   const zP2Bot = Math.max(baseFloorZ + 4.0, p2.z - rBossIdlerRef);
+  const zP2LipTop = Math.min(p2.z - idlerHexCircumR - 2.5, zP2Bot + 7.5);
   const sumpCradle = {
     yMin: p2.y - 14.0,
     yMax: p2.y + 14.0,
     zSeat: zP2Bot,
-    zLipTop: zP2Bot + 4.0
+    zLipTop: Math.max(zP2Bot + 4.0, zP2LipTop)
   };
 
   // 9. Worktable Envelope, Integral Corbelled Support Wings & 45-deg Top-Drop-In Zero-Clearance Throat Insert
@@ -1095,7 +1101,7 @@ export function computeSawKinematics(rawParams) {
     kerfHW: bladeThickness * 0.5 + 0.45
   };
 
-  // 10. C-Frame Spine Upper Arch, Motor Pod Roof, Bolted Portal Base Saddle & Motor Cradle Anchors on Dry Rear Deck
+  // 10. C-Frame Spine Upper Arch, Motor Pod Roof, Deep Monolithic Base Mortise Integration & Motor Cradle Anchors
   const cframeTopZ = Math.ceil(primarySlotZMax + 8.0);
   const zMotorTop = Math.ceil(Math.max(
     gt2NutZTop + 4.2,
@@ -1104,64 +1110,15 @@ export function computeSawKinematics(rawParams) {
   ));
   const cframeRearY = rearChassisOuterY - 1.5;
 
-  // Shared rear foot extent for cframe_left_bridge (clears sump rear wall and seats squarely on dry rear deck!)
+  // Rear P_drive boss extent for cframe_left_bridge (lower foot extends smoothly back for a deep mortise tenon!)
   const driveBossRRef = bearingPocketR + 5.0;
   const yBridgeRear = Math.max(pDrive.y + driveBossRRef + 2.5, wBot.y + 14.0);
 
-  // Unified C-Frame Portal Base Saddle (03c_cframe_base_saddle.stl): clamps BOTH cframe_drive_spine & cframe_left_bridge
-  // horizontally with 3x M4 cross-bolts AND bolts vertically down into the solid rear deck with 4x wide-stance M4 bolts!
-  const rearDeckMinY = sumpRearWallOuterY + 1.5;
-  const saddleMinY = rearDeckMinY;
-  const saddleMaxY = cframeRearY - 1.0;
-  const motorBodyBotZ = motorZ - p.motorOD * 0.5;
-  const saddleH = Math.max(8.6, Math.min(11.5, motorBodyBotZ - tableBottomZ - 1.4)); // Clears motor on every blade size!
-  const saddleCrossBoltZ = tableBottomZ + Math.min(5.8, saddleH * 0.5);              // 3x horizontal M4 cross-bolts strictly below motor & P_drive!
-  const saddleFlangeH = 5.2;                               // Vertical bolting flange thickness on outer left/right wings
-  const saddleLeftWingOuterX = leftBridgeOuterX - 12.5;    // -27.0 mm (clean bolting wing outside cframe_left_bridge!)
-  const saddleRightWingOuterX = Math.min(sumpRightOuterX - 0.5, spineOuterX + 11.5); // +37.0 mm (clean bolting wing outside cframe_drive_spine!)
-  const saddleRearLeftOuterX = -14.0;                      // Clears motor_rear_cradle base cleanly!
-  const saddleMidCrossY = Math.round(Math.min(motorY - p.motorOD * 0.5 - 10.0, Math.max(yBridgeRear + 8.0, 0.5 * (yBridgeRear + motorY - 16.0))));
-  // Keep rear cross-bolt strictly clear of motorBodyRecess even on compact 5" blades!
-  const motorRecessR = p.motorOD * 0.5 + 1.2;
-  const dzCrossMotor = motorZ - saddleCrossBoltZ;
-  const minClearCrossR = motorRecessR + (boltHexAF / Math.sqrt(3)) + 1.5;
-  const crossRearY = dzCrossMotor >= minClearCrossR
-    ? Math.round(motorY - 2.0)
-    : Math.min(Math.round(saddleMaxY - 5.5), Math.ceil(motorY + motorSlotTravel + Math.sqrt(Math.max(1, minClearCrossR * minClearCrossR - dzCrossMotor * dzCrossMotor))));
-  const saddleCrossBolts = [
-    { y: Math.round(saddleMinY + 7.5), z: saddleCrossBoltZ, throughLeftBridge: true },
-    { y: saddleMidCrossY, z: saddleCrossBoltZ, throughLeftBridge: false },
-    { y: crossRearY, z: saddleCrossBoltZ, throughLeftBridge: false }
-  ];
-
-  // 4x wide-stance M4 vertical bolts anchoring 03c_cframe_portal_saddle & 03d_cframe_right_clamp onto the solid dry rear deck
-  // Staggered >= 9.0 mm in Y from the 3x horizontal cross-bolts so bolts never intersect!
-  const rearDeckBoltFrontY = Math.min(Math.round(yBridgeRear - 3.5), saddleCrossBolts[0].y + 10.5);
-  const rearDeckBoltRearY = crossRearY <= motorY
-    ? Math.min(Math.floor(rearChassisOuterY - rearBayNutOuterMargin), Math.round(saddleMaxY - 8.5), Math.round(motorY + 13.0))
-    : Math.max(saddleMidCrossY + 10.0, crossRearY - 12.0);
-  const cframeMountBolts = [
-    { x: leftBridgeOuterX - 6.5, y: rearDeckBoltFrontY },  // Front-Left (03c left wing outside cframe_left_bridge)
-    { x: spineOuterX + 6.0,      y: rearDeckBoltFrontY },  // Front-Right (03d right clamp rail outside cframe_drive_spine)
-    { x: -1.5,                   y: rearDeckBoltRearY },   // Rear-Center (03c center web, clear of motor cradle)
-    { x: spineOuterX + 6.0,      y: rearDeckBoltRearY }    // Rear-Right (03d right clamp rail outside cframe_drive_spine)
-  ];
-
-  const cframeSaddle = {
-    minY: saddleMinY,
-    maxY: saddleMaxY,
-    height: saddleH,
-    flangeH: saddleFlangeH,
-    crossBoltZ: saddleCrossBoltZ,
-    leftWingOuterX: saddleLeftWingOuterX,
-    rightWingOuterX: saddleRightWingOuterX,
-    rearLeftOuterX: saddleRearLeftOuterX,
-    yBridgeRear,
-    crossBolts: saddleCrossBolts
-  };
-
-  // Slotted Rear 775 Motor Cradle + Bolted Top Clamp Strap anchored onto the hollowed dry rear deck!
-  const motorCradleCenterX = Math.max(sumpLeftOuterX + motorCradleEarOffsetX + rearBayNutOuterMargin, rawMotorCradleCenterX);
+  // Slotted Rear 775 Motor Cradle + Bolted Top Clamp Strap anchored onto the stepped rear-left deck!
+  const motorCradleCenterX = Math.max(
+    sumpLeftOuterX + motorCradleEarOffsetX + rearBayNutOuterMargin,
+    clampedMotorCradleCenterX
+  );
   const motorCradleBolts = [
     { x: motorCradleCenterX - motorCradleEarOffsetX, y: motorY },
     { x: motorCradleCenterX + motorCradleEarOffsetX, y: motorY }
@@ -1175,18 +1132,153 @@ export function computeSawKinematics(rawParams) {
     deckBolts: motorCradleBolts
   };
 
-  // Hollowed-out Dry Rear Fastener Access Bay (closed 4-sided structural box column with open bottom Z=0 access,
-  // 10 mm solid mounting deck slab + 6x underside captive hex-nut pockets so ALL 6 vertical bolts clamp solid base deck!)
+  // Stepped Hollow Dry Rear Fastener Access Bay + Monolithic 32 mm Deep C-Frame Mortise Socket Block!
+  //   - Lower bay [Z = 0 .. zMortiseBayCeil]: full-width enclosed 4-wall hollow box (saves filament + open hand access!)
+  //   - Upper motor bay [Z = zMortiseBayCeil .. zDeckBot]: rear-left chamber directly under 11_motor_rear_cradle's 2× underside nuts!
+  //   - Upper mortise block [Z = zMortiseBayCeil .. tableBottomZ]: solid monolithic PETG socket block housing BOTH
+  //     32 mm deep C-frame mortise slots, 3× top-drop captive M4 hex-nut pockets, and 3× bridged horizontal cross-bolt channels!
   const rearDeckSolidT = 6.2;
   const rearDeckNutPocketD = Math.max(3.8, boltNutH + 0.6);
   const rearDeckThick = rearDeckSolidT + rearDeckNutPocketD; // 10.0 mm for M4
+
+  const tol = p.slidingClearance;
+  const mortiseSlotDepth = 32.0;
+  const mortiseFloorT = 6.0;
+  const zSlotFloor = tableBottomZ - mortiseSlotDepth;
+  const zMortiseBayCeil = zSlotFloor - mortiseFloorT;
+  const tenonBotZ = zSlotFloor + 0.5; // 0.5 mm bottom relief so deck shoulders always seat flush on Z = tableBottomZ!
+  const crossBoltZ = tableBottomZ - mortiseSlotDepth * 0.5;
+  const chHW = Math.max(2.3, boltHoleR + 0.1); // 4.6 mm bridged horizontal M4 cross-bolt channel
+  const nutSlotW = boltHexAF;                  // Anti-rotation flat-to-flat Y width for captive hex nut
+  const nutSlotThickX = boltNutH + 0.6;        // Smooth top-drop X clearance for hex nut (3.8 mm for M4)
+  const nutWallT = 4.25;                       // Solid PETG cheek wall clamped between captive nut & tenon face
+  const tipClearD = 5.5;                       // Blind thread-tip clearance recess past nut back (zero bolt bottoming!)
+  const zNutSlotBot = crossBoltZ - (boltHexCircumR + 0.15);
+  const zBoltBot = crossBoltZ - chHW;
+  const zBoltTop = crossBoltZ + chHW;
+
+  const spineSlotX0 = spineInnerX - tol;
+  const spineSlotX1 = spineOuterX + tol;
+  const leftSlotX0 = leftBridgeOuterX - tol;
+  const leftSlotX1 = leftBridgeInnerX + tol;
+
+  const leftNutX1 = leftSlotX0 - nutWallT;
+  const leftNutX0 = leftNutX1 - nutSlotThickX;
+  const leftTipX0 = leftNutX0 - tipClearD;
+
+  const spineNutX1 = spineSlotX0 - nutWallT;
+  const spineNutX0 = spineNutX1 - nutSlotThickX;
+  const spineTipX0 = spineNutX0 - tipClearD;
+
+  const rearDeckMinY = sumpRearWallOuterY + 1.5;
+  const spineSlotMinY = sumpRearWallOuterY + 5.0; // >= 10.5 mm waterproof solid wall from wet sump!
+  const spineSlotMaxY = cframeRearY - 5.5;        // >= 7.0 mm solid rear wall + 5.5 mm spine deck shoulder!
+  const motorFrontLimitY = motorY - motorSlotTravel - p.motorOD * 0.5 - 5.5;
+  const leftSlotMinY = spineSlotMinY;
+  const leftSlotMaxY = Math.min(
+    Math.floor(motorFrontLimitY - 4.0),
+    Math.max(Math.ceil(yBridgeRear + 12.0), spineSlotMinY + 28.0)
+  );
+  const yLeftFootRear = Math.min(motorFrontLimitY, leftSlotMaxY + 4.0);
+
+  // Motor-cradle upper bay bounds (strictly inset inside lower full bay AND strictly between b1 and b2 in Y!)
+  const fullBayMinX = sumpLeftOuterX + fullBayWallT;
+  const fullBayMaxX = sumpRightOuterX - fullBayWallT;
+  const fullBayMinY = sumpRearWallOuterY;
+  const fullBayMaxY = rearChassisOuterY - fullBayWallT;
+
+  const motorBayMinX = Math.max(fullBayMinX + 1.5, motorCradleBolts[0].x - rearBayNutInnerClear);
+  const motorBayMaxX = Math.min(spineSlotX0 - 3.0, Math.max(motorCradleBolts[1].x + rearBayNutInnerClear, motorBayMinX + 24.0));
+  const motorBayMinY = Math.max(fullBayMinY + 1.5, Math.floor(motorY - rearBayNutInnerClear - 2.0));
+  const motorBayMaxY = Math.min(fullBayMaxY - 1.5, Math.ceil(motorY + rearBayNutInnerClear + 2.0));
+
+  // 3x Horizontal M4 Mortise Cross-Bolts (entering from exterior right wall X = sumpRightOuterX into top-drop captive nuts!)
+  //   - #0 Front Portal: locks Right Cheek + Spine Tenon + Center Web + Left Bridge Tenon + Left Cheek!
+  //   - #1 Mid Spine:    locks Right Cheek + Spine Tenon + Inner Cheek (strictly ahead of motorBayMinY!)
+  //   - #2 Rear Spine:   locks Right Cheek + Spine Tenon + Inner Cheek (strictly behind motorBayMaxY!)
+  const b0y = Math.round(0.5 * (leftSlotMinY + leftSlotMaxY));
+  const b1y = Math.round(Math.min(
+    motorBayMinY - nutSlotW * 0.5 - 3.5,
+    Math.max(leftSlotMaxY + 8.0, 0.5 * (leftSlotMaxY + motorBayMinY))
+  ));
+  const b2y = Math.round(Math.max(
+    motorBayMaxY + nutSlotW * 0.5 + 3.5,
+    Math.min(spineSlotMaxY - nutSlotW * 0.5 - 3.5, motorBayMaxY + 7.5)
+  ));
+
+  const mortiseCrossBolts = [
+    {
+      y: b0y,
+      z: crossBoltZ,
+      throughLeftBridge: true,
+      nutX0: leftNutX0,
+      nutX1: leftNutX1,
+      tipX0: leftTipX0
+    },
+    {
+      y: b1y,
+      z: crossBoltZ,
+      throughLeftBridge: false,
+      nutX0: spineNutX0,
+      nutX1: spineNutX1,
+      tipX0: spineTipX0
+    },
+    {
+      y: b2y,
+      z: crossBoltZ,
+      throughLeftBridge: false,
+      nutX0: spineNutX0,
+      nutX1: spineNutX1,
+      tipX0: spineTipX0
+    }
+  ];
+
+  const cframeMortise = {
+    slotDepth: mortiseSlotDepth,
+    floorT: mortiseFloorT,
+    zSlotFloor,
+    zMortiseBayCeil,
+    tenonBotZ,
+    crossBoltZ,
+    chHW,
+    zBoltBot,
+    zBoltTop,
+    zNutSlotBot,
+    nutSlotW,
+    nutSlotThickX,
+    nutWallT,
+    tipClearD,
+    spineSlotX0,
+    spineSlotX1,
+    spineSlotMinY,
+    spineSlotMaxY,
+    leftSlotX0,
+    leftSlotX1,
+    leftSlotMinY,
+    leftSlotMaxY,
+    yLeftFootRear,
+    leftNutX0,
+    leftNutX1,
+    leftTipX0,
+    spineNutX0,
+    spineNutX1,
+    spineTipX0,
+    crossBolts: mortiseCrossBolts
+  };
+
   const rearAccessBay = {
-    wallT: rearBayWallT,
-    minX: sumpLeftOuterX + rearBayWallT,
-    maxX: sumpRightOuterX - rearBayWallT,
-    minY: sumpRearWallOuterY,
-    maxY: rearChassisOuterY - rearBayWallT,
+    wallT: fullBayWallT,
+    minX: fullBayMinX,
+    maxX: fullBayMaxX,
+    minY: fullBayMinY,
+    maxY: fullBayMaxY,
     cornerR: 4.0,
+    motorMinX: motorBayMinX,
+    motorMaxX: motorBayMaxX,
+    motorMinY: motorBayMinY,
+    motorMaxY: motorBayMaxY,
+    motorCornerR: 3.0,
+    zMortiseBayCeil,
     deckSolidT: rearDeckSolidT,
     nutPocketD: rearDeckNutPocketD,
     deckThick: rearDeckThick,
@@ -1216,12 +1308,14 @@ export function computeSawKinematics(rawParams) {
   ];
 
   // 3-point Belt Safety Cover mounting bolts (Rear-Top, Rear-Bottom above/below motor recess, + Front-Top ahead of 60T pulley!)
-  // Every boss sits solidly inside cframe_drive_spine AND strictly clear of pulleys, GT2 belt, saddle cross-bolts, and motor recess!
+  // Every boss sits solidly inside cframe_drive_spine AND strictly clear of pulleys, GT2 belt, base deck, and motor recess!
+  const motorRecessR = p.motorOD * 0.5 + 1.2;
+  const minClearCoverR = motorRecessR + boltHexCircumR + 1.5;
   const coverRearBoltY = Math.min(cframeRearY - 4.8, motorY + motorSlotTravel + 17.0);
   const coverRearTopZ = Math.min(zMotorTop - 6.0, motorZ + p.motorOD * 0.5 + 6.5);
   const dyCovMot = Math.max(0, coverRearBoltY - (motorY + motorSlotTravel));
-  const minCovMotDz = Math.sqrt(Math.max(0, minClearCrossR * minClearCrossR - dyCovMot * dyCovMot));
-  const coverRearBotZ = Math.max(tableBottomZ + saddleFlangeH + 5.5, Math.min(motorZ - minCovMotDz, motorZ - p.motorOD * 0.5 - 2.5));
+  const minCovMotDz = Math.sqrt(Math.max(0, minClearCoverR * minClearCoverR - dyCovMot * dyCovMot));
+  const coverRearBotZ = Math.max(tableBottomZ + 7.5, Math.min(motorZ - minCovMotDz, motorZ - p.motorOD * 0.5 - 2.5));
   const coverFrontTopY = pDrive.y - 14.0;
   const coverFrontTopZ = Math.min(zMotorTop - 6.0, pDrive.z + drivenPulleyFlangeR + 8.5);
   const beltCoverBolts = [
@@ -1280,14 +1374,14 @@ export function computeSawKinematics(rawParams) {
     sumpInnerMinY, sumpOuterMinY, sumpInnerMaxY, sumpRearWallOuterY, rearChassisOuterY,
     drainPort, sumpCradle, tableWings, rearAccessBay,
     cframeTopZ, zMotorTop, cframeRearY, rearDeckMinY, yBridgeRear,
-    cframeSaddle, motorCradle, stabStemWidth, stabClampOuterX,
+    cframeMortise, motorCradle, stabStemWidth, stabClampOuterX,
     bearingPocketR, shaftClearanceR, shaftSnugR, boltHoleR, boltHexAF,
     mainBearingSnapLip, miniBearingSnapLip, vGuideSnapLip,
     idlerPocketDepth, idlerBearingRightOffset,
     wrapPocketDepth, wrapBearingRightOffset,
     vGuidePocketDepth, vGuideBearingRightOffset,
     useIdlerBushing, idlerBoltDia, idlerAxleClearanceR, idlerHexAF, idlerHexCircumR, idlerPulleyBoreR,
-    cframeMountBolts, motorCradleBolts, splashGuardBolts, beltCoverBolts,
+    motorCradleBolts, splashGuardBolts, beltCoverBolts,
     metrics: {
       motorLoadRpm,
       driveShaftRpm,
@@ -1363,8 +1457,9 @@ function buildSawHardwareBom(params, kin, parts, validation) {
   const gt2TensAxleLenMm = Math.round((kin.beltPlaneX + kin.gt2Tensioner.idlerW * 0.5 + 5.0) - (kin.spineInnerX - 3.0));
   const gt2LeadBoltLenMm = Math.max(40, Math.ceil((kin.zMotorTop - (kin.gt2Tensioner.zMin + kin.gt2Tensioner.blockTopH) + 9.0) / 5) * 5);
   const beltCoverBoltLenMm = Math.ceil(((kin.beltCoverOuterX - (kin.spineInnerX + kin.wCore0 - 3.2)) + 1.0) / 5) * 5;
-  const crossFrontLenMm = Math.ceil(((kin.motorMountFaceX - kin.cframeSaddle.leftWingOuterX) + 6.5) / 5) * 5;
-  const crossRearLenMm = Math.ceil(((kin.motorMountFaceX - kin.cframeSaddle.rearLeftOuterX) + 6.5) / 5) * 5;
+  const nutH = params.boltSize >= 5.5 ? 5.0 : (params.boltSize >= 4.5 ? 4.0 : 3.2);
+  const crossFrontLenMm = Math.ceil(((kin.sumpRightOuterX - (kin.cframeMortise.leftNutX1 - nutH)) + 2.5) / 5) * 5;
+  const crossRearLenMm = Math.ceil(((kin.sumpRightOuterX - (kin.cframeMortise.spineNutX1 - nutH)) + 2.5) / 5) * 5;
   const pinchQty = params.includeUpperStabilizer ? 4 : 2;
   const total624Qty = pinchQty + 3 + 1 + 1; // +1 Secondary GT2 Tensioner Idler + 1× Slack-Side Backside Wrap Roller (W_bot)!
   const m = kin.metrics;
@@ -1392,8 +1487,8 @@ function buildSawHardwareBom(params, kin, parts, validation) {
     { qty: 1, item: `M5 × ${gt2LeadBoltLenMm} mm Hex Bolt + M5 Hex Nut (Secondary GT2 Belt Push-Down Tensioner — bolt head in 12b_gt2_tensioner_knob, captive nut in rear spine top bridge)` },
     ...(params.includeUpperStabilizer ? [{ qty: 1, item: `M4 × ${stabLockBoltLenMm} mm Hex Bolt + M4 Washer + M4 Hex Nut (Adjustable Upper Stabilizer Clamp Thumbscrew — nut sits flush in spine slot)` }] : []),
     { qty: 2, item: `M${params.motorMountBolt} × 10 mm Socket Head Cap Screws (775 Motor Bulkhead Mount)` },
-    { qty: 3, item: `M${params.boltSize} Horizontal C-Frame Portal Cross-Bolts + Nyloc Nuts (1× M${params.boltSize}×${crossFrontLenMm} front tying spine + saddle + left bridge; 2× M${params.boltSize}×${crossRearLenMm} rear tying spine + saddle)` },
-    { qty: 8, item: `M${params.boltSize} × 16–20 mm Stainless Hex Bolts + M${params.boltSize} Hex Nuts (4× C-Frame Saddle/Right-Clamp Rear Deck Anchors + 2× Slotted Motor Cradle Deck Anchors + 2× Motor Top Clamp Strap Bolts)` },
+    { qty: 3, item: `M${params.boltSize} Base-Integrated Mortise Cross-Bolts + 3× M${params.boltSize} Hex Nuts (1× M${params.boltSize}×${crossFrontLenMm} front portal tying base + spine + left bridge; 2× M${params.boltSize}×${crossRearLenMm} rear locking spine tenon into top-drop captive base nuts!)` },
+    { qty: 4, item: `M${params.boltSize} × 16–20 mm Stainless Hex Bolts + M${params.boltSize} Hex Nuts (2× Slotted Motor Cradle Deck Anchors + 2× Motor Top Clamp Strap Bolts)` },
     ...(params.includeBeltCover ? [{ qty: 3, item: `M${params.boltSize} × ${beltCoverBoltLenMm} mm Stainless Hex Bolts + 3× M${params.boltSize} Hex Nuts (3-Point Bolted Belt Safety Cover into flush spine captive-nut pockets)` }] : []),
     { qty: 1, item: `9 × 1.5 mm O-Ring (optional — NOT needed when printing 13_sump_drain_plug in TPU 95A HF Red 51200!)` }
   ];
@@ -1537,7 +1632,7 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
       ? `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X side of 03_cframe_drive_spine.stl and stack the 6 belt idlers (P1–P4, P5 on 04_upper_tensioner_block.stl, P6) with stepped Ø${params.bearingID}→M${Math.round(idlerDia)} bushings (10a_*) + left spacers (10b_*), slack-side wrap roller W_bot (19b + 19c/19d spacers), drive left spacer (07b), and 3× V-guide rollers (17a..c + 18a..f spacers) from the open -X side.`
       : `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X side of 03_cframe_drive_spine.stl and stack all 6 belt idlers (P1–P6) with right/left inner-race spacers, slack-side wrap roller W_bot (19b + 19c/19d), drive left spacer (07b), and 3× V-guide rollers (17a..c + 18a..f) from the open -X side.`,
     '  6. Back off 05_tensioner_knob.stl so P5 drops down, slip the primary C-drive belt onto its single-pass path (inner blade arc across P1 -> P4 -> P6; outer return P6 -> P5 -> long straight tight run -> P_drive -> over slack roller W_bot -> P3 -> P2 -> P1) and nest the diamond ring blade into the belt groove.',
-    '  7. Slide 03b_cframe_left_bridge.stl onto the protruding M4×30 bolts and drive shaft from -X, tighten Nyloc nuts, tension the C-belt via 05_tensioner_knob.stl, and drop the assembled C-frame into 01_water_sump_base.stl so its bottom belly seats into the sump floor cradle pedestals under P2. Reach into the bottom-open enclosed rear access bay from underneath to seat the 6× M4 hex nuts up into the underside captive hex pockets of the 10 mm rear deck, bolt 03c_cframe_portal_saddle.stl + 03d_cframe_right_clamp.stl down from above (4× M4 vertical bolts), and lock the 3× horizontal M4 cross-bolts through spine, saddle, and left bridge. Bolt 11_motor_rear_cradle.stl into its rear deck slots (2× M4 bolts into the remaining 2× underside deck nuts) and clamp the motor tail with 11b_motor_clamp_strap.stl!',
+    '  7. Slide 03b_cframe_left_bridge.stl onto the protruding M4×30 bolts and drive shaft from -X, tighten Nyloc nuts, and tension the C-belt via 05_tensioner_knob.stl. Drop 3× standard M4 hex nuts straight DOWN from the top deck into the 3 captive anti-rotation nut drop slots in 01_water_sump_base.stl, then drop the entire assembled C-frame straight DOWN into the 32 mm deep rear mortise slots (with its bottom belly simultaneously seating into the 7.5 mm sump floor cradle rails under P2!). Insert the 3× horizontal M4 cross-bolts from the right exterior wall of the base straight through the monolithic base walls and C-frame tenons into the captive nuts and tighten — zero underside access needed to mount or remove the C-frame! Reach into the bottom-open rear-left access bay to seat 2× M4 hex nuts for 11_motor_rear_cradle.stl and clamp the motor tail with 11b_motor_clamp_strap.stl!',
     '  8. Mount 2× 624ZZ pinch bearings onto 14_under_table_pinch_bridge.stl, drop the bridge flush into the sump top-rim saddle notches, and slide the right slotted bearing to ~0.1 mm clearance from the blade face before tightening.',
     '  9. Attach 06_front_splash_guard.stl above the belt path using two M4×20 bolts into the spine\'s captive +X hex-nut pockets, bolt 12_upper_belt_cover.stl cleanly onto the spine via its 3 full-depth corner bosses (both amber tensioner knobs remain 100% accessible!), and install the reinforced adjustable upper stabilizer (15a + 15b + 15c).',
     ' 10. Push 13_sump_drain_plug.stl down from ABOVE into the open front-left sump drain port (flush above Z=0!), slide 02_removable_worktable.stl onto the corbelled support wings, drop 16_worktable_throat_insert.stl into the 45° beveled seat from ABOVE, fill with water, spin by hand to verify smooth zero-drag tracking, and test at low RPM!',
