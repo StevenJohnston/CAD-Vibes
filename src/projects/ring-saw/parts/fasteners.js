@@ -286,7 +286,8 @@ export function buildFasteners(params, kin) {
   }
 
   // =========================================================================
-  // 2. 4x Double-Shear Flanged Plastic V-Guide Roller M4×30 Hex Bolts + 4x M4 Nyloc Nuts (G1–G4)
+  // 2. 4x Double-Shear Plastic V-Guide Roller M4×30 Hex Bolts + 4x M4 Nyloc Nuts (G1–G4)
+  //    + 5x Double-Shear Curved Belt Guide Rail M4×30 Hex Bolts + 5x M4 Nyloc Nuts (L1–L3, U1–U2)
   // =========================================================================
   {
     const spec = getMetricSpec(4.0);
@@ -304,10 +305,12 @@ export function buildFasteners(params, kin) {
 
     kin.vGuideStations.forEach((st, idx) => {
       const exp = vExps[idx] || [-20, 0, 0];
+      // Align M4 hex bolt flats parallel to the radial slot so the 7.45 mm spine channel traps it anti-rotation!
+      const slotBoltMesh = buildHexBoltMesh(4.0, shankLen, { hexRot: -st.theta });
       parts.push(makeBoltPart(
         `ref_vguide_bolt_${idx + 1}`,
         `Double-Shear V-Guide Axle Hex Bolt M4×${shankLen} (G${idx + 1})`,
-        boltMesh,
+        slotBoltMesh,
         [xHeadSeat, st.y, st.z],
         ROT_NEG_X,
         [54, exp[1], exp[2]]
@@ -320,6 +323,28 @@ export function buildFasteners(params, kin) {
         [xNutSeat, st.y, st.z],
         ROT_NEG_X,
         [-98, exp[1], exp[2]]
+      ));
+    });
+
+    kin.beltGuideRailBolts.forEach((b, idx) => {
+      const isUpper = idx >= kin.beltGuideRails.lower.bolts.length;
+      const expZ = isUpper ? 28 : -28;
+      parts.push(makeBoltPart(
+        `ref_rail_bolt_${idx + 1}`,
+        `Double-Shear Belt Guide Rail Hex Bolt M4×${shankLen} (${b.name})`,
+        boltMesh,
+        [xHeadSeat, b.y, b.z],
+        ROT_NEG_X,
+        [54, 0, expZ]
+      ));
+
+      parts.push(makeNutPart(
+        `ref_rail_nut_${idx + 1}`,
+        `Double-Shear Belt Guide Rail Nyloc Nut M4 (${b.name})`,
+        nutMesh,
+        [xNutSeat, b.y, b.z],
+        ROT_NEG_X,
+        [-98, 0, expZ]
       ));
     });
   }

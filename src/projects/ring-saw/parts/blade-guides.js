@@ -19,7 +19,6 @@ import {
 import {
   addTube,
   addGroovedPulley,
-  addSteppedVGuideRoller,
   addKnurledKnob
 } from '../../../cad/primitives.js';
 import { createPart } from '../../../cad/part-contract.js';
@@ -29,8 +28,10 @@ import { partFilamentSpec } from '../materials.js';
 //   FRONT_PROFILE = [-PI/2, 0, PI]:  local (x, y, z) -> world (-x, +z, +y)
 //     -> Prints flat on front face (z=0), raised bearing standoffs print straight UP (+z),
 //        and world Z_saw = +y_local, world Y_saw = frontY + z_local!
+//   SIDE_PROFILE_POS = [PI/2,  PI/2, 0]: local (u, v, w) -> world (+w, +u, +v)
 //   SIDE_PROFILE_NEG = [PI/2, -PI/2, 0]: local (u, v, w) -> world (-w, -u, +v)
 const FRONT_PROFILE = [-Math.PI * 0.5, 0, Math.PI];
+const SIDE_PROFILE_POS = [Math.PI * 0.5, Math.PI * 0.5, 0];
 const SIDE_PROFILE_NEG = [Math.PI * 0.5, -Math.PI * 0.5, 0];
 
 /**
@@ -506,10 +507,10 @@ export function buildBladeGuides(params, kin) {
   }
 
   // =========================================================================
-  // 4. PRINTABLE: 4x 1-Piece Stepped Belt-Flanged Plastic V-Groove Guard Rollers (pressed over 624ZZ!)
+  // 4. PRINTABLE: 4x Support-Free Plastic V-Groove Inner Guard Rollers (pressed over 624ZZ!)
   //    + 8x Precision Standoff Sleeves (G1 lower-front sump, G2 upper-rear arch, G3 upper-front arch, G4 lower-rear sump).
-  //    Inner flared guard groove lets the blade float touch-free (~0.35 mm radial gap, adjustable via ±2 mm slots)
-  //    while tall outer belt flanges (+2.5 mm overlap) lock the primary C-belt coaxially onto the ring!
+  //    Smooth inner U/V-groove floats at ~0.35 mm guard-rail gap around the diamond blade (adjustable via ±2 mm slots)
+  //    with ZERO overhangs and ZERO supports (continuous belt containment is now handled by the curved U-channel rails!).
   // =========================================================================
   {
     const vExps = [
@@ -521,24 +522,25 @@ export function buildBladeGuides(params, kin) {
 
     const pocketDepth = kin.vGuidePocketDepth;
     const snapLip = kin.vGuideSnapLip;
-    const grooveFlatW = Math.min(kin.vGuideBeltSlotW - 2.0, kin.bladeThickness + 0.35);
+    const grooveFlatW = Math.min(kin.vGuideWidth - 3.2, kin.bladeThickness + 0.35);
 
     kin.vGuideStations.forEach((st, idx) => {
       const letter = String.fromCharCode(97 + idx);
       const exp = vExps[idx] || [-28, 0, 0];
-      // 4a. Printable 1-Piece Stepped Belt-Flanged TPU 95A HF V-Groove Roller over 624ZZ (4×13×5 mm w/ Snap-Fit Lip!)
+      // 4a. Printable Support-Free TPU 95A HF V-Groove Guard Roller over 624ZZ (4×13×5 mm w/ Snap-Fit Lip!)
       const rmb = new ManifoldMeshBuilder();
-      addSteppedVGuideRoller(rmb, {
-        beltFlangeR: st.rBeltFlange,
-        innerRimR: st.rOut,
+      addGroovedPulley(rmb, {
+        outerR: st.rOut,
         grooveR: st.rRoot,
         width: st.width,
-        beltFlangeThick: kin.vGuideBeltFlangeT,
+        flangeThick: 1.5,
+        grooveType: 'U',
         grooveFlatWidth: grooveFlatW,
-        boreR: 4.1, // Ø8.2 mm clears M4 socket head (Ø7 mm) so bolt clamps ONLY the 624ZZ inner race!
+        boreR: 4.1, // Ø8.2 mm clears M4 inner-race spacer so bolt clamps ONLY the 624ZZ inner race!
         bearingPocketR: kin.vGuideBearingPocketR,
         bearingPocketDepth: pocketDepth,
         bearingSnapLip: snapLip,
+        doubleBearingPocket: false,
         lipChamfer: 0.35,
         segments: 48
       });
@@ -553,7 +555,7 @@ export function buildBladeGuides(params, kin) {
         mesh: rmb,
         printable: true,
         qty: 1,
-        ...partFilamentSpec('TPU_95A_RED', 'Elastomeric Shore 95A cushions diamond blade contact with zero grit wear, resists wet glass-slurry abrasion, and its tall 1-piece outer flanges positively capture the primary C-belt cheeks.'),
+        ...partFilamentSpec('TPU_95A_RED', 'Elastomeric Shore 95A cushions inner diamond-blade contact with zero grit wear, resists wet glass-slurry abrasion, and prints 100% support-free now that the curved U-channel rails contain the belt.'),
         assemblyTransform: {
           position: [-st.width * 0.5, st.y, st.z],
           rotation: [0, Math.PI * 0.5, 0]
@@ -562,14 +564,14 @@ export function buildBladeGuides(params, kin) {
         animation: {
           axis: 'z',
           pivot: [0, 0, st.width * 0.5],
-          speedMultiplier: +vGuideSpinRatio // Inside the ring -> spins SAME direction as blade & belt!
+          speedMultiplier: +vGuideSpinRatio // Inside the ring -> spins SAME direction as blade!
         },
         printOrientationNote: snapLip > 0.01
-          ? `TPU 95A HF — Red (51200). Print flat on Z=0 (0.16 mm layers, 100% walls, bearing snap-fit pocket UP — enable supports under the top outer belt-capture flange rim!). Thumb-snap one 624ZZ (4×13×5 mm) past the ${snapLip.toFixed(2)} mm TPU retention lip until it clicks home.`
-          : 'TPU 95A HF — Red (51200). Print flat on Z=0 (0.16 mm layers, 100% walls, bearing pocket UP — enable supports under the top outer belt-capture flange rim!). Press one 624ZZ (4×13×5 mm) bearing into the +X pocket.'
+          ? `TPU 95A HF — Red (51200). Print flat on Z=0 (0.16 mm layers, 100% walls, bearing snap-fit pocket UP — ZERO supports!). Thumb-snap one 624ZZ (4×13×5 mm) past the ${snapLip.toFixed(2)} mm TPU retention lip until it clicks home.`
+          : 'TPU 95A HF — Red (51200). Print flat on Z=0 (0.16 mm layers, 100% walls, bearing pocket UP — ZERO supports!). Press one 624ZZ (4×13×5 mm) bearing into the +X pocket.'
       }));
 
-      // 4b. Printable Right Standoff Sleeve spacing the stepped flanged roller dead-center on X = 0 (+X spine side)
+      // 4b. Printable Right Standoff Sleeve spacing the V-guide roller dead-center on X = 0 (+X spine side)
       const bearingRightX = st.width * 0.5 - kin.vGuideBearingRightOffset;
       const bearingLeftX = bearingRightX - kin.vGuideBearingW;
       const spacerLenR = Math.max(1.8, kin.spineInnerX - bearingRightX - 0.1);
@@ -624,6 +626,151 @@ export function buildBladeGuides(params, kin) {
         printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (100% walls). Passes cleanly through the roller front bore to clamp the 624ZZ inner race against 03b_cframe_left_bridge.stl in double shear.'
       }));
     });
+  }
+
+  // =========================================================================
+  // 4b. PRINTABLE: Dual Curved Low-Friction U-Channel Primary Belt Guide Rails (19a–19d)
+  //     2-piece support-free ABS Black sandwich (Seamless L-Channel + Left Cheek Cap) spanning
+  //     Lower Sump (P1->P4, ~127°) and Upper Arch (P4->P6, ~90°). Continuously corrals the
+  //     primary C-belt cheeks with ~0.30 mm low-friction running clearance so the belt cannot
+  //     walk or peel off the ring blade, while staying strictly clear of diamond blade grit!
+  // =========================================================================
+  {
+    const rails = kin.beltGuideRails;
+    const xSpinePad = kin.spineInnerX - 0.10;
+    const xBridgePad = kin.leftBridgeInnerX + 0.10;
+    const slotHalfX = rails.slotHalfX;
+    // Slight 0.04 mm parting clearance at X = -slotHalfX so Main L-Rail and Left Cap clamp cleanly with zero bind
+    const mainCheekT = Math.max(1.8, xSpinePad - slotHalfX);
+    const mainSlotW = Math.max(4.0, (slotHalfX * 2) - 0.02);
+    const mainTotalW = mainCheekT + mainSlotW;
+    const capCheekT = Math.max(1.8, (-slotHalfX - 0.02) - xBridgePad);
+
+    const buildBeltGuideRailSection = (section, mainCode, capCode, expMain, expCap) => {
+      const a0 = section.aStart;
+      const a1 = section.aEnd;
+      const rIn = rails.innerR;
+      const rSeat = rails.seatR;
+      const rOut = rails.outerR;
+      const lugR = rails.lugOuterR;
+      const cz = kin.bladeCenterZ;
+      const sortedBolts = [...section.bolts].sort((a, b) => a.theta - b.theta);
+      const lugHalfAng = Math.asin(Math.min(0.45, (lugR + 1.4) / rOut));
+
+      // 1. Build CCW outer contour from a0 -> a1 blending smoothly around each bolt lug
+      const outerPts = [];
+      const pushOuterArc = (startA, endA) => {
+        if (endA <= startA + 1e-4) return;
+        const steps = Math.max(2, Math.ceil(((endA - startA) * 180 / Math.PI) / 4.5));
+        for (let i = 0; i <= steps; i++) {
+          if (i === 0 && outerPts.length > 0) continue;
+          const a = startA + (i / steps) * (endA - startA);
+          outerPts.push({ x: Math.cos(a) * rOut, y: cz + Math.sin(a) * rOut });
+        }
+      };
+
+      let cursorA = a0;
+      sortedBolts.forEach(b => {
+        const bStart = Math.max(cursorA + 0.004, b.theta - lugHalfAng);
+        const bEnd = Math.min(a1 - 0.004, b.theta + lugHalfAng);
+        pushOuterArc(cursorA, bStart);
+        // Smooth rounded outer crown around bolt lug (10 segments strictly outside rOut!)
+        const capSegs = 10;
+        const capHalfSweep = Math.PI * 0.46;
+        for (let i = 0; i <= capSegs; i++) {
+          const ca = (b.theta - capHalfSweep) + (i / capSegs) * (2 * capHalfSweep);
+          outerPts.push({ x: b.y + Math.cos(ca) * lugR, y: b.z + Math.sin(ca) * lugR });
+        }
+        outerPts.push({ x: Math.cos(bEnd) * rOut, y: cz + Math.sin(bEnd) * rOut });
+        cursorA = bEnd;
+      });
+      pushOuterArc(cursorA, a1);
+
+      // 2. Build matching CW inner arcs (a1 -> a0) for seamless backing seat (rSeat) and flared cheek lip (rIn)
+      const innerSegs = Math.max(20, Math.ceil(((a1 - a0) * 180 / Math.PI) / 3.5));
+      const flareAng = Math.min((4.5 * Math.PI) / 180, (a1 - a0) * 0.12);
+      const flareDepth = Math.min(0.55, (rSeat - rIn) * 0.42);
+      const seatArcRev = [];
+      const cheekArcRev = [];
+      for (let i = 0; i <= innerSegs; i++) {
+        const a = a1 - (i / innerSegs) * (a1 - a0);
+        seatArcRev.push({ x: Math.cos(a) * rSeat, y: cz + Math.sin(a) * rSeat });
+        // Gentle entry/exit lead-in taper at both ends of the cheek lip so belt enters smoothly
+        const dEnd = Math.min(a - a0, a1 - a);
+        const flareT = flareAng > 1e-4 ? Math.max(0, 1 - dEnd / flareAng) : 0;
+        const rCheek = rIn + flareT * flareDepth;
+        cheekArcRev.push({ x: Math.cos(a) * rCheek, y: cz + Math.sin(a) * rCheek });
+      }
+
+      const ptSeatEnd = seatArcRev[0];
+      const ptSeatStart = seatArcRev[seatArcRev.length - 1];
+
+      // Exact vertex-matched polygons (ZERO T-junctions across the cheek->backing step!)
+      const cheekPoly = ensureCCW2D([...outerPts, ptSeatEnd, ...cheekArcRev, ptSeatStart]);
+      const backingPoly = ensureCCW2D([...outerPts, ...seatArcRev]);
+      const cheekStepPoly = ensureCCW2D([...seatArcRev.slice().reverse(), ...cheekArcRev]);
+      const boltHoles = sortedBolts.map(b => makeCircle2D(b.y, b.z, kin.m4HoleR, 24));
+
+      // Part A: Main Seamless L-Channel Rail (prints flat on +X spine face Z=0 -> ZERO supports!)
+      const mbMain = new ManifoldMeshBuilder();
+      mbMain.addTriangulatedZ(cheekPoly, boltHoles, 0, false);
+      mbMain.addWallLoop(cheekPoly, 0, mainCheekT, false);
+      boltHoles.forEach(h => mbMain.addWallLoop(h, 0, mainCheekT, true));
+      mbMain.addTriangulatedZ(cheekStepPoly, [], mainCheekT, true);
+      mbMain.addWallLoop(backingPoly, mainCheekT, mainTotalW, false);
+      boltHoles.forEach(h => mbMain.addWallLoop(h, mainCheekT, mainTotalW, true));
+      mbMain.addTriangulatedZ(backingPoly, boltHoles, mainTotalW, true);
+      mbMain.ensureOutwardWinding();
+      // Mirror local X so SIDE_PROFILE_NEG maps (u, v, w) -> (xSpinePad - w, +Y_saw, +Z_saw)
+      mbMain.transformInPlace((x, y, z) => [-x, y, z]);
+      mbMain.ensureOutwardWinding();
+
+      parts.push(createPart({
+        id: `belt_guide_rail_${section.id}_main`,
+        name: `${section.label} Low-Friction U-Channel Belt Guide Rail (${Math.round(section.spanDeg)}°)`,
+        category: 'guides',
+        filename: `${mainCode}_${section.id}_belt_guide_rail.stl`,
+        mesh: mbMain,
+        printable: true,
+        qty: 1,
+        ...partFilamentSpec('ABS_BLACK', 'Smooth fiber-free ABS forms a seamless low-friction water-lubricated belt channel (zero glass fibers to abrade the GT2 belt; optionally line with thin PTFE/UHMW tape).'),
+        assemblyTransform: {
+          position: [xSpinePad, 0, 0],
+          rotation: SIDE_PROFILE_NEG
+        },
+        explodedOffset: expMain,
+        printOrientationNote: `ABS — Black (40101). Print flat on its +X spine face (Z=0, 4 walls, 35% gyroid — ZERO supports!). Seamless full-width backing channel prevents the primary C-belt from walking or peeling off the ring blade across ${Math.round(section.spanDeg)}°.`
+      }));
+
+      // Part B: Removable Left Cheek Retention Cap (prints flat on -X bridge face Z=0 -> ZERO supports!)
+      const mbCap = new ManifoldMeshBuilder();
+      mbCap.addTriangulatedZ(cheekPoly, boltHoles, 0, false);
+      mbCap.addWallLoop(cheekPoly, 0, capCheekT, false);
+      boltHoles.forEach(h => mbCap.addWallLoop(h, 0, capCheekT, true));
+      mbCap.addTriangulatedZ(cheekPoly, boltHoles, capCheekT, true);
+      mbCap.ensureOutwardWinding();
+
+      parts.push(createPart({
+        id: `belt_guide_rail_${section.id}_cap`,
+        name: `${section.label} Belt Guide Rail Left Cheek Cap (${Math.round(section.spanDeg)}°)`,
+        category: 'guides',
+        filename: `${capCode}_${section.id}_belt_guide_cap.stl`,
+        mesh: mbCap,
+        printable: true,
+        qty: 1,
+        ...partFilamentSpec('ABS_BLACK', 'Smooth fiber-free ABS removable -X cheek cap locks the belt inside the U-channel and slides straight off with the Left Axle Bridge for effortless blade/belt swaps.', { alt: true }),
+        cutawayGroup: true,
+        assemblyTransform: {
+          position: [xBridgePad, 0, 0],
+          rotation: SIDE_PROFILE_POS
+        },
+        explodedOffset: expCap,
+        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (4 walls, 35% gyroid — ZERO supports!). Bolts onto the matching M4 rail studs to close the U-channel cleanly without pinching the belt.'
+      }));
+    };
+
+    buildBeltGuideRailSection(rails.lower, '19a', '19b', [12, 0, -28], [-58, 0, -28]);
+    buildBeltGuideRailSection(rails.upper, '19c', '19d', [12, 0,  28], [-58, 0,  28]);
   }
 
   // =========================================================================
@@ -707,7 +854,7 @@ export function buildBladeGuides(params, kin) {
 
       parts.push(createPart({
         id: `ref_vguide_bearing_${idx + 1}`,
-        name: `Inner V-Guide Bearing G${idx + 1} (624ZZ inside flanged TPU tire)`,
+        name: `Inner V-Guide Bearing G${idx + 1} (624ZZ inside support-free TPU tire)`,
         category: 'hardware',
         filename: `ref_vguide_bearing_${idx + 1}.stl`,
         mesh: mb,

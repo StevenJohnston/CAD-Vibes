@@ -434,10 +434,10 @@ export function computeSawKinematics(rawParams) {
   // Orbit radii — guarantee ZERO double-riding on any pulley:
   //   - P1, P6 (turnarounds): rOrbitIdler (single ~200 deg U-turn from blade to outer return)
   //   - P4 (rear blade-backing): rOrbitBacker (rolls silently on the smooth back of the inner blade-hugging belt!)
-  //   - P2, P3, P5Base (outer return): rOrbitReturn (flanges clear inner blade-arc belt smoothly by >= 3.5 mm!)
+  //   - P2, P3, P5Base (outer return): rOrbitReturn (flanges clear inner blade-arc belt & curved guide rail by >= 4.5 mm!)
   const rOrbitIdler = rBeltIn + idlerBeltPulleyR;
   const rOrbitBacker = rBeltIn + idlerBeltPulleyR;
-  const rOrbitReturn = rBeltIn + idlerBeltFlangeR + 3.5;
+  const rOrbitReturn = rBeltIn + idlerBeltFlangeR + 4.5;
   const rOrbitDrive = rBeltIn + driveBeltPulleyR;
 
   // 2. Vertical datum: 6.5 mm solid waterproof sump floor (houses flush top-seated drain plug with Z >= 0.4 mm!)
@@ -612,6 +612,13 @@ export function computeSawKinematics(rawParams) {
       : (idlerBoltDia >= 5.5 ? 10.4
         : (idlerBoltDia >= 4.5 ? 8.4 : 7.35)));
   const idlerHexCircumR = idlerHexAF / Math.sqrt(3);
+  // Real-world 6-point metric socket clearance diameters (+2.0-3.0 mm over typical 1/4"-drive socket ODs)
+  // so every Nyloc nut recessed on 03b_cframe_left_bridge.stl accepts a standard socket wrench cleanly!
+  const socketDiaMap = { 3: 11.5, 4: 14.0, 5: 15.0, 6: 17.0, 7: 18.5, 8: 21.0 };
+  const m4SocketDia = socketDiaMap[4];
+  const m4SocketR = m4SocketDia * 0.5;
+  const idlerSocketDia = socketDiaMap[Math.round(idlerBoltDia)] || Math.max(14.0, idlerHexAF + 6.5);
+  const idlerSocketR = idlerSocketDia * 0.5;
   const idlerPulleyBoreR = Math.max(shaftClearanceR + 0.8, p.bearingID * 0.5 + 1.4, p.bearingOD * 0.5 - 2.6);
 
   // 4a-i. Material-Specific Bearing Snap-Fit Retention Lips (Wheels & Rollers)
@@ -683,37 +690,32 @@ export function computeSawKinematics(rawParams) {
     beltActiveMm: primaryBelt.perimeterMm
   };
 
-  // 4b. Four Inner-Rim 1-Piece Stepped Belt-Flanged Plastic V-Groove Guide Rollers over standard 624ZZ (4x13x5 mm)!
-  //     Inner U/V-groove floats at ~0.35 mm guard-rail gap around the diamond blade while tall outer flanges
-  //     step outside the belt width (X = ±(beltW/2 + 0.35)) and reach ~2.5 mm up the belt cheeks so the belt
-  //     cannot walk laterally off the ring! (Print with supports under the top outer belt flange.)
+  // 4b. Four Inner-Rim Support-Free Plastic V-Groove Blade Guard Rollers over standard 624ZZ (4x13x5 mm)!
+  //     Because the continuous curved U-channel belt guide rails now contain the primary C-belt cheeks
+  //     across the entire C-arc, these inner TPU 95A rollers stay compact, smooth, and 100% support-free!
   const vGuideBearingOD = 13.0; // Standard 624ZZ (4 x 13 x 5 mm) from builder's bearing kit!
   const vGuideBearingID = 4.0;
   const vGuideBearingW = 5.0;
   const vGuideBearingPocketR = vGuideBearingOD * 0.5 + p.bearingFitClearance;
-  const vGuideBeltSlotW = primaryBeltW + 0.7; // 0.35 mm per-side clearance to primary C-belt cheeks
-  const vGuideBeltFlangeT = 1.7;              // Sturdy 1.7 mm outer belt-capture flanges on both sides
-  const vGuideWidth = Math.max(vGuideBeltSlotW + vGuideBeltFlangeT * 2, vGuideBearingW + 3.0);
+  const vGuideWidth = Math.max(7.8, vGuideBearingW + 2.8, bladeThickness + 4.4); // Compact support-free TPU tire over 624ZZ
   const vGuideBore = vGuideBearingID;
   const vGuideRootR = vGuideBearingOD * 0.5 + 2.0; // 8.5 mm (solid 1.9 mm TPU shell wall over 624ZZ!)
   const vGuideRadialGap = p.vGuideRadialGap;       // 0.35 mm default guard-rail standoff from bladeInnerR
   const vGuideRimOverlap = Math.min(1.15, Math.max(0.55, bladeRadialHeight - beltGrooveLipDepth - 0.25));
   const vGuideGrooveDepth = vGuideRadialGap + vGuideRimOverlap;
-  const vGuideOutR = vGuideRootR + vGuideGrooveDepth; // ~9.81 mm inner blade-groove cheek (strictly clears belt!)
+  const vGuideOutR = vGuideRootR + vGuideGrooveDepth; // ~9.68 mm inner blade-groove rim (strictly clears belt & guide rails!)
   const vGuideContactR = vGuideRootR + vGuideRadialGap; // Distance from roller center to bladeInnerR
   const vOrbitR = bladeInnerR - vGuideContactR;
-  const vGuideBeltOverlap = Math.max(0.45, Math.min(beltBackingT - 0.15, 2.2)); // Outer flanges climb past tooth tips & backing without touching smooth idlers!
-  const vGuideBeltFlangeR = (bladeR + vGuideBeltOverlap) - vOrbitR;
-  const vGuideOD = vGuideBeltFlangeR * 2;
+  const vGuideOD = vGuideOutR * 2;
   const vGuideSnapMetrics = computeSnapLipMetrics(
     vGuideSnapLip,
     vGuideBearingPocketR,
-    vGuideBeltFlangeR - 0.7,
+    vGuideOutR - 0.45,
     1.45,
     4.1
   );
   const vGuidePocketDepth = Math.min(
-    vGuideWidth - 1.6,
+    vGuideWidth - 1.5,
     vGuideBearingW + (vGuideSnapMetrics.active ? (0.15 + vGuideSnapMetrics.totalH) : 0.25)
   );
   const vGuideBearingRightOffset = vGuideSnapMetrics.active ? vGuideSnapMetrics.totalH : 0.1;
@@ -728,7 +730,6 @@ export function computeSawKinematics(rawParams) {
       theta,
       rOrbit: vOrbitR,
       rOut: vGuideOutR,
-      rBeltFlange: vGuideBeltFlangeR,
       rRoot: vGuideRootR,
       rContact: vGuideContactR,
       width: vGuideWidth,
@@ -739,11 +740,90 @@ export function computeSawKinematics(rawParams) {
     };
   };
 
-  const g1 = makeVGuideStation('vguide_g1', 'Lower-Front Sump Flanged V-Guide Roller (G1, 624ZZ)', -118);
-  const g2 = makeVGuideStation('vguide_g2', 'Upper-Rear Arch Flanged V-Guide Roller (G2, 624ZZ)', 54);
-  const g3 = makeVGuideStation('vguide_g3', 'Upper-Front Arch Flanged V-Guide Roller (G3, 624ZZ)', 106);
-  const g4 = makeVGuideStation('vguide_g4', 'Lower-Rear Sump Flanged V-Guide Roller (G4, 624ZZ)', -52);
+  const g1 = makeVGuideStation('vguide_g1', 'Lower-Front Sump V-Guide Roller (G1, 624ZZ)', -118);
+  const g2 = makeVGuideStation('vguide_g2', 'Upper-Rear Arch V-Guide Roller (G2, 624ZZ)', 54);
+  const g3 = makeVGuideStation('vguide_g3', 'Upper-Front Arch V-Guide Roller (G3, 624ZZ)', 106);
+  const g4 = makeVGuideStation('vguide_g4', 'Lower-Rear Sump V-Guide Roller (G4, 624ZZ)', -52);
   const vGuideStations = [g1, g2, g3, g4];
+
+  // 4b-ii. Continuous Low-Friction Curved U-Channel Belt Guide Rails (Lower Sump P1->P4 & Upper Arch P4->P6)!
+  //        2-piece support-free ABS Black sandwich (Seamless L-Channel + Left Cheek Cap) clamped on M4×30
+  //        double-shear bolts between Right Spine and Left Bridge. Boxes the primary C-belt cheeks in continuously
+  //        along ~215 deg of the blade arc with ~0.30 mm low-friction running clearance (zero blade-grit contact!).
+  const railBeltGap = 0.30; // Low-friction radial clearance to smooth fiberglass belt back
+  const railSideGap = 0.30; // Per-side lateral clearance to primary C-belt cheeks
+  const railSlotHalfX = primaryBeltW * 0.5 + railSideGap; // ±3.30 mm (6.60 mm seamless channel)
+  const railSeatR = rBeltIn + railBeltGap;                // Inner radial backing surface
+  const railBackT = 2.6;                                  // Rigid smooth curved backing wall (clears P2/P3/P5Min by >= 1.6 mm!)
+  const railOuterR = railSeatR + railBackT;
+  const railInnerR = Math.min(
+    bladeR - 0.15,
+    Math.max(bladeR - primaryBeltToothDepth * 0.70, bladeInnerR + vGuideRimOverlap + 0.55)
+  );
+  const railBoltR = railOuterR + 4.3; // M4 double-shear mounting lug center radius (strictly clear of outer belt & idlers!)
+  const railLugOuterR = 4.5;          // 2.3 mm radial wall around M4 bolt bore in rail lugs
+
+  // Parametric angular end clearance past P1, P4, and P6 flanges (+2.5 mm margin)
+  const pulleyClearHalfAng = (st) => Math.asin(Math.min(0.85, (st.rFlange + 2.5) / Math.max(10, st.rOrbit)));
+  const lowerRailStart = p1.theta + pulleyClearHalfAng(p1);
+  const lowerRailEnd = p4.theta - pulleyClearHalfAng(p4);
+  const upperRailStart = p4.theta + pulleyClearHalfAng(p4);
+  const upperRailEnd = p6.theta - pulleyClearHalfAng(p6);
+
+  const makeRailBolt = (id, name, deg) => {
+    const theta = (deg * Math.PI) / 180;
+    return {
+      id,
+      name,
+      theta,
+      r: railBoltR,
+      y: Math.cos(theta) * railBoltR,
+      z: bladeCenterZ + Math.sin(theta) * railBoltR
+    };
+  };
+
+  // Place lower rail bolts safely inside [lowerRailStart..lowerRailEnd] & offset from G1 (-118) and G4 (-52)
+  const l1Deg = Math.max((lowerRailStart * 180) / Math.PI + 4.5, -128);
+  const l2Deg = -74;
+  const l3Deg = Math.min((lowerRailEnd * 180) / Math.PI - 6.0, -26);
+  const u1Deg = Math.max((upperRailStart * 180) / Math.PI + 8.0, 36);
+  const u2Deg = Math.min((upperRailEnd * 180) / Math.PI - 8.0, 92);
+
+  const beltGuideRails = {
+    beltGap: railBeltGap,
+    sideGap: railSideGap,
+    slotHalfX: railSlotHalfX,
+    innerR: railInnerR,
+    seatR: railSeatR,
+    outerR: railOuterR,
+    backT: railBackT,
+    boltR: railBoltR,
+    lugOuterR: railLugOuterR,
+    lower: {
+      id: 'lower',
+      label: 'Lower Sump',
+      aStart: lowerRailStart,
+      aEnd: lowerRailEnd,
+      spanDeg: ((lowerRailEnd - lowerRailStart) * 180) / Math.PI,
+      bolts: [
+        makeRailBolt('rail_bolt_l1', 'Lower Rail Front Bolt (L1)', l1Deg),
+        makeRailBolt('rail_bolt_l2', 'Lower Rail Bottom Bolt (L2)', l2Deg),
+        makeRailBolt('rail_bolt_l3', 'Lower Rail Rear Bolt (L3)', l3Deg)
+      ]
+    },
+    upper: {
+      id: 'upper',
+      label: 'Upper Arch',
+      aStart: upperRailStart,
+      aEnd: upperRailEnd,
+      spanDeg: ((upperRailEnd - upperRailStart) * 180) / Math.PI,
+      bolts: [
+        makeRailBolt('rail_bolt_u1', 'Upper Rail Rear Bolt (U1)', u1Deg),
+        makeRailBolt('rail_bolt_u2', 'Upper Rail Front Bolt (U2)', u2Deg)
+      ]
+    }
+  };
+  const beltGuideRailBolts = [...beltGuideRails.lower.bolts, ...beltGuideRails.upper.bolts];
 
   // 4c. Height-Adjustable Upper Blade Stabilizer Foot (2x 624ZZ pinch bearings right above glass,
   //     radially aligned to the ring center & sliding along the blade tangent so bearings roll
@@ -1102,10 +1182,10 @@ export function computeSawKinematics(rawParams) {
   };
 
   // Integral seamless sump-floor cradle pockets supporting BOTH cframe_drive_spine & cframe_left_bridge under P2!
-  // Upgraded to 7.5 mm deep lateral anti-shift cheeks (strictly clear of P2's hex head/nut above!).
-  const rBossIdlerRef = Math.max(15.5, idlerBeltPulleyR + 2.5);
+  // Upgraded to 7.5 mm deep lateral anti-shift cheeks (strictly clear of P2's socket pocket above!).
+  const rBossIdlerRef = Math.max(15.5, idlerBeltPulleyR + 2.5, idlerSocketR + 4.8);
   const zP2Bot = Math.max(baseFloorZ + 4.0, p2.z - rBossIdlerRef);
-  const zP2LipTop = Math.min(p2.z - idlerHexCircumR - 2.5, zP2Bot + 7.5);
+  const zP2LipTop = Math.min(p2.z - idlerSocketR - 1.5, zP2Bot + 7.5);
   const sumpCradle = {
     yMin: p2.y - 14.0,
     yMax: p2.y + 14.0,
@@ -1402,12 +1482,13 @@ export function computeSawKinematics(rawParams) {
     frontCutY, rearCutY,
     p1, p2, p3, p4, pDrive, p5, p5Base, p6, p7, p8, beltPulleys, primaryBelt, primaryTensioner,
     primaryDriveEngagedTeeth, visorStartAngle, visorEndAngle,
-    pinchBearingOD, pinchBearingR, pinchBearingID, pinchBearingW, pinchAxisX, m4HoleR, m4HexAF,
+    pinchBearingOD, pinchBearingR, pinchBearingID, pinchBearingW, pinchAxisX, m4HoleR, m4HexAF, m4SocketDia, m4SocketR,
     pinchLow, pinchHigh, throatInsert,
     vGuideBearingOD, vGuideBearingID, vGuideBearingW, vGuideBearingPocketR, vGuideRadialGap,
-    vGuideOD, vGuideOutR, vGuideBeltFlangeR, vGuideBeltFlangeT, vGuideBeltSlotW, vGuideBeltOverlap,
+    vGuideOD, vGuideOutR,
     vGuideWidth, vGuideBore, vGuideGrooveDepth, vGuideRootR, vGuideContactR, vOrbitR,
     g1, g2, g3, g4, vGuideStations,
+    beltGuideRails, beltGuideRailBolts,
     spineInnerX, spineThick, spineOuterX, motorFlangeT, motorMountFaceX, zFlangeStart, bPocketD,
     wCore0, wCore1, leadCenterW, leadCenterX,
     leftBridgeInnerX, leftBridgeWall, leftBridgeThick, leftBridgeOuterX, leftBridgeDriveOuterX,
@@ -1424,7 +1505,7 @@ export function computeSawKinematics(rawParams) {
     mainBearingSnapLip, miniBearingSnapLip, vGuideSnapLip,
     idlerPocketDepth, idlerBearingRightOffset,
     vGuidePocketDepth, vGuideBearingRightOffset,
-    useIdlerBushing, idlerBoltDia, idlerAxleClearanceR, idlerHexAF, idlerHexCircumR, idlerPulleyBoreR,
+    useIdlerBushing, idlerBoltDia, idlerAxleClearanceR, idlerHexAF, idlerHexCircumR, idlerSocketDia, idlerSocketR, idlerPulleyBoreR,
     motorCradleBolts, splashGuardBolts, beltCoverBolts,
     metrics: {
       motorLoadRpm,
@@ -1524,7 +1605,7 @@ function buildSawHardwareBom(params, kin, parts, validation) {
         ? `M${Math.round(idlerDia)} × ${idlerBoltLenMm} mm Stainless Hex Bolts + M${Math.round(idlerDia)} Nyloc Nuts (All 8× Double-Shear Smooth Belt Idlers P1–P8 via Printed Ø${params.bearingID}→M${Math.round(idlerDia)} Bushings & Left Bridge Spacers)`
         : `M${Math.round(idlerDia)} × ${idlerBoltLenMm} mm Stainless Hex Bolts + Nyloc Nuts (All 8× Double-Shear Smooth Belt Idlers P1–P8 spanning right spine to left bridge!)`
     },
-    { qty: kin.vGuideStations.length, item: `M4 × ${m4DoubleShearLenMm} mm Stainless Hex Bolts + M4 Nyloc Nuts (Double-Shear: ${kin.vGuideStations.length}× Flanged Plastic V-Guide Rollers G1–G4)` },
+    { qty: kin.vGuideStations.length + kin.beltGuideRailBolts.length, item: `M4 × ${m4DoubleShearLenMm} mm Stainless Hex Bolts + M4 Nyloc Nuts (Double-Shear: ${kin.vGuideStations.length}× Inner V-Guide Rollers G1–G4 + ${kin.beltGuideRailBolts.length}× Low-Friction Curved U-Channel Belt Guide Rail Mounts)` },
     { qty: pinchQty + (params.includeSplashHood ? 2 : 0), item: `M4 × ${splashBoltLenMm} mm Stainless Hex Bolts + ${pinchQty}× M4 Nyloc Nuts${params.includeSplashHood ? ' + 2× M4 Hex Nuts' : ''} (${pinchQty}× Pinch-Bearing Axles${params.includeSplashHood ? ' + 2× Front Splash Guard Captive-Nut Mounts' : ''})` },
     { qty: 1, item: `M4 × ${Math.max(35, Math.ceil(gt2TensAxleLenMm / 5) * 5)} mm Stainless Hex Bolt + M4 Nyloc Nut (Secondary GT2 Tensioner Idler 624ZZ Axle)` },
     { qty: 1, item: `M5 × 65 mm Hex Bolt + M5 Hex Nut + M5 Washer (Primary C-Belt 36 mm Pull Tensioner at P5 — head trapped in 04_upper_tensioner_block, nut pressed into 05_tensioner_knob)` },
@@ -1626,7 +1707,7 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     'MACHINE SUMMARY:',
     `  Overall Envelope:         ${m.overallWidthMm.toFixed(0)} × ${m.overallDepthMm.toFixed(0)} × ${m.overallHeightMm.toFixed(0)} mm (W × D × H)`,
     `  Diamond Ring Blade:       Ø${params.bladeOD.toFixed(1)} × ${params.bladeThickness.toFixed(1)} mm (100% open interior — rides on C-drive belt!)`,
-    `  Lateral Blade Centering:  4-Layer Lock — ${pinchQty}× radially aligned 624ZZ pinch bearings (${kin.pinchLow.tiltDeg.toFixed(1)}° lower / ${Math.abs(kin.pinchHigh.tiltDeg).toFixed(1)}° upper tangent-tracking, ${m.unsupportedBladeSpanMm.toFixed(0)} mm free span) + ${kin.vGuideStations.length}× stepped belt-flanged plastic V-groove tires over 624ZZ (${params.vGuideRadialGap.toFixed(2)} mm guard gap, +${kin.vGuideBeltOverlap.toFixed(1)} mm belt flanges) + zero-clearance insert`,
+    `  Lateral Blade Centering:  4-Layer Lock — ${pinchQty}× radially aligned 624ZZ pinch bearings (${kin.pinchLow.tiltDeg.toFixed(1)}° lower / ${Math.abs(kin.pinchHigh.tiltDeg).toFixed(1)}° upper tangent-tracking, ${m.unsupportedBladeSpanMm.toFixed(0)} mm free span) + ${kin.vGuideStations.length}× support-free TPU V-groove guard rollers (${params.vGuideRadialGap.toFixed(2)} mm gap) + dual curved low-friction U-channel belt guide rails (${Math.round(kin.beltGuideRails.lower.spanDeg + kin.beltGuideRails.upper.spanDeg)}° continuous containment) + zero-clearance insert`,
     `  Primary C-Drive Belt:     Flipped GT2-1140mm (${kin.primaryBeltPitch} mm pitch, blade slit on TOOTHED exterior!) — fits ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)} mm (now ${Math.round(m.primaryBeltLengthMm)} mm); ${m.primaryDriveWrapDeg.toFixed(0)}° CCW wrap (~${m.primaryDriveEngagedTeeth}/${m.primaryDriveTeeth}T engaged on exterior P_drive!) + 8× smooth flanged interior idlers (P1–P8)`,
     `  Secondary Motor GT2:      ${params.motorPulleyTeeth}T -> ${params.drivenPulleyTeeth}T (${kin.gearRatio.toFixed(2)}:1), GT2-${kin.motorBeltLengthMm}mm nominal — fits ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)} mm (${Math.round(m.gt2BeltKnobMinMm)}–${Math.round(m.gt2BeltKnobMaxMm)} mm tool-free knob + ±${kin.gt2Tensioner.motorSlotTravel} mm motor slots; ${m.gt2MotorWrapDeg.toFixed(0)}° pinion wrap)`,
     `  Motor Dry Elevation:      +${m.motorAboveWaterMm.toFixed(1)} mm ABOVE water level (zero wet-wall shaft penetrations!)`,
@@ -1644,7 +1725,7 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
       `  * ${f.spec.label.padEnd(32)} ~${String(f.grams).padStart(4)} g (${String(f.count).padStart(2)} parts) — ${f.spec.printTip}`
     ),
     '  * Layer Height:           0.20 mm structural / 0.16 mm for ABS gears, idlers, TPU V-tires & Board 9 Snap-Fit Gauge',
-    '  * Supports:               NONE on structural/frame parts EXCEPT 01_water_sump_base.stl (Tree Supports on build plate under rear access bay ceiling) and 17a–17d flanged V-guide rollers (enable supports under the top outer belt-capture flange).',
+    '  * Supports:               NONE on ANY drivetrain, roller, rail, or frame part EXCEPT 01_water_sump_base.stl (Tree Supports on build plate under rear access bay ceiling).',
     `  * Calibration First:      Print Board 9 (Bearing Snap-Fit Gauge) in ABS Black (40101) & TPU 95A HF (51200) plus Boards 1–8 in calibration/ before printing full plates.`,
     '',
     'MODULAR CALIBRATION BOARDS & STRUCTURAL TEST KITS (calibration/):',
@@ -1666,17 +1747,17 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     ...hardwareBom.map(h => `  - [${h.qty}x] ${h.item}`),
     '',
     'ASSEMBLY SEQUENCE:',
-    '  1. Press 2× bearings into 03_cframe_drive_spine.stl and 1× outboard bearing into 03b_cframe_left_bridge.stl (P_drive), 1× bearing into each of the 8 smooth flanged belt idler pulleys (09a..09h: P1–P8), 1× 624ZZ into each of the 4 stepped belt-flanged plastic V-groove rollers (17a..17d), and 1× 624ZZ into 12c_gt2_tensioner_idler.stl.',
+    '  1. Press 2× bearings into 03_cframe_drive_spine.stl and 1× outboard bearing into 03b_cframe_left_bridge.stl (P_drive), 1× bearing into each of the 8 smooth flanged belt idler pulleys (09a..09h: P1–P8), 1× 624ZZ into each of the 4 support-free TPU V-groove guard rollers (17a..17d), and 1× 624ZZ into 12c_gt2_tensioner_idler.stl.',
     '  2. Assemble BOTH adjustable tensioners into 03_cframe_drive_spine.stl:',
     '       a) Primary C-Belt Tensioner (P5): Drop an M5×65 hex bolt head into the side T-pocket of 04_upper_tensioner_block.stl (stud pointing UP), slide the block into the upper arch slot from the +X side guiding the stud through the top bridge, add an M5 washer, press an M5 hex nut into 05_tensioner_knob.stl, and spin the knob onto the stud (turn CW to pull P5 UP and tighten!).',
     `       b) Secondary GT2 Belt Tensioner: Drop an M5 hex nut into the nut pocket above the rear GT2 slot from the -X side, press an M5×${gt2LeadBoltLenMm} hex bolt head into 12b_gt2_tensioner_knob.stl and thread it down from the top, slide 12a_gt2_tensioner_block.stl in from the -X side, and mount 12d_gt2_idler_spacer.stl + 12c_gt2_tensioner_idler.stl (with 624ZZ) on the +X belt side with an M4 hex bolt + Nyloc nut (turn top knob CW to press idler DOWN into the GT2 belt!).`,
     '  3. Mount the 775 DC motor + 20T aluminum GT2 pulley onto the high-and-dry rear flange of 03_cframe_drive_spine.stl using the ±3 mm M4 coarse adjustment slots. (Wire DC polarity so the front diamond blade span cuts DOWNWARD into the worktable!)',
     '  4. File a shallow 0.8–0.9 mm D-flat along the main drive shaft, install it through the dual bearings, and mount 07_primary_belt_drive_pulley.stl on the blade side plus 08b_driven_pulley_spacer.stl + 08_driven_gt2_pulley.stl + 08c_drive_shaft_collar.stl on the dry right side (D-flat positively locks motor torque!). Slip the GT2 secondary belt over 20T -> 60T -> under 12c idler, slide the motor coarsely if needed, then turn 12b_gt2_tensioner_knob.stl clockwise until taut.',
     kin.useIdlerBushing
-      ? `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X side of 03_cframe_drive_spine.stl and stack all 8 smooth belt idlers (P1–P4, P5 on 04_upper_tensioner_block.stl, P6, and rear omega-wrap idlers P7 & P8) with stepped Ø${params.bearingID}→M${Math.round(idlerDia)} bushings (10a_*) + left spacers (10b_*), drive left spacer (07b), and 4× flanged V-guide rollers (17a..d + 18a..h spacers) from the open -X side.`
-      : `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X side of 03_cframe_drive_spine.stl and stack all 8 smooth belt idlers (P1–P8) with right/left inner-race spacers, drive left spacer (07b), and 4× flanged V-guide rollers (17a..d + 18a..h) from the open -X side.`,
-    '  6. Back off 05_tensioner_knob.stl so P5 drops down, slip the FLIPPED 1140 mm GT2 primary belt (toothed+slitted face OUTWARD toward blade & P_drive; smooth back INWARD on all 8 smooth idlers!) onto its single-pass path: inner blade arc P1 -> P4 -> P6, outer return P6 -> P5 -> P7 -> around exterior toothed P_drive (~205° CCW omega wrap!) -> P8 -> P3 -> P2 -> P1, then nest the diamond ring blade into the center slit on the toothed face.',
-    '  7. Slide 03b_cframe_left_bridge.stl onto the protruding M4×30 bolts and drive shaft from -X, tighten Nyloc nuts, and tension the C-belt via 05_tensioner_knob.stl. Drop 3× standard M4 hex nuts straight DOWN from the top deck into the 3 captive anti-rotation nut drop slots in 01_water_sump_base.stl, then drop the entire assembled C-frame straight DOWN into the 32 mm deep rear mortise slots (with its bottom belly simultaneously seating into the 7.5 mm sump floor cradle rails under P2!). Insert the 3× horizontal M4 cross-bolts from the right exterior wall of the base straight through the monolithic base walls and C-frame tenons into the captive nuts and tighten — zero underside access needed to mount or remove the C-frame! Reach into the bottom-open rear-left access bay to seat 2× M4 hex nuts for 11_motor_rear_cradle.stl and clamp the motor tail with 11b_motor_clamp_strap.stl!',
+      ? `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X captive hex pockets of 03_cframe_drive_spine.stl and stack all 8 smooth belt idlers (P1–P4, P5 on 04_upper_tensioner_block.stl, P6, and rear omega-wrap idlers P7 & P8) with stepped Ø${params.bearingID}→M${Math.round(idlerDia)} bushings (10a_*) + left spacers (10b_*), drive left spacer (07b), 4× support-free V-guide rollers (17a..d + 18a..h spacers), and the two main L-channel belt guide rails (19a, 19c) from the open -X side.`
+      : `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X captive hex pockets of 03_cframe_drive_spine.stl and stack all 8 smooth belt idlers (P1–P8) with right/left inner-race spacers, drive left spacer (07b), 4× support-free V-guide rollers (17a..d + 18a..h), and the two main L-channel belt guide rails (19a, 19c) from the open -X side.`,
+    '  6. Back off 05_tensioner_knob.stl so P5 drops down, slip the FLIPPED 1140 mm GT2 primary belt (toothed+slitted face OUTWARD toward blade & P_drive; smooth back INWARD on all 8 smooth idlers!) onto its single-pass path inside the curved L-channel belt guide rails (inner blade arc P1 -> 19a rail -> P4 -> 19c rail -> P6; outer return P6 -> P5 -> P7 -> around exterior toothed P_drive ~205° CCW omega wrap -> P8 -> P3 -> P2 -> P1), then nest the diamond ring blade into the center slit and slide the two left cheek caps (19b, 19d) onto the rail bolts.',
+    '  7. Slide 03b_cframe_left_bridge.stl onto the protruding M4×30 bolts and drive shaft from -X, zip all Nyloc nuts tight using a standard 7 mm socket in the Ø14 mm socket pockets (all +X bolt heads are held captive automatically!), and tension the C-belt via 05_tensioner_knob.stl. Drop 3× standard M4 hex nuts straight DOWN from the top deck into the 3 captive anti-rotation nut drop slots in 01_water_sump_base.stl, then drop the entire assembled C-frame straight DOWN into the 32 mm deep rear mortise slots (with its bottom belly simultaneously seating into the 7.5 mm sump floor cradle rails under P2!). Insert the 3× horizontal M4 cross-bolts from the right exterior wall of the base straight through the monolithic base walls and C-frame tenons into the captive nuts and tighten — zero underside access needed to mount or remove the C-frame! Reach into the bottom-open rear-left access bay to seat 2× M4 hex nuts for 11_motor_rear_cradle.stl and clamp the motor tail with 11b_motor_clamp_strap.stl!',
     '  8. Mount 2× 624ZZ pinch bearings onto 14_under_table_pinch_bridge.stl, drop the bridge flush into the sump top-rim saddle notches, and slide the right slotted bearing to ~0.1 mm clearance from the blade face before tightening.',
     '  9. Attach 06_front_splash_guard.stl above the belt path using two M4×20 bolts into the spine\'s captive +X hex-nut pockets, bolt 12_upper_belt_cover.stl cleanly onto the spine via its 3 full-depth corner bosses (both amber tensioner knobs remain 100% accessible!), and install the reinforced adjustable upper stabilizer (15a + 15b + 15c).',
     ' 10. Push 13_sump_drain_plug.stl down from ABOVE into the open front-left sump drain port (flush above Z=0!), slide 02_removable_worktable.stl onto the corbelled support wings, drop 16_worktable_throat_insert.stl into the 45° beveled seat from ABOVE, fill with water, spin by hand to verify smooth zero-drag tracking, and test at low RPM!',

@@ -52,8 +52,8 @@ export function buildThroatArm(params, kin) {
     const pt = kin.primaryTensioner;
     const gt = kin.gt2Tensioner;
 
-    const rBossIdler = Math.max(15.5, kin.idlerBeltPulleyR + 2.5);
-    const rVBoss = 11.2;                               // Generous wall around 624ZZ V-guide radial slots!
+    const rBossIdler = Math.max(15.5, kin.idlerBeltPulleyR + 2.5, kin.idlerSocketR + 4.8);
+    const rVBoss = 13.0;                               // Generous wall around Ø14 mm socket-accessible 624ZZ V-guide slots!
     const zMouthBot = kin.tableBottomZ - 3.0;          // Strictly below worktable underside!
     const yMouthRear = kin.tableMaxY + 4.0;            // Strictly behind worktable rear edge!
     const zMouthTop = p6.z - rBossIdler;               // High above worktable cutting space!
@@ -310,13 +310,17 @@ export function buildThroatArm(params, kin) {
     const driveBearingHole = makeCircle2D(pDrv.y, pDrv.z, kin.bearingPocketR, 48);
     const driveCenterBore = makeCircle2D(pDrv.y, pDrv.z, Math.max(kin.shaftClearanceR + 1.4, params.bearingOD * 0.5 - 2.8), 36);
 
-    // 2. Seven fixed smooth belt idler axle bores + recessed hex bolt-head seats at wCore0 (P1–P4, P6, P7, P8)!
+    // 2. Seven fixed smooth belt idler axle bores + recessed captive hex bolt-head seats at wCore0 (P1–P4, P6, P7, P8)!
     const fixedIdlers = [p1, p2, p3, p4, p6, p7, p8];
     const idlerHexAF = kin.idlerHexAF;
     const idlerBores = fixedIdlers.map(s => makeCircle2D(s.y, s.z, kin.idlerAxleClearanceR, 28));
     const idlerHexes = fixedIdlers.map(s => makeHex2D(s.y, s.z, idlerHexAF));
 
-    // 2b. Three radial M4 adjustment slots + outer washer/head recesses for Plastic V-Groove Guides (G1, G2, G3)
+    // 2a. Five M4 double-shear curved belt guide rail bores + captive hex bolt-head seats at wCore0 (L1–L3, U1–U2)!
+    const railBores = kin.beltGuideRailBolts.map(b => makeCircle2D(b.y, b.z, kin.m4HoleR, 24));
+    const railHexes = kin.beltGuideRailBolts.map(b => makeHex2D(b.y, b.z, kin.m4HexAF));
+
+    // 2b. Four radial M4 adjustment slots + captive anti-rotation hex-head channels (7.45 mm wide) for V-Guide Rollers (G1–G4)
     const vSlotHalf = 2.0;
     const vGuideBores = kin.vGuideStations.map(st =>
       makeSlot2D(
@@ -326,11 +330,11 @@ export function buildThroatArm(params, kin) {
         8
       )
     );
-    const vGuideRecesses = kin.vGuideStations.map(st =>
+    const vGuideCaptiveSlots = kin.vGuideStations.map(st =>
       makeSlot2D(
         st.y - st.ux * vSlotHalf, st.z - st.uz * vSlotHalf,
         st.y + st.ux * vSlotHalf, st.z + st.uz * vSlotHalf,
-        9.2,
+        kin.m4HexAF + 0.10, // 7.45 mm slides M4 hex head (7.0 AF) smoothly without spinning (8.08 corners)!
         10
       )
     );
@@ -402,11 +406,11 @@ export function buildThroatArm(params, kin) {
 
     const mb = new ManifoldMeshBuilder();
 
-    // All double-shear axle bolt heads (P1–P4, P6–P8, G1–G4) seat at wCore0 (4.2 mm wall) so unified M4×30 bolts reach
-    // cleanly across the pulleys through the removable Left Axle Bridge and full M4 Nyloc nuts!
-    const innerGuideHolesL0 = [...vGuideBores, ...(stabNutTrack ? [stabNutTrack] : [])];
-    const midGuideHoles = [...vGuideRecesses, ...(stabBoltSlot ? [stabBoltSlot] : [])];
-    const outerGuideHoles = [...vGuideRecesses, ...(stabGuideTrack ? [stabGuideTrack] : [])];
+    // All double-shear axle bolt heads (P1–P4, P6–P8, G1–G4, & belt guide rails L1–L3/U1–U2) seat captive anti-rotation
+    // at wCore0 (4.2 mm wall) so unified M4×30 bolts reach cleanly through the Left Bridge into socket-accessible Nyloc nuts!
+    const innerGuideHolesL0 = [...vGuideBores, ...railBores, ...(stabNutTrack ? [stabNutTrack] : [])];
+    const midGuideHoles = [...vGuideCaptiveSlots, ...railHexes, ...(stabBoltSlot ? [stabBoltSlot] : [])];
+    const outerGuideHoles = [...vGuideCaptiveSlots, ...railHexes, ...(stabGuideTrack ? [stabGuideTrack] : [])];
 
     const h0 = [driveBearingHole, ...idlerBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...guardHoles, ...coverHexes, ...mortiseHoles];
     const h1 = [driveBearingHole, ...idlerHexes, ...midGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles, ...mortiseHoles]; // both tensioner slots & nut pocket merged into spineMidPoly!
@@ -437,8 +441,11 @@ export function buildThroatArm(params, kin) {
     idlerHexes.forEach((hex, i) => {
       mb.addTriangulatedZ(hex, [idlerBores[i]], wCore0, true);
     });
-    vGuideRecesses.forEach((rec, i) => {
+    vGuideCaptiveSlots.forEach((rec, i) => {
       mb.addTriangulatedZ(rec, [vGuideBores[i]], wCore0, true);
+    });
+    railHexes.forEach((hex, i) => {
+      mb.addTriangulatedZ(hex, [railBores[i]], wCore0, true);
     });
 
     // Layer 1 [wCore0 .. bPocketD]
@@ -525,9 +532,8 @@ export function buildThroatArm(params, kin) {
       const lbTenonMaxY = cm.leftSlotMaxY - tol;
       const yLeftFootRear = cm.yLeftFootRear;
       const zDriveTop = Math.max(pDrv.z + driveBossR + 2.5, p7.z + rBossIdler);
-      const idlerHexCircumR = kin.idlerHexAF / Math.sqrt(3);
-      const p5BridgeHalfW = Math.max(12.0, idlerHexCircumR + 7.0);
-      const zP5TowerTop = pt.zMax + Math.max(11.5, idlerHexCircumR + 6.5);
+      const p5BridgeHalfW = Math.max(12.5, kin.idlerSocketR + 5.2);
+      const zP5TowerTop = pt.zMax + Math.max(12.5, kin.idlerSocketR + 5.2);
       const yP6Left = p6.y - rBossIdler;
       const zP6BridgeTop = p6.z + rBossIdler;
 
@@ -588,9 +594,22 @@ export function buildThroatArm(params, kin) {
         { x: yP1Front, y: zP1Top, r: 11 }
       ], 6));
 
-      // Vertical sliding M4 slot + outer M4 hex/Nyloc nut track at P5 (full 36 mm tensioner stroke!)
+      // Socket-accessible circular counterbores & tracks on -X Left Bridge (Ø14.0 mm for M4 / 7 mm socket!)
+      // so every Nyloc nut spins freely with a standard socket wrench while +X spine pockets hold bolt heads captive!
+      const idlerSockets = fixedIdlers.map(s => makeCircle2D(s.y, s.z, kin.idlerSocketR, 36));
+      const railSockets = kin.beltGuideRailBolts.map(b => makeCircle2D(b.y, b.z, kin.m4SocketR, 36));
+      const vGuideSockets = kin.vGuideStations.map(st =>
+        makeSlot2D(
+          st.y - st.ux * vSlotHalf, st.z - st.uz * vSlotHalf,
+          st.y + st.ux * vSlotHalf, st.z + st.uz * vSlotHalf,
+          kin.m4SocketDia,
+          16
+        )
+      );
+
+      // Vertical sliding axle slot + full socket-width Nyloc nut track at P5 (full 36 mm tensioner stroke!)
       const p5SlotBore = makeSlot2D(pt.y, pt.zMin, pt.y, pt.zMax, kin.idlerAxleClearanceR * 2, 10);
-      const p5SlotNutTrack = makeSlot2D(pt.y, pt.zMin - 1.5, pt.y, pt.zMax + 1.5, kin.idlerHexAF + 0.5, 10);
+      const p5SlotSocketTrack = makeSlot2D(pt.y, pt.zMin - 1.0, pt.y, pt.zMax + 1.0, kin.idlerSocketDia, 16);
 
       // Horizontal M4 base-mortise cross-bolt bore pinning Left Axle Bridge tenon directly inside 01_water_sump_base!
       const lbCross = cm.crossBolts[0];
@@ -599,26 +618,27 @@ export function buildThroatArm(params, kin) {
       // Raised circular outboard bearing boss around P_drive (strictly inside bridgePoly!)
       const driveBossPoly = makeCircle2D(pDrv.y, pDrv.z, driveBossR, 48);
 
-      const leftH0 = [driveCenterBore, ...idlerBores, p5SlotBore, ...vGuideBores, lbMortiseBore];
-      const leftH1 = [driveBearingHole, ...idlerHexes, p5SlotNutTrack, ...vGuideRecesses, lbMortiseBore];
+      const leftH0 = [driveCenterBore, ...idlerBores, p5SlotBore, ...vGuideBores, ...railBores, lbMortiseBore];
+      const leftH1 = [driveBearingHole, ...idlerSockets, p5SlotSocketTrack, ...vGuideSockets, ...railSockets, lbMortiseBore];
 
       // Layer 0 [0 .. wWall]: Solid inner support wall with precision axle through-bores & slots
       mbLeft.addTriangulatedZ(bridgePoly, leftH0, 0, false);
       mbLeft.addWallLoop(bridgePoly, 0, wWall, false);
       leftH0.forEach(h => mbLeft.addWallLoop(h, 0, wWall, true));
 
-      // Step at wWall (all holes widen cleanly UPWARD in +w -> ZERO overhangs!):
+      // Step at wWall (all holes widen cleanly UPWARD in +w to full socket-clearance pockets -> ZERO overhangs!):
       mbLeft.addTriangulatedZ(driveBearingHole, [driveCenterBore], wWall, true);
-      idlerHexes.forEach((hex, i) => mbLeft.addTriangulatedZ(hex, [idlerBores[i]], wWall, true));
-      mbLeft.addTriangulatedZ(p5SlotNutTrack, [p5SlotBore], wWall, true);
-      vGuideRecesses.forEach((rec, i) => mbLeft.addTriangulatedZ(rec, [vGuideBores[i]], wWall, true));
+      idlerSockets.forEach((sock, i) => mbLeft.addTriangulatedZ(sock, [idlerBores[i]], wWall, true));
+      mbLeft.addTriangulatedZ(p5SlotSocketTrack, [p5SlotBore], wWall, true);
+      vGuideSockets.forEach((sock, i) => mbLeft.addTriangulatedZ(sock, [vGuideBores[i]], wWall, true));
+      railSockets.forEach((sock, i) => mbLeft.addTriangulatedZ(sock, [railBores[i]], wWall, true));
 
-      // Layer 1 [wWall .. wPlate]: Recessed M4 Nyloc nut pockets + P_drive bearing pocket lower section
+      // Layer 1 [wWall .. wPlate]: Recessed socket-accessible Nyloc nut pockets + P_drive bearing pocket lower section
       mbLeft.addWallLoop(bridgePoly, wWall, wPlate, false);
       leftH1.forEach(h => mbLeft.addWallLoop(h, wWall, wPlate, true));
 
-      // Top of main bridge plate at wPlate (excluding raised P_drive boss island & all other pockets!)
-      const leftTopHoles = [driveBossPoly, ...idlerHexes, p5SlotNutTrack, ...vGuideRecesses, lbMortiseBore];
+      // Top of main bridge plate at wPlate (excluding raised P_drive boss island & all socket pockets!)
+      const leftTopHoles = [driveBossPoly, ...idlerSockets, p5SlotSocketTrack, ...vGuideSockets, ...railSockets, lbMortiseBore];
       mbLeft.addTriangulatedZ(bridgePoly, leftTopHoles, wPlate, true);
 
       // Layer 2 [wPlate .. wDriveTop]: Raised outboard bearing collar around P_drive
@@ -650,7 +670,7 @@ export function buildThroatArm(params, kin) {
           rotation: SIDE_PROFILE_NEG
         },
         explodedOffset: [-78, 0, 12],
-        printOrientationNote: 'ABS-GF — Red (41200). Pre-oriented FLAT on its inner pulley-facing side (Z=0, 4–5 walls, 35% gyroid — ZERO supports!). Matches right spine stiffness; its integral 31.5 mm downward rear tenon drops directly into 01_water_sump_base.stl and pins solidly with the front horizontal M4 cross-bolt.'
+        printOrientationNote: 'ABS-GF — Red (41200). Pre-oriented FLAT on its inner pulley-facing side (Z=0, 4–5 walls, 35% gyroid — ZERO supports!). All recessed Nyloc nut pockets & slots are sized for standard 6-point sockets (Ø14 mm for M4 / 7 mm socket) while the right spine holds every bolt head captive anti-rotation. Integral 31.5 mm rear tenon drops directly into 01_water_sump_base.stl.'
       }));
     }
   }
@@ -833,7 +853,7 @@ export function buildThroatArm(params, kin) {
     const mb = new ManifoldMeshBuilder();
     const p6 = kin.p6;
     const wallT = 4.2; // Reinforced 4.2 mm mounting cheek resists vibration & spray impact!
-    const span = kin.spineInnerX + Math.abs(kin.leftBridgeOuterX) + 3.0; // Spans cleanly across X=0 and shrouds P6 + Left Axle Bridge!
+    const span = kin.spineInnerX + Math.abs(kin.leftBridgeOuterX) + 4.5; // Spans cleanly across X=0 and shrouds P6 + Left Axle Bridge + Nyloc nut!
 
     // Curved splash visor sweeping cleanly outside P6's outer belt return (`rOrbitIdler + idlerR + beltT + 5 mm`)
     const rVisorInner = kin.rOrbitIdler + kin.idlerBeltFlangeR + kin.primaryBeltT + 3.5;

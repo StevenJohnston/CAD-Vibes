@@ -29,7 +29,6 @@ import {
   addTube,
   addToothedPulley,
   addGroovedPulley,
-  addSteppedVGuideRoller,
   addRevolveProfile,
   addKnurledKnob
 } from '../../../cad/primitives.js';
@@ -193,7 +192,7 @@ function buildTestSection1DoubleShear(params, kin) {
     const idlerBore = makeCircle2D(idlerY, axleZRel, kin.idlerAxleClearanceR, 28);
     const idlerHex = makeHex2D(idlerY, axleZRel, kin.idlerHexAF);
     const vSlotBore = makeSlot2D(vGuideY - 2.0, axleZRel, vGuideY + 2.0, axleZRel, kin.m4HoleR * 2, 8);
-    const vSlotRec = makeSlot2D(vGuideY - 2.0, axleZRel, vGuideY + 2.0, axleZRel, 9.2, 10);
+    const vSlotRec = makeSlot2D(vGuideY - 2.0, axleZRel, vGuideY + 2.0, axleZRel, kin.m4HexAF + 0.10, 10);
     const tieBore = makeCircle2D(tieY, tieZRel, kin.boltHoleR, 24);
     const tieHex = makeHex2D(tieY, tieZRel, kin.boltHexAF);
 
@@ -218,7 +217,7 @@ function buildTestSection1DoubleShear(params, kin) {
     }));
   }
 
-  // 2. Left Axle Bridge Stub (exact leftBridgeWall + leftBridgeThick + recessed Nyloc pockets!)
+  // 2. Left Axle Bridge Stub (exact leftBridgeWall + leftBridgeThick + Ø14 mm socket-accessible Nyloc pockets!)
   {
     const mb = new ManifoldMeshBuilder();
     const outer = makeRoundedRect2D(0, 0, plateW, plateH, 4.0, 5);
@@ -226,15 +225,15 @@ function buildTestSection1DoubleShear(params, kin) {
     const wPlate = kin.leftBridgeThick;
 
     const idlerBore = makeCircle2D(idlerY, axleZRel, kin.idlerAxleClearanceR, 28);
-    const idlerHex = makeHex2D(idlerY, axleZRel, kin.idlerHexAF);
+    const idlerSock = makeCircle2D(idlerY, axleZRel, kin.idlerSocketR, 36);
     const vSlotBore = makeSlot2D(vGuideY - 2.0, axleZRel, vGuideY + 2.0, axleZRel, kin.m4HoleR * 2, 8);
-    const vSlotRec = makeSlot2D(vGuideY - 2.0, axleZRel, vGuideY + 2.0, axleZRel, 9.2, 10);
+    const vSlotSock = makeSlot2D(vGuideY - 2.0, axleZRel, vGuideY + 2.0, axleZRel, kin.m4SocketDia, 16);
     const tieBore = makeCircle2D(tieY, tieZRel, kin.boltHoleR, 24);
-    const tieHex = makeHex2D(tieY, tieZRel, kin.boltHexAF);
+    const tieSock = makeCircle2D(tieY, tieZRel, kin.m4SocketR, 32);
 
     addStackedZLayers(mb, [
       { zLow: 0, zHigh: wWall, outer, holes: [idlerBore, vSlotBore, tieBore] },
-      { zLow: wWall, zHigh: wPlate, outer, holes: [idlerHex, vSlotRec, tieHex] }
+      { zLow: wWall, zHigh: wPlate, outer, holes: [idlerSock, vSlotSock, tieSock] }
     ]);
     mb.transformInPlace((x, y, z) => [-x, y, z]);
     mb.ensureOutwardWinding();
@@ -242,13 +241,13 @@ function buildTestSection1DoubleShear(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't1_left_bridge_stub',
-      name: 'Left Axle Bridge Stub (7 mm Double-Shear Plate)',
+      name: 'Left Axle Bridge Stub (7 mm w/ Ø14 mm Socket Pockets)',
       mesh: mb,
       color: 0x2563eb,
       cutawayGroup: true,
       assemblyTransform: { position: [kin.leftBridgeInnerX, 0, zMid], rotation: SIDE_PROFILE_NEG },
       explodedOffset: [-34, 0, 0],
-      printOrientationNote: 'Mirrors 03b_cframe_left_bridge (3 mm inner wall + 4 mm recessed Nyloc pockets) for double-shear support.'
+      printOrientationNote: 'Mirrors 03b_cframe_left_bridge (3 mm inner wall + 4 mm deep Ø14 mm socket-accessible Nyloc pockets) for double-shear support.'
     }));
   }
 
@@ -387,23 +386,24 @@ function buildTestSection1DoubleShear(params, kin) {
     }
   }
 
-  // 5. Stepped Belt-Flanged Plastic V-Guide Roller (624ZZ) + Right & Left Spacers + Span Tie-Tube + Ref Bolts/Nuts!
+  // 5. Support-Free Plastic V-Guide Roller (624ZZ) + Right & Left Spacers + Span Tie-Tube + Ref Bolts/Nuts!
   {
     const st = kin.g1;
     const pocketDepth = kin.vGuidePocketDepth;
-    const grooveFlatW = Math.min(kin.vGuideBeltSlotW - 2.0, kin.bladeThickness + 0.35);
+    const grooveFlatW = Math.min(kin.vGuideWidth - 3.2, kin.bladeThickness + 0.35);
     const rmb = new ManifoldMeshBuilder();
-    addSteppedVGuideRoller(rmb, {
-      beltFlangeR: st.rBeltFlange,
-      innerRimR: st.rOut,
+    addGroovedPulley(rmb, {
+      outerR: st.rOut,
       grooveR: st.rRoot,
       width: st.width,
-      beltFlangeThick: kin.vGuideBeltFlangeT,
+      flangeThick: 1.5,
+      grooveType: 'U',
       grooveFlatWidth: grooveFlatW,
       boreR: 4.1,
       bearingPocketR: kin.vGuideBearingPocketR,
       bearingPocketDepth: pocketDepth,
       bearingSnapLip: kin.vGuideSnapLip,
+      doubleBearingPocket: false,
       lipChamfer: 0.35,
       segments: 44
     });
@@ -413,13 +413,13 @@ function buildTestSection1DoubleShear(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't1_vguide_roller',
-      name: `Flanged Plastic V-Groove Guide Roller (624ZZ${kin.vGuideSnapLip > 0.01 ? ', Snap-Fit' : ''})`,
+      name: `Support-Free Plastic V-Groove Guide Roller (624ZZ${kin.vGuideSnapLip > 0.01 ? ', Snap-Fit' : ''})`,
       mesh: rmb,
       color: 0x34d399,
       assemblyTransform: { position: [-st.width * 0.5, vGuideY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
       explodedOffset: [0, 14, 0],
       animation: { axis: 'z', pivot: [0, 0, st.width * 0.5], speedMultiplier: 2.0 },
-      printOrientationNote: 'Stepped belt-flanged 624ZZ V-guide (print with supports under top outer belt flange); slides ±2 mm in the spine & bridge radial slots.'
+      printOrientationNote: 'Support-free 624ZZ TPU V-guide roller; slides ±2 mm in the spine anti-rotation hex slot & Left Bridge Ø14 mm socket slot.'
     }));
 
     const bRightX = st.width * 0.5 - kin.vGuideBearingRightOffset;
@@ -538,9 +538,9 @@ function buildTestSection1DoubleShear(params, kin) {
       miniAssembly: subParts,
       relatedParts: [
         { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: '18 mm spine wall + wCore0 hex bolt-head seat' },
-        { id: 'cframe_left_bridge', label: '03b · Left Axle Bridge', why: '7 mm double-shear plate + recessed Nyloc pockets' },
+        { id: 'cframe_left_bridge', label: '03b · Left Axle Bridge', why: '7 mm double-shear plate + Ø14 mm socket-accessible Nyloc pockets' },
         { id: 'belt_idler_p1', label: '09a–h · Smooth Belt Idler Pulleys', why: 'Smooth flanged idler pulley & bearing pocket fit' },
-        { id: 'vguide_roller_1', label: '17a–d · Flanged V-Groove Guides', why: '624ZZ stepped belt-flanged V-guide & ±2 mm radial adjustment slot' }
+        { id: 'vguide_roller_1', label: '17a–d · Support-Free V-Groove Guides', why: '624ZZ support-free V-guide & ±2 mm anti-rotation radial slot' }
       ]
     }
   });
@@ -738,14 +738,14 @@ function buildTestSection2PrimaryTensioner(params, kin) {
     }));
   }
 
-  // 4. Left Axle Bridge P5 Vertical Slot Strip
+  // 4. Left Axle Bridge P5 Vertical Socket-Accessible Slot Strip
   {
     const mb = new ManifoldMeshBuilder();
-    const stripW = Math.max(24.0, kin.idlerHexCircumR * 2 + 12.0);
+    const stripW = Math.max(25.0, kin.idlerSocketDia + 10.4);
     const stripH = testStroke + 26.0;
     const outer = makeRoundedRect2D(0, 0, stripW, stripH, 3.5, 4);
     const boreSlot = makeSlot2D(0, -testStroke * 0.5, 0, testStroke * 0.5, kin.idlerAxleClearanceR * 2, 10);
-    const nutTrack = makeSlot2D(0, -testStroke * 0.5 - 1.5, 0, testStroke * 0.5 + 1.5, kin.idlerHexAF + 0.5, 10);
+    const nutTrack = makeSlot2D(0, -testStroke * 0.5 - 1.0, 0, testStroke * 0.5 + 1.0, kin.idlerSocketDia, 16);
     addStackedZLayers(mb, [
       { zLow: 0, zHigh: kin.leftBridgeWall, outer, holes: [boreSlot] },
       { zLow: kin.leftBridgeWall, zHigh: kin.leftBridgeThick, outer, holes: [nutTrack] }
@@ -756,13 +756,13 @@ function buildTestSection2PrimaryTensioner(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't2_left_slot_strip',
-      name: 'Left Bridge P5 Vertical Slot Strip',
+      name: 'Left Bridge P5 Socket-Accessible Slot Strip',
       mesh: mb,
       color: 0x2563eb,
       cutawayGroup: true,
       assemblyTransform: { position: [kin.leftBridgeInnerX, 0, zMid + testStroke * 0.5], rotation: SIDE_PROFILE_NEG },
       explodedOffset: [-34, 0, 0],
-      printOrientationNote: 'Guides the -X end of P5 axle bolt with a recessed Nyloc nut slide track.'
+      printOrientationNote: 'Guides the -X end of P5 axle bolt with a full 14 mm socket-accessible Nyloc nut slide track.'
     }));
   }
 
