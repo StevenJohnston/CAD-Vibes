@@ -153,7 +153,7 @@ function buildBoard1MainBearing(params) {
       calibratesDesc: `Dials in Bearing Press-Fit Clearance for large main bearings (${params.bearingName}) and Ø${bearingID} mm drive shaft bores.`,
       relatedParts: [
         { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: 'Dual rear drive bearing housing pockets' },
-        { id: 'belt_idler_p1', label: '09a–e · Belt Idler Pulleys', why: '5× main bearing press-fit pockets (P1–P6)' },
+        { id: 'belt_idler_p1', label: '09a–h · Smooth Belt Idler Pulleys', why: '8× main bearing press-fit pockets (P1–P8)' },
         { id: 'primary_belt_drive_pulley', label: '07 · Primary Drive Pulley', why: `Ø${bearingID} mm main drive-shaft bore fit` },
         { id: 'driven_gt2_pulley', label: '08 · 60T Driven GT2 Pulley', why: `Ø${bearingID} mm driven pulley shaft bore fit` }
       ]
@@ -871,11 +871,10 @@ function buildBoard7DrivetrainGauge(params) {
       boardSummary: `5-step Ø${params.motorShaftOD} mm shaft strip + 3 stepped 2GT pulleys (${params.gt2ToothDepth.toFixed(2)} mm deep; 1/2/3 dots = 0.04/0.08/0.12 mm) + 3 stepped 624ZZ V-tires`,
       calibratesDesc: 'Dials in GT2 Pulley Tooth Clearance (belt wrap mesh), thin-wall plastic tire stretch over 624ZZ bearings, and smooth motor-shaft press-fits.',
       relatedParts: [
-        { id: 'belt_idler_p1', label: '09a–f · Belt Idler Pulleys', why: 'Printed GT2 2 mm toothed C-belt idler groove mesh' },
         { id: 'driven_gt2_pulley', label: '08 · 60T Driven GT2 Pulley', why: 'Printed GT2 2 mm timing belt tooth mesh & backlash' },
+        { id: 'primary_belt_drive_pulley', label: '07 · Primary Drive Pulley', why: 'Exterior toothed GT2 primary drive gear (~205° wrap!) & shaft press-fit' },
         { id: 'vguide_roller_1', label: '17a–d · Plastic V-Groove Guides', why: 'Thin-wall plastic V-tire stretch over 624ZZ bearings' },
-        { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: 'Thin-wall 624ZZ plastic belt roller fit' },
-        { id: 'primary_belt_drive_pulley', label: '07 · Primary Drive Pulley', why: 'Toothed GT2 primary drive gear & shaft press-fit' }
+        { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: 'Thin-wall 624ZZ plastic belt roller fit' }
       ]
     }
   });
@@ -1000,7 +999,7 @@ function buildBoard8MockBlade(params) {
  * thin-walled circular snap-fit cups from a slim 2.4 mm labeled carrier base with bottom push-out bores:
  *   - Top Row:    5× Main Bearing (608-2RS / active bearing) snap-fit cups (+0.10 / .16 / .22 / .28 / .36 mm radial lip)
  *   - Bottom Row: 5× 624ZZ (4×13×5 mm) snap-fit cups (+0.10 / .16 / .24 / .36 / .48 mm radial lip)
- * Print once in ABS Black (40101) to dial in Rigid Wheel Bearing Snap Lip (preset 0.22 / 0.16 mm),
+ * Print once in ABS Black (40101) to dial in Rigid Wheel Bearing Snap Lip (preset 0.10 / 0.07 mm),
  * and optionally once in TPU 95A HF Red (51200) to dial in TPU V-Tire Snap Lip (preset 0.38 mm)!
  */
 function buildBoard9BearingSnapFit(params) {
@@ -1142,16 +1141,15 @@ function buildBoard9BearingSnapFit(params) {
     metalness: 0.12,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: `Print flat on Z=0 (0.16 mm layers, 4 walls, ZERO supports) in the SAME filament as your wheels! Top row = 5 realistic thin-rim ${params.bearingName} snap cups (+0.10 / .16 / .22 / .28 / .36 mm lip; ABS Black preset = 0.22 mm). Bottom row = 5 thin-rim 624ZZ snap cups (+0.10 / .16 / .24 / .36 / .48 mm lip; ABS preset = 0.16 mm, TPU 95A HF preset = 0.38 mm). Push bearings back out through the bottom relief holes to reuse.`,
+    printOrientationNote: `Print flat on Z=0 (0.16 mm layers, 4 walls, ZERO supports) in the SAME filament as your wheels! Top row = 5 realistic thin-rim ${params.bearingName} snap cups (+0.10 / .16 / .22 / .28 / .36 mm lip; ABS Black preset = 0.10 mm). Bottom row = 5 thin-rim 624ZZ snap cups (+0.10 / .16 / .24 / .36 / .48 mm lip; ABS preset = 0.07 mm, TPU 95A HF preset = 0.38 mm). Push bearings back out through the bottom relief holes to reuse.`,
     meta: {
       boardNumber: 9,
       boardLabel: '9 · Snap-Fit',
       boardSummary: `Thin-rim snap cups: 5× ${params.bearingName} (.10→.36 mm lip) + 5× 624ZZ (.10→.48 mm lip) w/ bottom push-out bores`,
       calibratesDesc: `Dials in material-specific Bearing Snap-Fit Lip retention so pulleys/wheels click onto bearings and cannot slide off (print in ABS Black 40101 for idlers & TPU 95A HF 51200 for V-tires).`,
       relatedParts: [
-        { id: 'belt_idler_p1', label: '09a–f · Belt Idler Pulleys', why: `${params.bearingName} snap-fit lip (ABS Black preset: 0.22 mm)` },
-        { id: 'omega_wrap_roller_bot', label: '19b · Slack-Side Wrap Roller', why: '624ZZ snap-fit lip (ABS Black preset: 0.16 mm)' },
-        { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: '624ZZ snap-fit lip (ABS Black preset: 0.16 mm)' },
+        { id: 'belt_idler_p1', label: '09a–h · Smooth Belt Idler Pulleys', why: `${params.bearingName} snap-fit lip (ABS Black preset: 0.10 mm)` },
+        { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: '624ZZ snap-fit lip (ABS Black preset: 0.07 mm)' },
         { id: 'vguide_roller_1', label: '17a–d · TPU V-Groove Guides', why: '624ZZ deep TPU snap-fit lip (TPU 95A preset: 0.38 mm)' }
       ]
     }

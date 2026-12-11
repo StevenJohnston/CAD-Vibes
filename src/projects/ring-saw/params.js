@@ -195,8 +195,8 @@ export const PRINTER_PRESETS = {
 
 export const BEARING_SNAP_PRESETS = {
   'abs-recommended': {
-    label: 'ABS Wheels + TPU V-Tires (Recommended — 0.22 / 0.38 mm)',
-    bearingSnapLip: 0.22,
+    label: 'ABS Wheels + TPU V-Tires (Recommended — 0.10 / 0.38 mm)',
+    bearingSnapLip: 0.10,
     tpuSnapLip: 0.38
   },
   'petg-standard': {
@@ -239,9 +239,9 @@ export const DEFAULT_PARAMS = {
   bladeRadialHeight: 1.83,
   bladeProfile: 'round',
 
-  // Primary C-Loop Drive Belt (carries the diamond ring blade around ~290 deg!)
-  primaryBeltWidth: 6.5,      // Belt width along X (matches standard 6mm GT2 / Taurus grommet belt)
-  primaryBeltThick: 3.2,      // Belt radial thickness from inner pulley face to blade groove root
+  // Primary C-Loop Drive Belt (1140mm GT2 6mm×2mm pitch, flipped inside-out so blade rides in slit on TOOTHED side!)
+  primaryBeltWidth: 6.0,      // Standard 6mm GT2 timing belt width along X
+  primaryBeltThick: 1.5,      // Total GT2 belt radial thickness (~0.75 mm toothed/slit side + ~0.75 mm smooth fiberglass backing)
 
   // Bearings & Fasteners
   bearingName: '608-2RS',
@@ -252,13 +252,13 @@ export const DEFAULT_PARAMS = {
   useM4IdlerBushings: true,   // 3D-print stepped Ø8->M4 idler bushings + cap washers to replace expensive M8 idler bolts!
 
   // Belt Pulleys, Dual Adjustable Tensioners & Secondary Motor GT2 Reduction (compatible with B07JKT5BZQ 20T 5mm-bore pulley)
-  driveWheelOD: 32.0,         // Pitch diameter of upper-rear primary belt drive pulley (P_drive)
-  idlerWheelOD: 28.0,         // Pitch diameter of the 6 primary C-belt idlers (5× toothed GT2 + smooth P4 blade backer; ≥Ø28 mm keeps solid wall over 608-2RS teeth roots)
+  driveWheelOD: 32.0,         // Pitch diameter of exterior TOOTHED rear primary drive gear (P_drive, CCW ~205 deg wrap!)
+  idlerWheelOD: 28.0,         // Groove diameter of the 8× SMOOTH flanged interior C-belt idlers (P1–P8, rolling on smooth belt back!)
   motorPulleyTeeth: 20,       // 20T aluminum GT2 pulley on 5mm motor shaft
   drivenPulleyTeeth: 60,      // 60T printed GT2 pulley on high-and-dry P_drive shaft (3:1 reduction)
   beltWidth: 6.0,             // Secondary motor GT2 timing belt width
-  primaryTensionerPosMm: 18.0,// Live preview travel of P5 primary C-belt tensioner (0..36 mm stroke, mid-travel = 18 mm)
-  gt2TensionerPosMm: 16.0,    // Live preview downward press of secondary GT2 backside idler tensioner (0..22 mm stroke, ~16 mm = nominal GT2-240)
+  primaryTensionerPosMm: 18.0,// Live preview travel of P5 primary C-belt tensioner (0..36 mm stroke, mid-travel = 18 mm -> ~1140 mm belt!)
+  gt2TensionerPosMm: 16.0,    // Live preview downward press of secondary GT2 backside idler tensioner (0..22 mm stroke)
 
   // Motor Dimensions (775 DC mounted high & dry at the rear, above the waterline!)
   motorName: '775 DC 12–24V',
@@ -285,8 +285,8 @@ export const DEFAULT_PARAMS = {
   vGuideRadialGap: 0.35,      // Nominal radial standoff clearance of plastic V-groove inner rollers (mm; guard-rail mode!)
 
   // 3D Printer Tolerances & Build Volume (Bambu Lab H2S default)
-  bearingFitClearance: 0.12,  // Per-side radial clearance for bearing seats (+0.24 mm diameter)
-  bearingSnapLip: 0.22,       // Radial snap-fit retention undercut on rigid ABS gears/wheels (mm; scaled for 624ZZ)
+  bearingFitClearance: 0.04,  // Per-side radial clearance for bearing seats (+0.08 mm diameter; verified on Board 1)
+  bearingSnapLip: 0.10,       // Radial snap-fit retention undercut on rigid ABS gears/wheels (mm; scaled for 624ZZ, verified on Board 9)
   tpuSnapLip: 0.38,           // Radial snap-fit retention undercut on flexible TPU 95A V-guide tires (mm)
   boltClearance: 0.20,        // Per-side radial clearance for bolt holes (+0.40 mm diameter)
   slidingClearance: 0.25,     // Per-side clearance for sliding tensioner block & removable worktable
@@ -314,7 +314,7 @@ export function validateParams(raw = {}) {
     : 'round';
 
   p.primaryBeltWidth = clamp(p.primaryBeltWidth, 5.0, 10.0, DEFAULT_PARAMS.primaryBeltWidth);
-  p.primaryBeltThick = clamp(p.primaryBeltThick, 2.2, 5.0, DEFAULT_PARAMS.primaryBeltThick);
+  p.primaryBeltThick = clamp(p.primaryBeltThick, 1.0, 4.5, DEFAULT_PARAMS.primaryBeltThick);
 
   p.bearingOD = clamp(p.bearingOD, 10, 30, DEFAULT_PARAMS.bearingOD);
   p.bearingID = clamp(p.bearingID, 3, Math.min(12, p.bearingOD - 5), DEFAULT_PARAMS.bearingID);
@@ -323,8 +323,8 @@ export function validateParams(raw = {}) {
   p.useM4IdlerBushings = Boolean(p.useM4IdlerBushings);
 
   const minDriveOD = Math.max(24, p.bearingID + 14);
-  // Keep ≥ 1.6 mm radial wall between bearing pocket and GT2 tooth root (~0.254 + 0.75 mm below pitchR)
-  const minIdlerOD = Math.max(20, Math.ceil((p.bearingOD + 5.6) * 2) / 2);
+  // Smooth interior C-belt idlers have zero tooth roots, keeping >= 2.0 mm radial wall over bearing pocket
+  const minIdlerOD = Math.max(18, Math.ceil((p.bearingOD + 4.0) * 2) / 2);
   const maxPulleyOD = Math.min(44, p.bladeOD * 0.28);
   p.driveWheelOD = clamp(p.driveWheelOD, minDriveOD, maxPulleyOD, DEFAULT_PARAMS.driveWheelOD);
   p.idlerWheelOD = clamp(p.idlerWheelOD, minIdlerOD, Math.max(minIdlerOD, maxPulleyOD * 0.88), Math.max(minIdlerOD, DEFAULT_PARAMS.idlerWheelOD));

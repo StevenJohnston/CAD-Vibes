@@ -612,7 +612,7 @@ export function buildMotorMount(params, kin) {
         animation: {
           axis: 'z',
           pivot: [0, 0, gt.idlerW * 0.5],
-          speedMultiplier: -gt2IdlerSpinRatio // Local +z points -X, so - spins CCW in (Y,Z) (opposite to driven/motor!)
+          speedMultiplier: +gt2IdlerSpinRatio // Local +z points -X, so + spins CW in (Y,Z) (opposite to CCW driven/motor!)
         },
         printOrientationNote: snapLip > 0.01
           ? `ABS — Black (40101). Print flat on Z=0 (0.16 mm layers, 4 walls, 624ZZ snap-fit pocket UP — ZERO supports!). Press one 624ZZ (4×13×5 mm) bearing past the ${snapLip.toFixed(2)} mm snap lip until it clicks home so the roller cannot slide off.`
@@ -689,7 +689,7 @@ export function buildMotorMount(params, kin) {
         animation: {
           axis: 'z',
           pivot: [0, 0, gt.bearingW * 0.5],
-          speedMultiplier: +gt2IdlerSpinRatio
+          speedMultiplier: -gt2IdlerSpinRatio
         }
       }));
     }
@@ -767,7 +767,7 @@ export function buildMotorMount(params, kin) {
       animation: {
         axis: 'z',
         pivot: [0, 0, localBeltCenterZ],
-        speedMultiplier: -kin.gearRatio
+        speedMultiplier: +kin.gearRatio
       }
     }));
   }

@@ -237,8 +237,7 @@ export function buildFasteners(params, kin) {
   const ROT_POS_Y = [-Math.PI * 0.5, 0, 0];
 
   // =========================================================================
-  // 1. 6x Double-Shear Belt Idler Axle Hex Bolts + 6x Nyloc Nuts (P1–P6)
-  //    + 1x Double-Shear M4 Slack-Side Backside Roller Bolt & Nyloc Nut (W_bot)
+  // 1. 8x Double-Shear Smooth Belt Idler Axle Hex Bolts + 8x Nyloc Nuts (P1–P8)
   //    All bolt heads seat in right spine at axleHeadSeatX (+11.7 mm), spanning through
   //    pulleys & Left Axle Bridge to M4 Nyloc nuts at axleNutSeatX (-10.5 mm) -> exact M4×30!
   // =========================================================================
@@ -251,7 +250,9 @@ export function buildFasteners(params, kin) {
       { st: kin.p3, exp: [-30, 14, -12] },
       { st: kin.p4, exp: [-30, 16, 4] },
       { st: kin.p5, exp: [-30, 8, 36] },
-      { st: kin.p6, exp: [-30, -22, 26] }
+      { st: kin.p6, exp: [-30, -22, 26] },
+      { st: kin.p7, exp: [-30, 24, 24] },
+      { st: kin.p8, exp: [-30, 24, -6] }
     ];
 
     const nutMesh = buildNutMesh(idlerDia, { nyloc: true, hexRot: Math.PI / 6 });
@@ -277,33 +278,6 @@ export function buildFasteners(params, kin) {
         `ref_idler_nut_${idx + 1}`,
         `Double-Shear Idler Axle Nyloc Nut M${Math.round(idlerDia)} (${st.name})`,
         nutMesh,
-        [xNutSeat, st.y, st.z],
-        ROT_NEG_X,
-        [-98, exp[1], exp[2]]
-      ));
-    });
-
-    // 1x M4×30 Double-Shear Slack-Side Wrap Roller Hex Bolt & Nyloc Nut (W_bot)
-    const m4Spec = getMetricSpec(4.0);
-    const m4NutMesh = buildNutMesh(4.0, { nyloc: true, hexRot: Math.PI / 6 });
-    const wrapShankLen = Math.ceil(((xHeadSeat - xNutSeat) + m4Spec.nylocH + 1.5) / 5) * 5;
-    const wrapBoltMesh = buildHexBoltMesh(4.0, wrapShankLen, { hexRot: Math.PI / 6 });
-    const wrapStations = [
-      { st: kin.wBot, tag: 'bot', exp: [-26, 20, -18] }
-    ];
-    wrapStations.forEach(({ st, tag, exp }) => {
-      parts.push(makeBoltPart(
-        `ref_wrap_bolt_${tag}`,
-        `Double-Shear Slack-Side Wrap Roller Hex Bolt (M4×${wrapShankLen})`,
-        wrapBoltMesh,
-        [xHeadSeat, st.y, st.z],
-        ROT_NEG_X,
-        [52, exp[1], exp[2]]
-      ));
-      parts.push(makeNutPart(
-        `ref_wrap_nut_${tag}`,
-        'Double-Shear Slack-Side Wrap Roller Nyloc Nut (M4)',
-        m4NutMesh,
         [xNutSeat, st.y, st.z],
         ROT_NEG_X,
         [-98, exp[1], exp[2]]
@@ -440,7 +414,7 @@ export function buildFasteners(params, kin) {
   }
 
   // =========================================================================
-  // 4. Primary C-Belt Long-Travel Pull Tensioner (P5): M5×65 Hex Bolt + M5 Hex Nut
+  // 4. Primary C-Belt Long-Travel Pull Tensioner (P5, 36 mm stroke): M5×65 Hex Bolt + M5 Hex Nut
   // =========================================================================
   {
     const pt = kin.primaryTensioner;

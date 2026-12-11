@@ -252,37 +252,34 @@ function buildTestSection1DoubleShear(params, kin) {
     }));
   }
 
-  // 3. Real Toothed Belt Idler Pulley + Ref Bearing
+  // 3. Real Smooth Flanged Belt Idler Pulley + Ref Bearing (matches P1–P8!)
   {
     const mb = new ManifoldMeshBuilder();
     const w = kin.beltPulleyWidth;
     const fl = 1.9;
     const pocketDepth = kin.idlerPocketDepth;
-    const beltSlotW = Math.max(kin.primaryBeltW + 0.4, w - fl * 2);
-    const outerToothR = kin.idlerBeltPulleyR - 0.254;
-    const flangeMargin = Math.max(1.8, kin.idlerBeltFlangeR - outerToothR);
-    addToothedPulley(mb, {
-      teeth: kin.idlerBeltTeeth,
-      pitch: kin.primaryBeltPitch,
-      toothDepth: params.gt2ToothDepth,
-      toothClearance: params.gt2ToothClearance,
-      beltWidth: beltSlotW,
+    addGroovedPulley(mb, {
+      outerR: kin.idlerBeltFlangeR,
+      grooveR: kin.idlerBeltPulleyR,
+      width: w,
       flangeThick: fl,
-      flangeMargin,
+      grooveType: 'flat',
       boreR: kin.idlerPulleyBoreR,
       bearingPocketR: kin.bearingPocketR,
       bearingPocketDepth: pocketDepth,
       bearingSnapLip: kin.mainBearingSnapLip,
-      flangeSegs: 56,
-      boreSegs: 32
+      doubleBearingPocket: false,
+      lipChamfer: 0.45,
+      flatChamfer: 0.15,
+      segments: 56
     });
     mb.ensureOutwardWinding();
     mb.shiftToBedOrigin(true);
     items.push(mb);
 
     subParts.push(makeKitSubPart({
-      id: 't1_toothed_idler',
-      name: `Toothed C-Belt Idler Pulley (${kin.idlerBeltTeeth}T GT2${kin.mainBearingSnapLip > 0.01 ? ', Snap-Fit' : ''})`,
+      id: 't1_smooth_idler',
+      name: `Smooth Flanged C-Belt Idler Pulley (Ø${(kin.idlerBeltPulleyR * 2).toFixed(0)} mm${kin.mainBearingSnapLip > 0.01 ? ', Snap-Fit' : ''})`,
       mesh: mb,
       color: 0x06b6d4,
       assemblyTransform: { position: [-w * 0.5, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
@@ -520,7 +517,7 @@ function buildTestSection1DoubleShear(params, kin) {
 
   return createPart({
     id: 'test_section_double_shear_idler',
-    name: `Test T1: Double-Shear Axle, Toothed Idler & V-Guide Kit (${params.bearingName})`,
+    name: `Test T1: Double-Shear Axle, Smooth Idler & V-Guide Kit (${params.bearingName})`,
     category: 'test-sections',
     filename: `test_01_double_shear_idler_kit.stl`,
     mesh: plateMb,
@@ -536,13 +533,13 @@ function buildTestSection1DoubleShear(params, kin) {
       boardGroup: 'structural',
       boardNumber: 9,
       boardLabel: 'T1 · Double-Shear',
-      boardSummary: `Spine & Left Bridge stubs + ${kin.idlerBeltTeeth}T idler + bushing/spacers + 624ZZ V-guide + span tie-post`,
+      boardSummary: `Spine & Left Bridge stubs + smooth Ø${(kin.idlerBeltPulleyR * 2).toFixed(0)} mm idler + bushing/spacers + 624ZZ V-guide + span tie-post`,
       calibratesDesc: 'Physically proves double-shear M4×30 clamping stiffness, zero-bind bearing spin, and V-guide radial adjustment.',
       miniAssembly: subParts,
       relatedParts: [
         { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: '18 mm spine wall + wCore0 hex bolt-head seat' },
         { id: 'cframe_left_bridge', label: '03b · Left Axle Bridge', why: '7 mm double-shear plate + recessed Nyloc pockets' },
-        { id: 'belt_idler_p1', label: '09a–f · Belt Idler Pulleys', why: 'Toothed idler pulley & bearing pocket fit' },
+        { id: 'belt_idler_p1', label: '09a–h · Smooth Belt Idler Pulleys', why: 'Smooth flanged idler pulley & bearing pocket fit' },
         { id: 'vguide_roller_1', label: '17a–d · Flanged V-Groove Guides', why: '624ZZ stepped belt-flanged V-guide & ±2 mm radial adjustment slot' }
       ]
     }

@@ -83,9 +83,9 @@ export const ringSawProject = {
         { key: 'bladeOD', label: 'Diamond Blade OD', min: 115, max: 190, step: 0.5, unit: 'mm', decimals: 1 },
         { key: 'bladeThickness', label: 'Blade Width (Lateral)', min: 0.9, max: 3.0, step: 0.05, unit: 'mm', decimals: 2 },
         { key: 'bladeRadialHeight', label: 'Blade Depth (Front-Back)', min: 1.4, max: 4.0, step: 0.1, unit: 'mm', decimals: 2 },
-        { key: 'primaryBeltThick', label: 'Primary C-Belt Thickness', min: 2.2, max: 4.8, step: 0.2, unit: 'mm', decimals: 1 },
+        { key: 'primaryBeltThick', label: 'Primary GT2 Belt Thickness', min: 1.0, max: 4.2, step: 0.1, unit: 'mm', decimals: 1 },
         { key: 'driveWheelOD', label: 'Toothed C-Belt Drive Gear Ø', min: 26, max: 42, step: 1, unit: 'mm', decimals: 0 },
-        { key: 'idlerWheelOD', label: 'C-Belt Idlers Ø (5× Toothed + P4)', min: 20, max: 34, step: 0.5, unit: 'mm', decimals: 1 },
+        { key: 'idlerWheelOD', label: 'Smooth C-Belt Idlers Ø (8×)', min: 20, max: 34, step: 0.5, unit: 'mm', decimals: 1 },
         { key: 'drivenPulleyTeeth', label: 'Motor GT2 Driven Teeth', min: 40, max: 76, step: 2, unit: 'T', decimals: 0 },
         { key: 'motorPulleyTeeth', label: 'Motor GT2 Pinion Teeth', min: 16, max: 30, step: 2, unit: 'T', decimals: 0 },
         { key: 'primaryTensionerPosMm', label: 'Primary C-Belt Tensioner (P5)', min: 0, max: 36, step: 1, unit: 'mm', decimals: 0 },
@@ -118,11 +118,11 @@ export const ringSawProject = {
           paramKey: 'bearingSnapPreset',
           label: 'Bearing Snap-Fit Profile (Material-Specific)',
           options: BEARING_SNAP_PRESETS,
-          hint: 'Preset to ABS Black (0.22 mm lip) for wheels/idlers + TPU 95A HF (0.38 mm lip) for V-tires. Print Board 9 to verify!'
+          hint: 'Preset to ABS Black (0.10 mm lip) for wheels/idlers + TPU 95A HF (0.38 mm lip) for V-tires. Print Board 9 to verify!'
         }
       ],
       sliders: [
-        { key: 'bearingFitClearance', label: 'Bearing Press-Fit (+radial)', min: 0.04, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
+        { key: 'bearingFitClearance', label: 'Bearing Press-Fit (+radial)', min: 0.02, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'bearingSnapLip', label: 'Wheel Bearing Snap Lip (+radial)', min: 0.00, max: 0.45, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'tpuSnapLip', label: 'TPU V-Tire Snap Lip (+radial)', min: 0.00, max: 0.60, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'boltClearance', label: 'Bolt Clearance (+radial)', min: 0.10, max: 0.35, step: 0.02, unit: 'mm', decimals: 2 },
@@ -157,7 +157,7 @@ export const ringSawProject = {
       },
       {
         label: 'Belts:',
-        value: `Toothed C-Belt ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)}mm (now ${Math.round(m.primaryBeltLengthMm)}, ${m.primaryDriveTeeth}T @ ${m.primaryDriveWrapDeg.toFixed(0)}° / ~${m.primaryDriveEngagedTeeth} teeth) • GT2 ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)}mm (${m.gt2MotorWrapDeg.toFixed(0)}° wrap)`,
+        value: `Flipped GT2 C-Belt ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)}mm (now ${Math.round(m.primaryBeltLengthMm)}, ${m.primaryDriveTeeth}T @ ${m.primaryDriveWrapDeg.toFixed(0)}° / ~${m.primaryDriveEngagedTeeth}T) • Sec GT2 ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)}mm (${m.gt2MotorWrapDeg.toFixed(0)}° wrap)`,
         colorClass: 'text-amber-300'
       },
       {

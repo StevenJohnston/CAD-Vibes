@@ -40,9 +40,10 @@ export function buildThroatArm(params, kin) {
     const p3 = kin.p3;
     const p4 = kin.p4;
     const pDrv = kin.pDrive;
-    const wBot = kin.wBot;
     const p5Base = kin.p5Base;
     const p6 = kin.p6;
+    const p7 = kin.p7;
+    const p8 = kin.p8;
     const g1 = kin.g1;
     const g2 = kin.g2;
     const g3 = kin.g3;
@@ -96,12 +97,12 @@ export function buildThroatArm(params, kin) {
       ? Math.min(zMouthTop, Math.min(stabGuideMinZ, stabGuideMaxZ) - 4.0 - 7.0)
       : (p6.z - 10.0);
 
-    // Sleek raised crown plateau around P5 tensioner + clean rear step clearing the GT2 amber knob!
-    const ySpineRearUpper = Math.min(gt.y - 14.5, pDrv.y + 18.0);
+    // Sleek raised crown plateau around P5 tensioner + clean rear step enclosing P7/P8 while clearing the GT2 yellow knob!
+    const ySpineRearUpper = Math.min(gt.y - 14.5, Math.max(pDrv.y + 18.0, p7.y + rBossIdler));
     const p5CrownHalfW = tensSlotW * 0.5 + 15.0;
     const yCrownRight = Math.min(ySpineRearUpper - 6.0, pt.y + p5CrownHalfW);
     const yCrownLeft = Math.max(kin.splashGuardBolts[1].y + 10.0, pt.y - p5CrownHalfW);
-    const zArchRearShoulder = Math.min(zTop - 14.0, Math.max(zMotorTop + 22.0, p5Base.z + 18.0));
+    const zArchRearShoulder = Math.min(zTop - 14.0, Math.max(zMotorTop + 18.0, p5Base.z + 18.0));
     const zP6Crown = Math.min(zTop - 2.0, Math.max(zP6Top + 6.0, kin.splashGuardBolts[1].z + 11.0));
     const ySplashFrontTop = Math.max(yP6Front + 12.0, kin.splashGuardBolts[0].y - 5.0);
     const zSplashFrontTop = Math.min(zP6Crown - 3.0, Math.max(zP6Top + 2.0, kin.splashGuardBolts[0].z + 10.5));
@@ -309,16 +310,11 @@ export function buildThroatArm(params, kin) {
     const driveBearingHole = makeCircle2D(pDrv.y, pDrv.z, kin.bearingPocketR, 48);
     const driveCenterBore = makeCircle2D(pDrv.y, pDrv.z, Math.max(kin.shaftClearanceR + 1.4, params.bearingOD * 0.5 - 2.8), 36);
 
-    // 2. Five fixed belt idler axle bores + recessed hex bolt-head seats at wCore0 (P1, P2, P3, P4, P6)
-    //    + single M4 axle bore & hex seat for the Slack-Side Backside Wrap Roller (W_bot)!
-    const fixedIdlers = [p1, p2, p3, p4, p6];
+    // 2. Seven fixed smooth belt idler axle bores + recessed hex bolt-head seats at wCore0 (P1–P4, P6, P7, P8)!
+    const fixedIdlers = [p1, p2, p3, p4, p6, p7, p8];
     const idlerHexAF = kin.idlerHexAF;
     const idlerBores = fixedIdlers.map(s => makeCircle2D(s.y, s.z, kin.idlerAxleClearanceR, 28));
     const idlerHexes = fixedIdlers.map(s => makeHex2D(s.y, s.z, idlerHexAF));
-
-    const wrapRollers = [wBot];
-    const wrapBores = wrapRollers.map(s => makeCircle2D(s.y, s.z, kin.m4HoleR, 26));
-    const wrapHexes = wrapRollers.map(s => makeHex2D(s.y, s.z, kin.m4HexAF));
 
     // 2b. Three radial M4 adjustment slots + outer washer/head recesses for Plastic V-Groove Guides (G1, G2, G3)
     const vSlotHalf = 2.0;
@@ -406,17 +402,17 @@ export function buildThroatArm(params, kin) {
 
     const mb = new ManifoldMeshBuilder();
 
-    // All double-shear axle bolt heads (P1–P4, P6, W_bot, G1–G3) seat at wCore0 (4.2 mm wall) so unified M4×30 bolts reach
+    // All double-shear axle bolt heads (P1–P4, P6–P8, G1–G4) seat at wCore0 (4.2 mm wall) so unified M4×30 bolts reach
     // cleanly across the pulleys through the removable Left Axle Bridge and full M4 Nyloc nuts!
     const innerGuideHolesL0 = [...vGuideBores, ...(stabNutTrack ? [stabNutTrack] : [])];
     const midGuideHoles = [...vGuideRecesses, ...(stabBoltSlot ? [stabBoltSlot] : [])];
     const outerGuideHoles = [...vGuideRecesses, ...(stabGuideTrack ? [stabGuideTrack] : [])];
 
-    const h0 = [driveBearingHole, ...idlerBores, ...wrapBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...guardHoles, ...coverHexes, ...mortiseHoles];
-    const h1 = [driveBearingHole, ...idlerHexes, ...wrapHexes, ...midGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles, ...mortiseHoles]; // both tensioner slots & nut pocket merged into spineMidPoly!
-    const h2 = [driveCenterBore, ...idlerHexes, ...wrapHexes, ...midGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles, ...mortiseHoles];
-    const h3 = [driveBearingHole, ...idlerHexes, ...wrapHexes, ...outerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, ...guardHexes, ...coverHoles, ...mortiseHoles];
-    const h4 = [driveBearingHole, ...idlerHexes, ...wrapHexes, ...outerGuideHoles, pilotSlot, motorSlotTop, motorSlotBot, tensSlotRect, gt2SlotRect, ...guardHexes, ...coverHoles, ...mortiseHoles];
+    const h0 = [driveBearingHole, ...idlerBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...guardHoles, ...coverHexes, ...mortiseHoles];
+    const h1 = [driveBearingHole, ...idlerHexes, ...midGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles, ...mortiseHoles]; // both tensioner slots & nut pocket merged into spineMidPoly!
+    const h2 = [driveCenterBore, ...idlerHexes, ...midGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles, ...mortiseHoles];
+    const h3 = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, ...guardHexes, ...coverHoles, ...mortiseHoles];
+    const h4 = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, pilotSlot, motorSlotTop, motorSlotBot, tensSlotRect, gt2SlotRect, ...guardHexes, ...coverHoles, ...mortiseHoles];
 
     // Bottom cap at w = 0
     mb.addTriangulatedZ(spineOuterPoly, h0, 0, false);
@@ -428,7 +424,7 @@ export function buildThroatArm(params, kin) {
     // Transition at wCore0:
     //   - Both M5 leadscrew channels open (+w)
     //   - Inner stabilizer M4 nut track & belt cover hex pockets step to through-bores (-w)
-    //   - All double-shear axle bores (P1–P4, P6, W_bot, G1–G3) widen to hex/washer head seats (+w) for M4×30 bolts!
+    //   - All double-shear axle bores (P1–P4, P6–P8, G1–G4) widen to hex/washer head seats (+w) for M4×30 bolts!
     mb.addTriangulatedZ(leadChannelRect, [], wCore0, true);
     mb.addTriangulatedZ(gt2LeadUpperRect, [], wCore0, true);
     mb.addTriangulatedZ(gt2LeadLowerRect, [], wCore0, true);
@@ -440,9 +436,6 @@ export function buildThroatArm(params, kin) {
     });
     idlerHexes.forEach((hex, i) => {
       mb.addTriangulatedZ(hex, [idlerBores[i]], wCore0, true);
-    });
-    wrapHexes.forEach((hex, i) => {
-      mb.addTriangulatedZ(hex, [wrapBores[i]], wCore0, true);
     });
     vGuideRecesses.forEach((rec, i) => {
       mb.addTriangulatedZ(rec, [vGuideBores[i]], wCore0, true);
@@ -509,7 +502,7 @@ export function buildThroatArm(params, kin) {
         rotation: SIDE_PROFILE_NEG
       },
       explodedOffset: [32, 0, 22],
-      printOrientationNote: 'ABS-GF — Red (41200). Pre-oriented FLAT on its outer right flange (Z=0, 4–5 walls, 35–40% gyroid, hardened nozzle, ZERO supports!). Prints all 6 belt pulley axles, 36 mm P5 tensioner tower, GT2 tensioner slot, motor mount flange, V-guide slots, stabilizer track, AND the 31.5 mm deep integral base-mortise tenon (with 3× precision cross-bolt bores) in ONE rigid heat-proof XY plane.'
+      printOrientationNote: 'ABS-GF — Red (41200). Pre-oriented FLAT on its outer right flange (Z=0, 4–5 walls, 35–40% gyroid, hardened nozzle, ZERO supports!). Prints all 8 smooth belt idler axles, exterior P_drive bearing seat, 36 mm P5 tensioner tower, GT2 tensioner slot, motor mount flange, V-guide slots, stabilizer track, AND the 31.5 mm deep integral base-mortise tenon (with 3× precision cross-bolt bores) in ONE rigid heat-proof XY plane.'
     }));
 
     // =========================================================================
@@ -531,7 +524,7 @@ export function buildThroatArm(params, kin) {
       const lbTenonMinY = cm.leftSlotMinY + tol;
       const lbTenonMaxY = cm.leftSlotMaxY - tol;
       const yLeftFootRear = cm.yLeftFootRear;
-      const zDriveTop = pDrv.z + driveBossR + 2.5;
+      const zDriveTop = Math.max(pDrv.z + driveBossR + 2.5, p7.z + rBossIdler);
       const idlerHexCircumR = kin.idlerHexAF / Math.sqrt(3);
       const p5BridgeHalfW = Math.max(12.0, idlerHexCircumR + 7.0);
       const zP5TowerTop = pt.zMax + Math.max(11.5, idlerHexCircumR + 6.5);
@@ -606,8 +599,8 @@ export function buildThroatArm(params, kin) {
       // Raised circular outboard bearing boss around P_drive (strictly inside bridgePoly!)
       const driveBossPoly = makeCircle2D(pDrv.y, pDrv.z, driveBossR, 48);
 
-      const leftH0 = [driveCenterBore, ...idlerBores, ...wrapBores, p5SlotBore, ...vGuideBores, lbMortiseBore];
-      const leftH1 = [driveBearingHole, ...idlerHexes, ...wrapHexes, p5SlotNutTrack, ...vGuideRecesses, lbMortiseBore];
+      const leftH0 = [driveCenterBore, ...idlerBores, p5SlotBore, ...vGuideBores, lbMortiseBore];
+      const leftH1 = [driveBearingHole, ...idlerHexes, p5SlotNutTrack, ...vGuideRecesses, lbMortiseBore];
 
       // Layer 0 [0 .. wWall]: Solid inner support wall with precision axle through-bores & slots
       mbLeft.addTriangulatedZ(bridgePoly, leftH0, 0, false);
@@ -617,7 +610,6 @@ export function buildThroatArm(params, kin) {
       // Step at wWall (all holes widen cleanly UPWARD in +w -> ZERO overhangs!):
       mbLeft.addTriangulatedZ(driveBearingHole, [driveCenterBore], wWall, true);
       idlerHexes.forEach((hex, i) => mbLeft.addTriangulatedZ(hex, [idlerBores[i]], wWall, true));
-      wrapHexes.forEach((hex, i) => mbLeft.addTriangulatedZ(hex, [wrapBores[i]], wWall, true));
       mbLeft.addTriangulatedZ(p5SlotNutTrack, [p5SlotBore], wWall, true);
       vGuideRecesses.forEach((rec, i) => mbLeft.addTriangulatedZ(rec, [vGuideBores[i]], wWall, true));
 
@@ -626,7 +618,7 @@ export function buildThroatArm(params, kin) {
       leftH1.forEach(h => mbLeft.addWallLoop(h, wWall, wPlate, true));
 
       // Top of main bridge plate at wPlate (excluding raised P_drive boss island & all other pockets!)
-      const leftTopHoles = [driveBossPoly, ...idlerHexes, ...wrapHexes, p5SlotNutTrack, ...vGuideRecesses, lbMortiseBore];
+      const leftTopHoles = [driveBossPoly, ...idlerHexes, p5SlotNutTrack, ...vGuideRecesses, lbMortiseBore];
       mbLeft.addTriangulatedZ(bridgePoly, leftTopHoles, wPlate, true);
 
       // Layer 2 [wPlate .. wDriveTop]: Raised outboard bearing collar around P_drive
@@ -775,7 +767,7 @@ export function buildThroatArm(params, kin) {
 
     parts.push(createPart({
       id: 'upper_tensioner_block',
-      name: 'Primary C-Belt Tensioner Sliding Block (P5, 36 mm Stroke)',
+      name: `Primary C-Belt Tensioner Sliding Block (P5, ${pt.strokeMm.toFixed(0)} mm Stroke)`,
       category: 'throat',
       filename: '04_upper_tensioner_block.stl',
       mesh: mb,
@@ -846,8 +838,8 @@ export function buildThroatArm(params, kin) {
     // Curved splash visor sweeping cleanly outside P6's outer belt return (`rOrbitIdler + idlerR + beltT + 5 mm`)
     const rVisorInner = kin.rOrbitIdler + kin.idlerBeltFlangeR + kin.primaryBeltT + 3.5;
     const rVisorOuter = rVisorInner + 4.0;
-    const aStart = (128 * Math.PI) / 180; // Starts cleanly forward of the raised P6->P5 belt return even at full 36 mm tensioner lift!
-    const aEnd = (164 * Math.PI) / 180;   // Curves down ~26 mm above the worktable front cutting zone!
+    const aStart = kin.visorStartAngle; // Tracks lowered p6.theta cleanly ahead of the P6->P5 belt return!
+    const aEnd = kin.visorEndAngle;     // Curves down cleanly above the worktable front cutting zone!
     const segs = 18;
 
     const pArcIn0 = { x: Math.cos(aStart) * rVisorInner, y: kin.bladeCenterZ + Math.sin(aStart) * rVisorInner };

@@ -31,10 +31,10 @@ export function buildBladeAndRollers(params, kin) {
 
   // Kinematic spin speeds relative to P_drive shaft (1.0 rad/s):
   // Front cutting span cuts DOWNWARD (-Z) into the worktable (+X right-hand CCW = +spin on blade).
-  // Because the C-belt hugs the OUTSIDE of the blade while pulleys sit INSIDE the C-belt loop,
-  // all belt pulleys spin OPPOSITE (-) to the blade!
+  // Because the flipped C-belt meshes on its TOOTHED EXTERIOR with exterior P_drive (CCW = +1.0),
+  // P_drive spins the SAME (+) direction as the blade, while all 8 interior smooth idlers spin OPPOSITE (-)!
   const bladeSpinRatio = kin.driveBeltPulleyR / kin.bladeR;
-  const idlerSpinRatio = kin.driveBeltPulleyR / kin.idlerBeltPulleyR;
+  const idlerSpinRatio = kin.driveBeltPulleyR / kin.idlerBeltPitchR;
 
   // =========================================================================
   // 1. NON-PRINTED REFERENCE: Diamond Ring Blade (100% open center, X = 0)
@@ -126,35 +126,36 @@ export function buildBladeAndRollers(params, kin) {
   }
 
   // =========================================================================
-  // 2. NON-PRINTED REFERENCE: Toothed Primary C-Loop U-Grooved Drive Belt (X = 0)
-  //    Inner face carries GT2 timing teeth meshing with P_drive (~186° omega-wrap!),
-  //    while outer face carries the 3-layer U-groove cradling the diamond ring blade OD!
+  // 2. NON-PRINTED REFERENCE: Flipped GT2-1220mm Primary C-Loop Drive Belt (X = 0)
+  //    EXTERIOR face carries BOTH the 2 mm GT2 timing teeth (meshing with exterior P_drive
+  //    across ~205°!) AND the center blade slit cradling the diamond ring blade OD!
+  //    INTERIOR face is 100% smooth fiberglass backing rolling silently on all 8 smooth idlers!
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
-    const outerGrooved = ensureCCW2D(cleanPoly2D(kin.primaryBelt.outerGroovedLoop, 1e-3));
-    const outerFlat = ensureCCW2D(cleanPoly2D(kin.primaryBelt.outerLoop, 1e-3));
-    const innerToothed = ensureCCW2D(cleanPoly2D(kin.primaryBelt.toothedInnerLoop || kin.primaryBelt.innerLoop, 1e-3));
-    const grooveW = Math.min(kin.primaryBeltW - 2.2, kin.bladeThickness + 0.35);
-    const cheekW = Math.max(1.0, (kin.primaryBeltW - grooveW) * 0.5);
+    const outerToothed = ensureCCW2D(cleanPoly2D(kin.primaryBelt.outerToothedLoop || kin.primaryBelt.outerLoop, 1e-3));
+    const outerSlitRoot = ensureCCW2D(cleanPoly2D(kin.primaryBelt.outerLoop, 1e-3));
+    const innerSmooth = ensureCCW2D(cleanPoly2D(kin.primaryBelt.innerLoop, 1e-3));
+    const grooveW = Math.min(kin.primaryBeltW - 2.0, kin.bladeThickness + 0.30);
+    const cheekW = Math.max(0.95, (kin.primaryBeltW - grooveW) * 0.5);
 
     addStackedZLayers(mb, [
-      { zLow: 0, zHigh: cheekW, outer: outerGrooved, holes: [innerToothed] },
-      { zLow: cheekW, zHigh: kin.primaryBeltW - cheekW, outer: outerFlat, holes: [innerToothed] },
-      { zLow: kin.primaryBeltW - cheekW, zHigh: kin.primaryBeltW, outer: outerGrooved, holes: [innerToothed] }
+      { zLow: 0, zHigh: cheekW, outer: outerToothed, holes: [innerSmooth] },
+      { zLow: cheekW, zHigh: kin.primaryBeltW - cheekW, outer: outerSlitRoot, holes: [innerSmooth] },
+      { zLow: kin.primaryBeltW - cheekW, zHigh: kin.primaryBeltW, outer: outerToothed, holes: [innerSmooth] }
     ]);
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
       id: 'ref_primary_c_belt',
-      name: `Toothed Primary C-Loop Drive Belt (~${Math.round(kin.primaryBelt.perimeterMm)} mm, ${kin.primaryBelt.driveWrapDeg.toFixed(0)}° drive wrap)`,
+      name: `Flipped GT2-1140mm Primary C-Loop Belt (~${Math.round(kin.primaryBelt.perimeterMm)} mm, ${kin.primaryBelt.driveWrapDeg.toFixed(0)}° drive wrap)`,
       category: 'hardware',
       filename: 'ref_primary_c_belt.stl',
       mesh: mb,
       printable: false,
       qty: 1,
-      color: 0xf97316, // Classic Taurus orange drive belt — unmistakable visual clarity!
-      roughness: 0.62,
+      color: 0x334155, // Matte dark charcoal rubber (MECCANIXITY Black GT-2, readable against ABS-Black pulleys!)
+      roughness: 0.72,
       metalness: 0.05,
       assemblyTransform: {
         position: [-kin.primaryBeltW * 0.5, 0, 0],
@@ -165,9 +166,9 @@ export function buildBladeAndRollers(params, kin) {
   }
 
   // =========================================================================
-  // 3. PRINTABLE: High-and-Dry Rear TOOTHED Main Drive Gear (P_drive at X = 0)
-  //    Meshes directly with the toothed inner face of the Primary C-Belt across
-  //    ~185-200 deg of omega-wrap (~26 teeth engaged simultaneously for maximum torque!).
+  // 3. PRINTABLE: High-and-Dry Rear EXTERIOR TOOTHED Main Drive Gear (P_drive at X = 0)
+  //    Sits OUTSIDE the C-loop (CCW omega-wrap between smooth idlers P7 & P8) and meshes
+  //    directly with the belt's toothed exterior face across ~205° (~28-29 teeth engaged!).
   //    Integrated inner-race standoff hub reaches straight to spineInnerX!
   // =========================================================================
   {
@@ -223,9 +224,9 @@ export function buildBladeAndRollers(params, kin) {
       animation: {
         axis: 'z',
         pivot: [0, 0, pulleyBodyW * 0.5],
-        speedMultiplier: -1.0
+        speedMultiplier: +1.0
       },
-      printOrientationNote: `ABS — Black (40101). Print flat on Z=0 (0.16 mm layers, 5 walls, 40% infill, ZERO supports). ${kin.driveBeltTeeth}T GT2 toothed drive gear engages ~${kin.primaryDriveEngagedTeeth} belt teeth; integral +X hub centers it against the right spine bearing while 07b_drive_pulley_left_spacer bridges to the left outboard bearing.`
+      printOrientationNote: `ABS — Black (40101). Print flat on Z=0 (0.16 mm layers, 5 walls, 40% infill, ZERO supports). Exterior ${kin.driveBeltTeeth}T GT2 toothed drive gear engages ~${kin.primaryDriveEngagedTeeth} belt teeth via twin smooth omega-wrap idlers P7 & P8; integral +X hub centers it against the right spine bearing while 07b_drive_pulley_left_spacer bridges to the left outboard bearing.`
     }));
 
     // 3b. Printable Left Inner-Race Spacer for P_drive (bridges -X face of drive gear through left bridge lip to outboard bearing inner race!)
@@ -305,7 +306,7 @@ export function buildBladeAndRollers(params, kin) {
       animation: {
         axis: 'z',
         pivot: [0, 0, localBeltCenterZ],
-        speedMultiplier: -1.0
+        speedMultiplier: +1.0
       },
       printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers (5 walls, 40% infill) for crisp GT2 teeth. Integrated D-flat bore locks positive motor torque directly onto the filed D-flat of the Ø8 mm steel drive shaft.'
     }));
@@ -371,7 +372,7 @@ export function buildBladeAndRollers(params, kin) {
         animation: {
           axis: 'z',
           pivot: [0, 0, collarW * 0.5],
-          speedMultiplier: -1.0
+          speedMultiplier: +1.0
         },
         printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (100% walls, ZERO supports). Snaps onto the +X end of the D-flat drive shaft outboard of the 60T pulley (add a drop of CA glue or retaining clip to lock axial play).'
       }));
@@ -379,8 +380,9 @@ export function buildBladeAndRollers(params, kin) {
   }
 
   // =========================================================================
-  // 5. PRINTABLE: 6x Primary C-Belt Idler Pulleys (P1, P2, P3, P5, P6 = Toothed GT2;
-  //    P4 = Smooth Flanged Rear Blade-Support Roller).
+  // 5. PRINTABLE: 8x Smooth Flanged Primary C-Belt Idler Pulleys (P1–P8)
+  //    Because the 1220 mm GT2 belt is flipped (toothed+slitted side OUTWARD),
+  //    ALL 8 interior C-loop idlers roll silently on the smooth fiberglass back!
   //    Every pulley contacts the belt ONCE (zero double-riding!) and houses one snap-fit sealed bearing!
   // =========================================================================
   const buildBeltIdlerMesh = (st) => {
@@ -390,7 +392,7 @@ export function buildBladeAndRollers(params, kin) {
     const pocketDepth = kin.idlerPocketDepth;
     const snapLip = kin.mainBearingSnapLip;
     if (st.toothed) {
-      const beltSlotW = Math.max(kin.primaryBeltW + 0.4, w - fl * 2);
+      const beltSlotW = Math.max(kin.primaryBeltW + 0.6, w - fl * 2);
       const outerToothR = st.r - 0.254;
       const flangeMargin = Math.max(1.8, st.rFlange - outerToothR);
       addToothedPulley(mb, {
@@ -439,7 +441,9 @@ export function buildBladeAndRollers(params, kin) {
     { st: kin.p3, code: '09c', pNum: 3, exp: [-30, 14, -12],  alt: false },
     { st: kin.p4, code: '09d', pNum: 4, exp: [-30, 16, 4],    alt: true  },
     { st: kin.p5, code: '09e', pNum: 5, exp: [-30, 8, 36],    alt: false },
-    { st: kin.p6, code: '09f', pNum: 6, exp: [-30, -22, 26],  alt: false }
+    { st: kin.p6, code: '09f', pNum: 6, exp: [-30, -22, 26],  alt: false },
+    { st: kin.p7, code: '09g', pNum: 7, exp: [-30, 24, 24],   alt: true  },
+    { st: kin.p8, code: '09h', pNum: 8, exp: [-30, 24, -6],   alt: true  }
   ];
 
   const idlerMeshCache = new Map();
@@ -472,7 +476,7 @@ export function buildBladeAndRollers(params, kin) {
       },
       printOrientationNote: st.toothed
         ? `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (bearing snap-fit pocket faces UP — ZERO supports). ${hasSnap ? `Press one ${params.bearingName} past the ${kin.mainBearingSnapLip.toFixed(2)} mm 45° snap-fit lip until it clicks home so the pulley cannot slide off!` : `Press one sealed ${params.bearingName} bearing in from the +X side.`}`
-        : `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (bearing snap-fit pocket UP — ZERO supports). Smooth rear blade-backing roller rolls silently across the reverse-bent belt. ${hasSnap ? `Snap-fit ${params.bearingName} past the ${kin.mainBearingSnapLip.toFixed(2)} mm retention lip until it clicks!` : ''}`
+        : `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (bearing snap-fit pocket UP — ZERO supports). Smooth flanged idler rolls silently on the smooth fiberglass backing of the flipped GT2 belt. ${hasSnap ? `Snap-fit ${params.bearingName} past the ${kin.mainBearingSnapLip.toFixed(2)} mm retention lip until it clicks!` : ''}`
     }));
   });
 
@@ -626,140 +630,7 @@ export function buildBladeAndRollers(params, kin) {
   }
 
   // =========================================================================
-  // 6b. PRINTABLE: Single Slack-Side Backside Wrap Roller (W_bot over 624ZZ w/ Snap-Fit Lip!)
-  //     + Right & Left Double-Shear Inner-Race Standoff Spacers + Reference 624ZZ Bearing.
-  // =========================================================================
-  {
-    const wrapSpinRatio = kin.driveBeltPulleyR / kin.wrapRollerR;
-    const wrapW = kin.beltPulleyWidth;
-    const pocketD = kin.wrapPocketDepth;
-    const snapLip = kin.miniBearingSnapLip;
-    const wrapStations = [
-      { st: kin.wBot, code: '19b', spCodeR: '19c', spCodeL: '19d', tag: 'bot', exp: [-26, 20, -18] }
-    ];
-
-    wrapStations.forEach(({ st, code, spCodeR, spCodeL, tag, exp }) => {
-      // Printable flanged smooth polymer roller over 624ZZ (4×13×5 mm)
-      const rmb = new ManifoldMeshBuilder();
-      addGroovedPulley(rmb, {
-        outerR: kin.wrapRollerFlangeR,
-        grooveR: kin.wrapRollerR,
-        width: wrapW,
-        flangeThick: 1.8,
-        grooveType: 'flat',
-        boreR: 4.1, // Clears left inner-race spacer while inner race clamps cleanly!
-        bearingPocketR: kin.wrapBearingPocketR,
-        bearingPocketDepth: pocketD,
-        bearingSnapLip: snapLip,
-        doubleBearingPocket: false,
-        lipChamfer: 0.35,
-        flatChamfer: 0.15,
-        segments: 48
-      });
-      rmb.ensureOutwardWinding();
-      rmb.shiftToBedOrigin(true);
-
-      parts.push(createPart({
-        id: st.id,
-        name: `${st.name}${snapLip > 0.01 ? ' (Snap-Fit)' : ''}`,
-        category: 'drive',
-        filename: `${code}_${st.id}.stl`,
-        mesh: rmb,
-        printable: true,
-        qty: 1,
-        ...partFilamentSpec('ABS_BLACK', 'Smooth fiber-free outer face protects primary C-belt cheeks, waterproof, and ductile enough to snap-fit the 624ZZ bearing cleanly.', { alt: true }),
-        assemblyTransform: {
-          position: [-wrapW * 0.5, st.y, st.z],
-          rotation: [0, Math.PI * 0.5, 0]
-        },
-        explodedOffset: exp,
-        animation: {
-          axis: 'z',
-          pivot: [0, 0, wrapW * 0.5],
-          speedMultiplier: +wrapSpinRatio // Outside the belt -> spins opposite P_drive!
-        },
-        printOrientationNote: snapLip > 0.01
-          ? `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers (bearing snap-fit pocket UP — ZERO supports). Press one 624ZZ (4×13×5 mm) past the ${snapLip.toFixed(2)} mm snap lip until it clicks so the roller cannot slide off.`
-          : 'ABS — Black (40101). Print flat on Z=0 (bearing pocket faces UP — zero supports). Press one on-hand 624ZZ (4×13×5 mm) bearing in from the +X side.'
-      }));
-
-      // Right-side M4 inner-race standoff sleeve (+X spine side — reaches cleanly past snap lip onto 624ZZ inner race!)
-      const bearingRightX = wrapW * 0.5 - kin.wrapBearingRightOffset;
-      const bearingLeftX = bearingRightX - kin.wrapBearingW;
-      const spacerLenR = Math.max(1.5, kin.spineInnerX - bearingRightX - 0.1);
-      const smbR = new ManifoldMeshBuilder();
-      addTube(smbR, 0, 0, 0, spacerLenR, 3.45, kin.m4HoleR, 28, 0.25, 0.15);
-      smbR.ensureOutwardWinding();
-      smbR.shiftToBedOrigin(true);
-
-      parts.push(createPart({
-        id: `omega_wrap_spacer_${tag}`,
-        name: `Slack-Side Wrap Roller Right Standoff (${spacerLenR.toFixed(1)} mm)`,
-        category: 'drive',
-        filename: `${spCodeR}_omega_wrap_spacer_right.stl`,
-        mesh: smbR,
-        printable: true,
-        qty: 1,
-        ...partFilamentSpec('ABS_BLACK', 'Zero compressive creep under double-shear M4 axle bolt torque.', { alt: true }),
-        assemblyTransform: {
-          position: [bearingRightX + 0.05, st.y, st.z],
-          rotation: [0, Math.PI * 0.5, 0]
-        },
-        explodedOffset: [exp[0] * 0.45, exp[1], exp[2]],
-        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (100% walls). Passes cleanly past the snap lip to press strictly against the +X face of the 624ZZ inner race.'
-      }));
-
-      // Left-side M4 inner-race standoff sleeve (-X Left Axle Bridge side, double shear!)
-      const xBridgeFace = kin.leftBridgeInnerX + 0.05;
-      const spacerLenL = Math.max(1.8, bearingLeftX - xBridgeFace);
-      const smbL = new ManifoldMeshBuilder();
-      addTube(smbL, 0, 0, 0, spacerLenL, 3.4, kin.m4HoleR, 28, 0.25, 0.15);
-      smbL.ensureOutwardWinding();
-      smbL.shiftToBedOrigin(true);
-
-      parts.push(createPart({
-        id: `omega_wrap_left_spacer_${tag}`,
-        name: `Slack-Side Wrap Roller Left Bridge Standoff (${spacerLenL.toFixed(1)} mm)`,
-        category: 'drive',
-        filename: `${spCodeL}_omega_wrap_spacer_left.stl`,
-        mesh: smbL,
-        printable: true,
-        qty: 1,
-        ...partFilamentSpec('ABS_BLACK', 'Zero compressive creep under double-shear M4 axle bolt torque.', { alt: true }),
-        assemblyTransform: {
-          position: [xBridgeFace, st.y, st.z],
-          rotation: [0, Math.PI * 0.5, 0]
-        },
-        explodedOffset: [exp[0] - 18, exp[1], exp[2]],
-        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (100% walls). Passes cleanly through the roller front bore to clamp the 624ZZ inner race against 03b_cframe_left_bridge.stl in double shear.'
-      }));
-
-      // Reference 624ZZ bearing
-      const bmb = new ManifoldMeshBuilder();
-      addTube(bmb, 0, 0, 0, kin.wrapBearingW, kin.wrapBearingOD * 0.5, kin.wrapBearingID * 0.5, 28, 0.25, 0.2);
-      bmb.ensureOutwardWinding();
-      parts.push(createPart({
-        id: `ref_bearing_wrap_${tag}`,
-        name: 'Slack-Side Wrap Roller Bearing (624ZZ)',
-        category: 'hardware',
-        filename: `ref_bearing_wrap_${tag}.stl`,
-        mesh: bmb,
-        printable: false,
-        qty: 1,
-        color: 0x94a3b8,
-        roughness: 0.25,
-        metalness: 0.85,
-        assemblyTransform: {
-          position: [bearingLeftX, st.y, st.z],
-          rotation: [0, Math.PI * 0.5, 0]
-        },
-        explodedOffset: [exp[0] * 0.75, exp[1], exp[2]]
-      }));
-    });
-  }
-
-  // =========================================================================
-  // 7. NON-PRINTED REFERENCE: 9x Sealed Bearings & Straddle-Mounted Stainless Drive Shaft
+  // 7. NON-PRINTED REFERENCE: 11x Sealed Bearings & Straddle-Mounted Stainless Drive Shaft
   // =========================================================================
   const makeBearingRef = (id, name, xPos, yPos, zPos, expOffset) => {
     const mb = new ManifoldMeshBuilder();
