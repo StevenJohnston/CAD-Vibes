@@ -270,7 +270,7 @@ export function buildBladeGuides(params, kin) {
     {
       const mb = new ManifoldMeshBuilder();
       const capT = 4.0;
-      const shoulderDepth = 3.2;                   // Captures tHeadOuterX..stemOuterX shoulder + clearance
+      const shoulderDepth = kin.stabShoulderDepth; // 3.65 mm (+0.40 mm clearance over 3.25 mm T-head shoulder!)
       const stemDepth = kin.stabStemWidth + 0.5;   // Captures reinforced 9.2 mm vertical stem + clearance
       const keyDepth = 4.0;                        // Anti-rotation guide key sliding inside cframe_drive_spine's tilted slot!
       const w1 = capT;
@@ -387,18 +387,21 @@ export function buildBladeGuides(params, kin) {
     }
 
     // 2c. Compact Knurled M4 Stabilizer Lock Thumbscrew Knob (15c_stabilizer_lock_knob.stl)
+    //     Tall 11.0 mm grip + 3.0 mm stem seats the M4×45 lock bolt 100% flush inside spineInnerX (zero protrusion!)
     {
       const mb = new ManifoldMeshBuilder();
+      const knobH = 11.0;
+      const stemH = 3.0;
       addKnurledKnob(mb, {
         outerR: 10.0,
         fluteDepth: 1.2,
         flutes: 14,
-        height: 8.5,
+        height: knobH,
         stemR: 5.2,
-        stemHeight: 3.0,
+        stemHeight: stemH,
         boreR: kin.m4HoleR,
         hexAF: kin.m4HexAF,
-        hexDepth: 3.6
+        hexDepth: 4.0
       });
       mb.ensureOutwardWinding();
       mb.shiftToBedOrigin(true);
@@ -414,11 +417,11 @@ export function buildBladeGuides(params, kin) {
         qty: 1,
         ...partFilamentSpec('PLA_TOUGH_YELLOW', 'High-visibility safety-yellow thumbscrew in the cool front work zone for instant tool-free height adjustment.'),
         assemblyTransform: {
-          position: [clampOuterX + 11.5, ph.clampY, ph.clampZ],
+          position: [clampOuterX + knobH + stemH, ph.clampY, ph.clampZ],
           rotation: [0, -Math.PI * 0.5, 0]
         },
         explodedOffset: [86, -22, 22],
-        printOrientationNote: 'PLA Tough+ — Yellow (12401). Print flat on Z=0 (4 walls). Press an M4×45 hex bolt head into the hexagonal socket for tool-free stabilizer height adjustment.'
+        printOrientationNote: 'PLA Tough+ — Yellow (12401). Print flat on Z=0 (4 walls). Press an M4×45 hex bolt head into the hexagonal socket for tool-free stabilizer height adjustment (bolt tip ends flush inside spineInnerX).'
       }));
     }
   }
@@ -679,72 +682,140 @@ export function buildBladeGuides(params, kin) {
       const sortedBolts = [...section.bolts].sort((a, b) => a.theta - b.theta);
       const lugHalfAng = Math.asin(Math.min(0.45, (lugR + 1.4) / rOut));
 
-      // 1. Build CCW outer contour from a0 -> a1 blending smoothly around each bolt lug
+      // Filter optional slurry-escape flush windows so every window stays strictly clear of all bolt lugs & rail ends
+      const rawWins = [...(section.flushWindows || [])].sort((a, b) => a.a0 - b.a0);
+      const flushWins = rawWins.filter(w => {
+        if (w.a0 <= a0 + 0.04 || w.a1 >= a1 - 0.04 || w.a1 - w.a0 < 0.04) return false;
+        for (const b of sortedBolts) {
+          if (w.a1 > b.theta - lugHalfAng - 0.025 && w.a0 < b.theta + lugHalfAng + 0.025) return false;
+        }
+        return true;
+      });
+
+      // Helper: emits CCW outer contour slice across [segA .. segB], blending smoothly around any bolt lugs inside!
+      const buildOuterSlice = (segA, segB) => {
+        const pts = [];
+        const pushArc = (startA, endA) => {
+          if (endA <= startA + 1e-4) return;
+          const steps = Math.max(2, Math.ceil(((endA - startA) * 180 / Math.PI) / 4.5));
+          for (let i = 0; i <= steps; i++) {
+            if (i === 0 && pts.length > 0) continue;
+            const a = startA + (i / steps) * (endA - startA);
+            pts.push({ x: Math.cos(a) * rOut, y: cz + Math.sin(a) * rOut });
+          }
+        };
+        let curA = segA;
+        const localBolts = sortedBolts.filter(b => b.theta > segA + 0.004 && b.theta < segB - 0.004);
+        localBolts.forEach(b => {
+          const bStart = Math.max(curA + 0.004, b.theta - lugHalfAng);
+          const bEnd = Math.min(segB - 0.004, b.theta + lugHalfAng);
+          pushArc(curA, bStart);
+          const capSegs = 10;
+          const capHalfSweep = Math.PI * 0.46;
+          for (let i = 0; i <= capSegs; i++) {
+            const ca = (b.theta - capHalfSweep) + (i / capSegs) * (2 * capHalfSweep);
+            pts.push({ x: b.y + Math.cos(ca) * lugR, y: b.z + Math.sin(ca) * lugR });
+          }
+          pts.push({ x: Math.cos(bEnd) * rOut, y: cz + Math.sin(bEnd) * rOut });
+          curA = bEnd;
+        });
+        pushArc(curA, segB);
+        return pts;
+      };
+
+      const sampleArcRev = (segA, segB, rad) => {
+        const segs = Math.max(3, Math.ceil(((segB - segA) * 180 / Math.PI) / 3.5));
+        const arr = [];
+        for (let i = 0; i <= segs; i++) {
+          const a = segB - (i / segs) * (segB - segA);
+          arr.push({ x: Math.cos(a) * rad, y: cz + Math.sin(a) * rad });
+        }
+        return arr;
+      };
+
+      // Build ordered solid backing spans interleaved with slurry-flush windows (exact shared boundary vertices!)
+      const backingSpans = [];
+      let spanStart = a0;
+      flushWins.forEach(w => {
+        backingSpans.push({ a0: spanStart, a1: w.a0, winAfter: w });
+        spanStart = w.a1;
+      });
+      backingSpans.push({ a0: spanStart, a1: a1, winAfter: null });
+
       const outerPts = [];
-      const pushOuterArc = (startA, endA) => {
-        if (endA <= startA + 1e-4) return;
-        const steps = Math.max(2, Math.ceil(((endA - startA) * 180 / Math.PI) / 4.5));
-        for (let i = 0; i <= steps; i++) {
-          if (i === 0 && outerPts.length > 0) continue;
-          const a = startA + (i / steps) * (endA - startA);
-          outerPts.push({ x: Math.cos(a) * rOut, y: cz + Math.sin(a) * rOut });
+      const appendDedup = (target, src) => {
+        for (let i = 0; i < src.length; i++) {
+          const p = src[i];
+          const prev = target[target.length - 1];
+          if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) > 1e-4) target.push(p);
         }
       };
 
-      let cursorA = a0;
-      sortedBolts.forEach(b => {
-        const bStart = Math.max(cursorA + 0.004, b.theta - lugHalfAng);
-        const bEnd = Math.min(a1 - 0.004, b.theta + lugHalfAng);
-        pushOuterArc(cursorA, bStart);
-        // Smooth rounded outer crown around bolt lug (10 segments strictly outside rOut!)
-        const capSegs = 10;
-        const capHalfSweep = Math.PI * 0.46;
-        for (let i = 0; i <= capSegs; i++) {
-          const ca = (b.theta - capHalfSweep) + (i / capSegs) * (2 * capHalfSweep);
-          outerPts.push({ x: b.y + Math.cos(ca) * lugR, y: b.z + Math.sin(ca) * lugR });
+      const segBuilt = backingSpans.map(sp => {
+        const segOuter = buildOuterSlice(sp.a0, sp.a1);
+        appendDedup(outerPts, segOuter);
+        let winOuter = null;
+        if (sp.winAfter) {
+          winOuter = buildOuterSlice(sp.winAfter.a0, sp.winAfter.a1);
+          appendDedup(outerPts, winOuter);
         }
-        outerPts.push({ x: Math.cos(bEnd) * rOut, y: cz + Math.sin(bEnd) * rOut });
-        cursorA = bEnd;
+        const segSeatRev = sampleArcRev(sp.a0, sp.a1, rSeat);
+        const segTongueRev = sampleArcRev(sp.a0, sp.a1, rTongueIn);
+        const segBolts = sortedBolts.filter(b => b.theta > sp.a0 && b.theta < sp.a1);
+        const segBoltHoles = segBolts.map(b => makeCircle2D(b.y, b.z, kin.m4HoleR, 24));
+        const backingPoly = hasLap
+          ? ensureCCW2D([...segOuter, segTongueRev[0], ...segSeatRev, segTongueRev[segTongueRev.length - 1]])
+          : ensureCCW2D([...segOuter, ...segSeatRev]);
+        const tonguePoly = ensureCCW2D([...segOuter, ...segTongueRev]);
+        const backingStepPoly = ensureCCW2D([...segTongueRev.slice().reverse(), ...segSeatRev]);
+        return { sp, segOuter, winOuter, segSeatRev, segTongueRev, segBoltHoles, backingPoly, tonguePoly, backingStepPoly };
       });
-      pushOuterArc(cursorA, a1);
 
-      // 2. Build matching CW inner arcs (a1 -> a0) for backing seat, flared cheek lip, and curved step-lap interlock!
+      // 2. Build full-arc inner cheek & cap rabbet contours (a1 -> a0)
       const innerSegs = Math.max(20, Math.ceil(((a1 - a0) * 180 / Math.PI) / 3.5));
       const flareAng = Math.min((4.5 * Math.PI) / 180, (a1 - a0) * 0.12);
       const flareDepth = Math.min(0.55, (rSeat - rIn) * 0.42);
       const seatArcRev = [];
       const cheekArcRev = [];
-      const tongueInnerArcRev = [];
       const capStepArcRev = [];
       for (let i = 0; i <= innerSegs; i++) {
         const a = a1 - (i / innerSegs) * (a1 - a0);
         seatArcRev.push({ x: Math.cos(a) * rSeat, y: cz + Math.sin(a) * rSeat });
-        tongueInnerArcRev.push({ x: Math.cos(a) * rTongueIn, y: cz + Math.sin(a) * rTongueIn });
         capStepArcRev.push({ x: Math.cos(a) * rCapStepOut, y: cz + Math.sin(a) * rCapStepOut });
-        // Gentle entry/exit lead-in taper at both ends of the cheek lip so belt enters smoothly
         const dEnd = Math.min(a - a0, a1 - a);
         const flareT = flareAng > 1e-4 ? Math.max(0, 1 - dEnd / flareAng) : 0;
         const rCheek = rIn + flareT * flareDepth;
         cheekArcRev.push({ x: Math.cos(a) * rCheek, y: cz + Math.sin(a) * rCheek });
       }
 
-      const ptSeatEnd = seatArcRev[0];
-      const ptSeatStart = seatArcRev[seatArcRev.length - 1];
-      const ptTongueEnd = tongueInnerArcRev[0];
-      const ptTongueStart = tongueInnerArcRev[tongueInnerArcRev.length - 1];
+      const ptSeatEnd = { x: Math.cos(a1) * rSeat, y: cz + Math.sin(a1) * rSeat };
+      const ptSeatStart = { x: Math.cos(a0) * rSeat, y: cz + Math.sin(a0) * rSeat };
+      const ptTongueEnd = { x: Math.cos(a1) * rTongueIn, y: cz + Math.sin(a1) * rTongueIn };
+      const ptTongueStart = { x: Math.cos(a0) * rTongueIn, y: cz + Math.sin(a0) * rTongueIn };
       const ptCapEnd = capStepArcRev[0];
       const ptCapStart = capStepArcRev[capStepArcRev.length - 1];
 
-      // Exact vertex-matched polygons (ZERO T-junctions across cheek->backing AND backing->tongue steps!)
+      // Exact vertex-matched polygons (ZERO T-junctions across cheek -> segmented slurry-flush backing -> tongues!)
       const cheekPolyMain = hasLap
         ? ensureCCW2D([...outerPts, ptTongueEnd, ptSeatEnd, ...cheekArcRev, ptSeatStart, ptTongueStart])
         : ensureCCW2D([...outerPts, ptSeatEnd, ...cheekArcRev, ptSeatStart]);
-      const backingPolyMain = hasLap
-        ? ensureCCW2D([...outerPts, ptTongueEnd, ...seatArcRev, ptTongueStart])
-        : ensureCCW2D([...outerPts, ...seatArcRev]);
-      const cheekStepPoly = ensureCCW2D([...seatArcRev.slice().reverse(), ...cheekArcRev]);
-      const tonguePoly = ensureCCW2D([...outerPts, ...tongueInnerArcRev]);
-      const backingStepPoly = ensureCCW2D([...tongueInnerArcRev.slice().reverse(), ...seatArcRev]);
+
+      // Single simple CCW polygon representing the exposed +w cheek face at w = mainCheekT
+      // (includes exact rTongueIn vertices on window radial walls to match backingPoly vertex-for-vertex!)
+      const exposedTopFwd = [];
+      segBuilt.forEach((sb, idx) => {
+        if (idx > 0 && hasLap) {
+          // Entry radial wall from previous flush window (rOut -> rTongueIn -> rSeat)
+          appendDedup(exposedTopFwd, [sb.segTongueRev[sb.segTongueRev.length - 1]]);
+        }
+        appendDedup(exposedTopFwd, sb.segSeatRev.slice().reverse());
+        if (sb.winOuter) {
+          // Exit radial wall into flush window (rSeat -> rTongueIn -> rOut) + outer rim across window
+          if (hasLap) appendDedup(exposedTopFwd, [sb.segTongueRev[0]]);
+          appendDedup(exposedTopFwd, sb.winOuter);
+        }
+      });
+      const cheekStepPoly = ensureCCW2D([...exposedTopFwd, ...cheekArcRev]);
 
       const cheekPolyCap = hasLap
         ? ensureCCW2D([...outerPts, ptCapEnd, ...cheekArcRev, ptCapStart])
@@ -757,9 +828,7 @@ export function buildBladeGuides(params, kin) {
         makeArcKeyPoly(cz, k.theta, k.pocketHalfAng, rk.rPocketIn, rk.rPocketOut, 8)
       );
 
-      // Part A: Main Seamless L-Channel Rail (prints flat on +X spine face Z=0 -> ZERO supports!)
-      //   - Recessed curved arc pockets on +X bed face slot directly onto 03_cframe_drive_spine's registration keys!
-      //   - Raised curved step-lap tongue on -X top face slots 1.55 mm deep into the removable Left Cheek Cap!
+      // Part A: Main Seamless L-Channel Rail (with periodic bottom slurry-escape flush windows on lower sump rail!)
       const mbMain = new ManifoldMeshBuilder();
       if (keyPocketPolys.length > 0 && rk.pocketD > 0.3 && rk.pocketD < mainCheekT - 0.5) {
         const wPock = rk.pocketD;
@@ -767,7 +836,6 @@ export function buildBladeGuides(params, kin) {
         mbMain.addWallLoop(cheekPolyMain, 0, wPock, false);
         boltHoles.forEach(h => mbMain.addWallLoop(h, 0, wPock, true));
         keyPocketPolys.forEach(kp => mbMain.addWallLoop(kp, 0, wPock, true));
-        // Close curved registration pocket ceilings (-w, ~1.95 mm wide slot bridges effortlessly with zero supports!)
         keyPocketPolys.forEach(kp => mbMain.addTriangulatedZ(kp, [], wPock, false));
         mbMain.addWallLoop(cheekPolyMain, wPock, mainCheekT, false);
         boltHoles.forEach(h => mbMain.addWallLoop(h, wPock, mainCheekT, true));
@@ -777,24 +845,29 @@ export function buildBladeGuides(params, kin) {
         boltHoles.forEach(h => mbMain.addWallLoop(h, 0, mainCheekT, true));
       }
       mbMain.addTriangulatedZ(cheekStepPoly, [], mainCheekT, true);
-      mbMain.addWallLoop(backingPolyMain, mainCheekT, mainTotalW, false);
-      boltHoles.forEach(h => mbMain.addWallLoop(h, mainCheekT, mainTotalW, true));
-      if (hasLap) {
-        mbMain.addTriangulatedZ(backingStepPoly, [], mainTotalW, true);
-        mbMain.addWallLoop(tonguePoly, mainTotalW, mainTotalW + tongueH, false);
-        boltHoles.forEach(h => mbMain.addWallLoop(h, mainTotalW, mainTotalW + tongueH, true));
-        mbMain.addTriangulatedZ(tonguePoly, boltHoles, mainTotalW + tongueH, true);
-      } else {
-        mbMain.addTriangulatedZ(backingPolyMain, boltHoles, mainTotalW, true);
-      }
+
+      // Emit each curved backing segment + matching step-lap tongue cleanly between the slurry flush windows!
+      segBuilt.forEach(sb => {
+        mbMain.addWallLoop(sb.backingPoly, mainCheekT, mainTotalW, false);
+        sb.segBoltHoles.forEach(h => mbMain.addWallLoop(h, mainCheekT, mainTotalW, true));
+        if (hasLap) {
+          mbMain.addTriangulatedZ(sb.backingStepPoly, [], mainTotalW, true);
+          mbMain.addWallLoop(sb.tonguePoly, mainTotalW, mainTotalW + tongueH, false);
+          sb.segBoltHoles.forEach(h => mbMain.addWallLoop(h, mainTotalW, mainTotalW + tongueH, true));
+          mbMain.addTriangulatedZ(sb.tonguePoly, sb.segBoltHoles, mainTotalW + tongueH, true);
+        } else {
+          mbMain.addTriangulatedZ(sb.backingPoly, sb.segBoltHoles, mainTotalW, true);
+        }
+      });
       mbMain.ensureOutwardWinding();
       // Mirror local X so SIDE_PROFILE_NEG maps (u, v, w) -> (xSpinePad - w, +Y_saw, +Z_saw)
       mbMain.transformInPlace((x, y, z) => [-x, y, z]);
       mbMain.ensureOutwardWinding();
 
+      const hasFlush = flushWins.length > 0;
       parts.push(createPart({
         id: `belt_guide_rail_${section.id}_main`,
-        name: `${section.label} Interlocking U-Channel Belt Guide Rail (${Math.round(section.spanDeg)}°)`,
+        name: `${section.label} Interlocking U-Channel Belt Guide Rail (${Math.round(section.spanDeg)}°${hasFlush ? ', Slurry-Flushing' : ''})`,
         category: 'guides',
         filename: `${mainCode}_${section.id}_belt_guide_rail.stl`,
         mesh: mbMain,
@@ -806,7 +879,7 @@ export function buildBladeGuides(params, kin) {
           rotation: SIDE_PROFILE_NEG
         },
         explodedOffset: expMain,
-        printOrientationNote: `ABS — Black (40101). Print flat on its +X spine face (Z=0, 4 walls, 35% gyroid — ZERO supports!). Recessed curved arc sockets drop directly onto 03_cframe_drive_spine's registration keys, and the raised continuous step-lap tongue locks positively into the mating Left Cheek Cap across ${Math.round(section.spanDeg)}°.`
+        printOrientationNote: `ABS — Black (40101). Print flat on its +X spine face (Z=0, 4 walls, 35% gyroid — ZERO supports!). Recessed curved arc sockets drop directly onto 03_cframe_drive_spine's registration keys${hasFlush ? `, and ${flushWins.length} bottom slurry-escape flush ports drain silica grit straight into the sump instead of packing under the belt` : ''}.`
       }));
 
       // Part B: Removable Left Cheek Retention Cap (prints flat on -X bridge face Z=0 -> ZERO supports!)

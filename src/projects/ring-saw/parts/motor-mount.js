@@ -99,9 +99,13 @@ export function buildMotorMount(params, kin) {
     const wR1 = wBody1 + (wEar - wL2);
     const wR2 = wBody1 + (wEar - wL1);
     const wTotal = mc.earHalfX * 2;
+    // Deep centered captive M4 hex-nut pocket reaching past wCenter - 4.6 mm (clears 8.08 mm M4 nut corners cleanly!)
+    const wNutL = Math.max(wBody0 + 2.2, wCenter - (kin.boltHexAF / Math.sqrt(3) + 0.45));
+    const tNutKeel = Math.max(0, Math.min(1, (wNutL - wKeelL0) / Math.max(1e-4, wKeelL1 - wKeelL0)));
 
-    const zNutBot = Math.max(zDeck + 2.5, zTop - 17.5);
+    const zNutBot = Math.max(zDeck + 4.0, zTop - 15.0);
     const zNutTop = zNutBot + 4.2;                   // Captive M4 hex nut pocket (strictly clear of motor OD curve!)
+    const zTipBot = Math.max(zDeck + 1.8, zNutBot - 6.0); // 6.0 mm blind vertical bolt-tip relief (M4×25 NEVER bottoms out!)
 
     // Full side mounting ear rectangle (with exact collinear splits at ±slotHalfY)
     const earFullPoly = ensureCCW2D([
@@ -176,6 +180,10 @@ export function buildMotorMount(params, kin) {
           { x: boltDY + chHW, y: zNutTop },
           { x: boltDY + nutHW, y: zNutTop },
           { x: boltDY + nutHW, y: zNutBot },
+          { x: boltDY + chHW, y: zNutBot },
+          { x: boltDY + chHW, y: zTipBot },
+          { x: boltDY - chHW, y: zTipBot },
+          { x: boltDY - chHW, y: zNutBot },
           { x: boltDY - nutHW, y: zNutBot },
           { x: boltDY - nutHW, y: zNutTop },
           { x: boltDY - chHW, y: zNutTop },
@@ -198,6 +206,10 @@ export function buildMotorMount(params, kin) {
           { x: -boltDY + chHW, y: zNutTop },
           { x: -boltDY + nutHW, y: zNutTop },
           { x: -boltDY + nutHW, y: zNutBot },
+          { x: -boltDY + chHW, y: zNutBot },
+          { x: -boltDY + chHW, y: zTipBot },
+          { x: -boltDY - chHW, y: zTipBot },
+          { x: -boltDY - chHW, y: zNutBot },
           { x: -boltDY - nutHW, y: zNutBot },
           { x: -boltDY - nutHW, y: zNutTop },
           { x: -boltDY - chHW, y: zNutTop },
@@ -221,39 +233,40 @@ export function buildMotorMount(params, kin) {
     };
 
     const saddleOuter = makeSaddlePoly(false, false, 0, 0);
+    const saddleAtNutL = makeSaddlePoly(false, false, mt.keelDepth * tNutKeel, keyDepthY * tNutKeel);
     const saddleKeyed = makeSaddlePoly(false, false, mt.keelDepth, keyDepthY);
     const saddleAboveEar = makeSaddlePoly(false, true, 0, 0);
     const saddleSlottedKeyed = makeSaddlePoly(true, false, mt.keelDepth, keyDepthY);
-    const makeClampNotch = (sx) => ensureCCW2D([
-      { x: sx - chHW, y: zTop },
-      { x: sx + chHW, y: zTop },
-      { x: sx + chHW, y: zNutTop },
-      { x: sx + nutHW, y: zNutTop },
-      { x: sx + nutHW, y: zNutBot },
-      { x: sx - nutHW, y: zNutBot },
-      { x: sx - nutHW, y: zNutTop },
-      { x: sx - chHW, y: zNutTop }
-    ]);
-    const clampNotchPos = makeClampNotch(+boltDY);
-    const clampNotchNeg = makeClampNotch(-boltDY);
 
-    // Side-load captive M4 hex nut insertion windows on the right cheek [wMid1 .. wBody1]
-    // with exact collinear split vertices at (±chHW, zNutTop) matching stemOnlyPos/Neg!
-    const nutWinPos = ensureCCW2D([
-      { x: boltDY - nutHW, y: zNutBot },
-      { x: boltDY + nutHW, y: zNutBot },
-      { x: boltDY + nutHW, y: zNutTop },
-      { x: boltDY + chHW,  y: zNutTop },
-      { x: boltDY - chHW,  y: zNutTop },
-      { x: boltDY - nutHW, y: zNutTop }
+    // Side-load centered captive M4 hex nut pocket windows (span wNutL .. wBody1 with exact splits at ±chHW on top & bottom!)
+    const makeNutWin = (sx) => ensureCCW2D([
+      { x: sx - nutHW, y: zNutBot },
+      { x: sx - chHW,  y: zNutBot },
+      { x: sx + chHW,  y: zNutBot },
+      { x: sx + nutHW, y: zNutBot },
+      { x: sx + nutHW, y: zNutTop },
+      { x: sx + chHW,  y: zNutTop },
+      { x: sx - chHW,  y: zNutTop },
+      { x: sx - nutHW, y: zNutTop }
     ]);
-    const nutWinNeg = ensureCCW2D([
-      { x: -boltDY - nutHW, y: zNutBot },
-      { x: -boltDY + nutHW, y: zNutBot },
-      { x: -boltDY + nutHW, y: zNutTop },
-      { x: -boltDY + chHW,  y: zNutTop },
-      { x: -boltDY - chHW,  y: zNutTop },
-      { x: -boltDY - nutHW, y: zNutTop }
+    const nutWinPos = makeNutWin(+boltDY);
+    const nutWinNeg = makeNutWin(-boltDY);
+
+    const stemOnlyPos = ensureCCW2D([
+      { x: boltDY - chHW, y: zNutTop }, { x: boltDY + chHW, y: zNutTop },
+      { x: boltDY + chHW, y: zTop }, { x: boltDY - chHW, y: zTop }
+    ]);
+    const stemOnlyNeg = ensureCCW2D([
+      { x: -boltDY - chHW, y: zNutTop }, { x: -boltDY + chHW, y: zNutTop },
+      { x: -boltDY + chHW, y: zTop }, { x: -boltDY - chHW, y: zTop }
+    ]);
+    const tipClearPos = ensureCCW2D([
+      { x: boltDY - chHW, y: zTipBot }, { x: boltDY + chHW, y: zTipBot },
+      { x: boltDY + chHW, y: zNutBot }, { x: boltDY - chHW, y: zNutBot }
+    ]);
+    const tipClearNeg = ensureCCW2D([
+      { x: -boltDY - chHW, y: zTipBot }, { x: -boltDY + chHW, y: zTipBot },
+      { x: -boltDY + chHW, y: zNutBot }, { x: -boltDY - chHW, y: zNutBot }
     ]);
 
     const mb = new ManifoldMeshBuilder();
@@ -266,32 +279,54 @@ export function buildMotorMount(params, kin) {
     mb.addTriangulatedZ(earSlotStrip, [], wL2, false);
     mb.addWallLoop(earFullPoly, wL2, wBody0, false);
 
-    // Step at wBody0: Left ear expands cleanly to full curved U-saddle (single simple polygon, zero shared-edge hole!)
+    // Step at wBody0: Left ear expands cleanly to full curved U-saddle
     mb.addTriangulatedZ(saddleAboveEar, [], wBody0, false);
 
-    // Saddle Body Left Cheek [wBody0 .. wMid0]: flat outer -> 45-deg V-keel & X-tooth loft -> full keyed section!
+    // Saddle Body Left Cheek [wBody0 .. wMid0]: opens centered captive M4 hex-nut pockets cleanly at wNutL (+w, ZERO overhangs!)
     mb.addWallLoop(saddleOuter, wBody0, wKeelL0, false);
-    addLoftWallLoop(mb, saddleOuter, saddleKeyed, wKeelL0, wKeelL1, false);
-    mb.addWallLoop(saddleKeyed, wKeelL1, wMid0, false);
+    if (wNutL > wKeelL0 + 0.05 && wNutL < wKeelL1 - 0.05) {
+      addLoftWallLoop(mb, saddleOuter, saddleAtNutL, wKeelL0, wNutL, false);
+      mb.addTriangulatedZ(nutWinPos, [], wNutL, true);
+      mb.addTriangulatedZ(nutWinNeg, [], wNutL, true);
+      addLoftWallLoop(mb, saddleAtNutL, saddleKeyed, wNutL, wKeelL1, false);
+      mb.addWallLoop(nutWinPos, wNutL, wKeelL1, true);
+      mb.addWallLoop(nutWinNeg, wNutL, wKeelL1, true);
+      mb.addWallLoop(saddleKeyed, wKeelL1, wMid0, false);
+      mb.addWallLoop(nutWinPos, wKeelL1, wMid0, true);
+      mb.addWallLoop(nutWinNeg, wKeelL1, wMid0, true);
+    } else if (wNutL <= wKeelL0 + 0.05) {
+      mb.addTriangulatedZ(nutWinPos, [], wKeelL0, true);
+      mb.addTriangulatedZ(nutWinNeg, [], wKeelL0, true);
+      addLoftWallLoop(mb, saddleOuter, saddleKeyed, wKeelL0, wKeelL1, false);
+      mb.addWallLoop(nutWinPos, wKeelL0, wKeelL1, true);
+      mb.addWallLoop(nutWinNeg, wKeelL0, wKeelL1, true);
+      mb.addWallLoop(saddleKeyed, wKeelL1, wMid0, false);
+      mb.addWallLoop(nutWinPos, wKeelL1, wMid0, true);
+      mb.addWallLoop(nutWinNeg, wKeelL1, wMid0, true);
+    } else {
+      addLoftWallLoop(mb, saddleOuter, saddleKeyed, wKeelL0, wKeelL1, false);
+      mb.addWallLoop(saddleKeyed, wKeelL1, wNutL, false);
+      mb.addTriangulatedZ(nutWinPos, [], wNutL, true);
+      mb.addTriangulatedZ(nutWinNeg, [], wNutL, true);
+      mb.addWallLoop(saddleKeyed, wNutL, wMid0, false);
+      mb.addWallLoop(nutWinPos, wNutL, wMid0, true);
+      mb.addWallLoop(nutWinNeg, wNutL, wMid0, true);
+    }
 
-    // Step at wMid0: both vertical M4 clamp-bolt + captive-nut channels open (+w)
-    mb.addTriangulatedZ(clampNotchPos, [], wMid0, true);
-    mb.addTriangulatedZ(clampNotchNeg, [], wMid0, true);
+    // Step at wMid0: upper bolt stem channels & 6 mm lower blind tip-relief channels open (+w) into centered nut pockets!
+    mb.addTriangulatedZ(stemOnlyPos, [], wMid0, true);
+    mb.addTriangulatedZ(stemOnlyNeg, [], wMid0, true);
+    mb.addTriangulatedZ(tipClearPos, [], wMid0, true);
+    mb.addTriangulatedZ(tipClearNeg, [], wMid0, true);
 
-    // Saddle Body Center Core [wMid0 .. wMid1]: open M4 clamp-bolt + nut passages (full V-keel & X-tooth span!)
+    // Saddle Body Center Core [wMid0 .. wMid1]: open M4 clamp-bolt stem + nut + 6 mm tip relief!
     mb.addWallLoop(saddleSlottedKeyed, wMid0, wMid1, false);
 
-    // Step at wMid1: upper bolt stem channels close (-w), while nut insertion windows stay open to +X!
-    const stemOnlyPos = ensureCCW2D([
-      { x: boltDY - chHW, y: zNutTop }, { x: boltDY + chHW, y: zNutTop },
-      { x: boltDY + chHW, y: zTop }, { x: boltDY - chHW, y: zTop }
-    ]);
-    const stemOnlyNeg = ensureCCW2D([
-      { x: -boltDY - chHW, y: zNutTop }, { x: -boltDY + chHW, y: zNutTop },
-      { x: -boltDY + chHW, y: zTop }, { x: -boltDY - chHW, y: zTop }
-    ]);
+    // Step at wMid1: upper bolt stem & lower tip relief close (-w, 4.6 mm bridge), while nut insertion windows stay open to +X!
     mb.addTriangulatedZ(stemOnlyPos, [], wMid1, false);
     mb.addTriangulatedZ(stemOnlyNeg, [], wMid1, false);
+    mb.addTriangulatedZ(tipClearPos, [], wMid1, false);
+    mb.addTriangulatedZ(tipClearNeg, [], wMid1, false);
 
     // Saddle Body Right Cheek [wMid1 .. wBody1]: keyed -> 45-deg return loft -> flat outer + nut insertion windows!
     mb.addWallLoop(saddleKeyed, wMid1, wKeelR1, false);
@@ -345,10 +380,11 @@ export function buildMotorMount(params, kin) {
       const cKeyR0 = Math.min(capW - 0.6, capW * 0.5 + mt.keelTopHalfW);
       const zCapBot = zTop + 0.4; // 0.4 mm clamping compression gap!
       const zEarTop = zCapBot + 6.0;
-      const outerR = motorR + 4.5;
-      // Keep outer arch strictly inside [-(boltDY - chHW - 0.5) .. +(boltDY - chHW - 0.5)] so it never crosses bolt edges!
+      const outerR = motorR + 3.8;
+      // Keep outer arch STRICTLY clear of the M4 hex bolt head corners (4.04 mm + 0.65 mm wrench margin!) on every motor preset!
+      const boltHeadClear = Math.max(chHW + 0.8, kin.boltHexAF / Math.sqrt(3) + 0.65);
       const aEarMin = Math.asin(Math.max(-0.9, Math.min(0.9, (zEarTop - zCenter) / outerR)));
-      const aEarLim = Math.acos(Math.max(-0.95, Math.min(0.95, (boltDY - chHW - 0.6) / outerR)));
+      const aEarLim = Math.acos(Math.max(-0.95, Math.min(0.95, (boltDY - boltHeadClear) / outerR)));
       const aEar = Math.max(aEarMin, aEarLim);
 
       const innerArcPts = [];
@@ -586,26 +622,25 @@ export function buildMotorMount(params, kin) {
     const gt2BoltLen = Math.max(40, Math.ceil((kin.zMotorTop - (gt.zMin + gt.blockTopH) + 9.0) / 5) * 5);
 
     // 2b-i. Sliding Carriage Block (12a_gt2_tensioner_block.stl)
-    //       Prints flat on its -X retaining flange (Z=0, captive M4 hex socket at bottom,
-    //       precision sliding body rising UP — ZERO supports!).
+    //       Slim 2.0 mm -X flange + flush-recessed 3.2 mm M4 hex bolt-head socket stays 100% clear of P7/P8!
     {
       const mb = new ManifoldMeshBuilder();
-      const flangeT = 3.0;
-      const hexD = 2.6;
+      const flangeT = gt.flangeT;
+      const hexD = 3.2; // Recessed cleanly into body so the 2.8 mm M4 hex head stays 100% flush inside X = spineInnerX - 2.0!
       const blockW = gt.slotW - 2 * tol;
       const blockH = gt.blockBotH + gt.blockTopH;
       const blockThick = kin.spineThick + 0.35; // 0.35 mm proud on +X side so M4 axle clamps spacer without binding spine!
       const totalW = flangeT + blockThick;
 
-      const flangeRect = makeRoundedRect2D(0, 0, blockW + 6.0, blockH + 4.0, 2.2, 4);
+      const flangeRect = makeRoundedRect2D(0, 0, blockW + gt.flangePadY * 2, blockH + 4.0, 2.0, 4);
       const bodyRect = makeRoundedRect2D(0, 0, blockW, blockH, 1.5, 4);
       const m4Bore = makeCircle2D(0, 0, kin.m4HoleR, 28);
       const m4Hex = makeHex2D(0, 0, kin.m4HexAF);
 
       addStackedZLayers(mb, [
-        { zLow: 0, zHigh: hexD, outer: flangeRect, holes: [m4Hex] },
-        { zLow: hexD, zHigh: flangeT, outer: flangeRect, holes: [m4Bore] },
-        { zLow: flangeT, zHigh: totalW, outer: bodyRect, holes: [m4Bore] }
+        { zLow: 0, zHigh: flangeT, outer: flangeRect, holes: [m4Hex] },
+        { zLow: flangeT, zHigh: hexD, outer: bodyRect, holes: [m4Hex] },
+        { zLow: hexD, zHigh: totalW, outer: bodyRect, holes: [m4Bore] }
       ]);
       mb.ensureOutwardWinding();
 
@@ -845,9 +880,10 @@ export function buildMotorMount(params, kin) {
     mb.shiftToBedOrigin(true);
 
     const localBeltCenterZ = flangeT + beltSlotW * 0.5;
+    const flipInboard = Boolean(kin.motorPulleyHubInboard);
     parts.push(createPart({
       id: 'ref_motor_gt2_pulley',
-      name: `Motor GT2 Pulley (${params.motorPulleyTeeth}T, Ø${params.motorShaftOD} mm bore)`,
+      name: `Motor GT2 Pulley (${params.motorPulleyTeeth}T, Ø${params.motorShaftOD} mm bore${flipInboard ? ', Hub Inboard' : ''})`,
       category: 'hardware',
       filename: 'ref_motor_gt2_pulley.stl',
       mesh: mb,
@@ -856,15 +892,14 @@ export function buildMotorMount(params, kin) {
       color: 0xe2e8f0,
       roughness: 0.24,
       metalness: 0.9,
-      assemblyTransform: {
-        position: [kin.beltPlaneX - localBeltCenterZ, kin.motorY, kin.motorZ],
-        rotation: [0, Math.PI * 0.5, 0]
-      },
+      assemblyTransform: flipInboard
+        ? { position: [kin.beltPlaneX + localBeltCenterZ, kin.motorY, kin.motorZ], rotation: [0, -Math.PI * 0.5, 0] }
+        : { position: [kin.beltPlaneX - localBeltCenterZ, kin.motorY, kin.motorZ], rotation: [0, Math.PI * 0.5, 0] },
       explodedOffset: [66, 14, 0],
       animation: {
         axis: 'z',
         pivot: [0, 0, localBeltCenterZ],
-        speedMultiplier: +kin.gearRatio
+        speedMultiplier: flipInboard ? -kin.gearRatio : +kin.gearRatio
       }
     }));
   }

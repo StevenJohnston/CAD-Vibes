@@ -409,10 +409,10 @@ export function buildFasteners(params, kin) {
         [-42, -74, 24]
       );
 
-      // M4×45 Clamp Lock Hex Bolt (head pressed into 15c_stabilizer_lock_knob)
+      // M4×45 Clamp Lock Hex Bolt (head pressed into taller 15c_stabilizer_lock_knob -> tip ends flush inside spineInnerX!)
       // + Captive M4 Hex Nut recessed flush inside the spine's tilted -X anti-rotation nut channel (w = 0..wCore0)
       const clampOuterX = kin.stabClampOuterX;
-      const xHeadSeat = clampOuterX + 11.5 - 3.6; // Seated on knob's hex pocket floor
+      const xHeadSeat = clampOuterX + 14.0 - 4.0; // Seated on 11.0+3.0 mm knob's hex pocket floor (hexD = 4.0 mm)
       const xNutSeat = kin.spineInnerX + kin.wCore0;
       const lockShankLen = xHeadSeat - (xNutSeat - spec.nutH - 0.8);
       const lockBoltMesh = buildHexBoltMesh(4.0, lockShankLen, { hexRot: 0 });
@@ -439,26 +439,27 @@ export function buildFasteners(params, kin) {
   }
 
   // =========================================================================
-  // 4. Primary C-Belt Long-Travel Pull Tensioner (P5, 36 mm stroke): M5×65 Hex Bolt + M5 Hex Nut
+  // 4. Primary C-Belt Long-Travel Pull Tensioner (P5, 36 mm stroke): M5×60 Hex Bolt + M5 Hex Nut
+  //    Nut sits at bottom of tall enclosed ABS 05_tensioner_knob (stemH = 3.5 mm above cframeTopZ!)
   // =========================================================================
   {
     const pt = kin.primaryTensioner;
     const spec = getMetricSpec(5.0);
-    const studLen = 65.0;
+    const studLen = 60.0;
     const zHeadSeat = pt.zActive + pt.headPocketBot + 0.2 + spec.hexHeadH;
     const boltMesh = buildHexBoltMesh(5.0, studLen, { hexRot: 0 });
 
     parts.push(makeBoltPart(
       'ref_primary_tensioner_bolt',
-      'Primary C-Belt Tensioner Pull Hex Bolt (M5×65)',
+      'Primary C-Belt Tensioner Pull Hex Bolt (M5×60)',
       boltMesh,
       [kin.leadCenterX, pt.y, zHeadSeat],
       ROT_POS_Z,
       [0, 8, 66]
     ));
 
-    // M5 hex nut pressed into the top hex socket of 05_tensioner_knob (knobH 9.5 + stemH 3.5 - hexDepth 4.4 = +8.6)
-    const zNutSeat = kin.cframeTopZ + 9.5 + 3.5 - 4.4;
+    // M5 hex nut seated on the solid 3.5 mm thrust floor inside tall enclosed ABS 05_tensioner_knob
+    const zNutSeat = kin.cframeTopZ + 3.5;
     const nutMesh = buildNutMesh(5.0, { nyloc: false, hexRot: 0 });
 
     parts.push(makeNutPart(
@@ -507,9 +508,9 @@ export function buildFasteners(params, kin) {
       [10, 4, 34]
     ));
 
-    // M4 idler axle hex bolt (head in 12a's -X hex pocket, shank -> +X through 12d + 624ZZ + Nyloc nut)
-    const xHeadSeat = kin.spineInnerX - 0.4; // Seated on 12a's hexD = 2.6 floor (flange starts at spineInnerX - 3.0)
-    const xNutSeat = kin.beltPlaneX - gt.idlerW * 0.5 + 0.1 + gt.bearingW;
+    // M4 idler axle hex bolt (head flush-recessed at hexD = 3.2 mm inside 12a, shank -> +X through 12d + 624ZZ + Nyloc nut)
+    const xHeadSeat = kin.spineInnerX - gt.flangeT + 3.2;
+    const xNutSeat = kin.beltPlaneX - gt.idlerW * 0.5 + gt.bearingFaceOffset + gt.bearingW;
     const axleShankLen = (xNutSeat + spec4.nylocH + 1.5) - xHeadSeat;
     const axleBoltMesh = buildHexBoltMesh(4.0, axleShankLen, { hexRot: Math.PI / 6 });
     const axleNutMesh = buildNutMesh(4.0, { nyloc: true, hexRot: Math.PI / 6 });
@@ -534,13 +535,13 @@ export function buildFasteners(params, kin) {
   }
 
   // =========================================================================
-  // 6. 2x Motor Bulkhead Mount Socket Head Cap Screws (thread directly into motor faceplate)
+  // 6. 2x Motor Bulkhead Mount Low-Profile Button Head Screws (ISO 7380, 2.2 mm head height!)
   // =========================================================================
   {
     const mDia = params.motorMountBolt;
     const pitchHalf = params.motorMountPitch * 0.5;
-    const headH = Math.min(3.4, mDia * 0.85); // Clears even large motor GT2 pulleys
-    const motorBoltMesh = buildSocketHeadBoltMesh(mDia, 10.0, { headH });
+    const headH = Math.min(2.2, mDia * 0.58); // Low-profile ISO 7380 button-head maximizes motor shaft reach into 20T pulley!
+    const motorBoltMesh = buildSocketHeadBoltMesh(mDia, 10.0, { headH, headOD: mDia * 1.9 });
 
     [
       { tag: 'top', label: 'Upper', zSign: +1 },
@@ -548,7 +549,7 @@ export function buildFasteners(params, kin) {
     ].forEach(({ tag, label, zSign }) => {
       parts.push(makeBoltPart(
         `ref_motor_mount_bolt_${tag}`,
-        `${label} Motor Mount Socket Cap Screw (M${Math.round(mDia)}×10)`,
+        `${label} Motor Mount Button Head Screw (M${Math.round(mDia)}×10 ISO 7380)`,
         motorBoltMesh,
         [kin.spineOuterX, kin.motorY, kin.motorZ + zSign * pitchHalf],
         ROT_NEG_X,
@@ -625,7 +626,7 @@ export function buildFasteners(params, kin) {
     // 7d. 2x Top Motor Clamp Strap Bolts + 2x Captive Hex Nuts inside 11_motor_rear_cradle
     const mc = kin.motorCradle;
     const zStrapTop = kin.motorZ + 1.5 + 0.4 + 6.0;
-    const zStrapNutBot = Math.max(zTop + 2.5, (kin.motorZ + 1.5) - 17.5);
+    const zStrapNutBot = Math.max(zTop + 4.0, (kin.motorZ + 1.5) - 15.0);
     const strapBoltLen = Math.ceil(((zStrapTop - zStrapNutBot) + 1.5) / 5) * 5;
     const strapBoltMesh = buildHexBoltMesh(bDia, strapBoltLen, { hexRot: 0 });
     [-1, +1].forEach((s, idx) => {
@@ -693,7 +694,7 @@ export function buildFasteners(params, kin) {
     const spec = getMetricSpec(bDia);
     const xHeadSeat = kin.beltCoverOuterX;
     const xNutSeat = kin.spineInnerX + kin.wCore0; // Recessed flush inside spine -X hex pockets [0..wCore0]!
-    const shankLen = Math.ceil(((xHeadSeat - (xNutSeat - spec.nutH)) + 1.0) / 5) * 5;
+    const shankLen = Math.ceil(((xHeadSeat - (xNutSeat - spec.nutH)) + 0.5) / 5) * 5;
     const boltMesh = buildHexBoltMesh(bDia, shankLen, { hexRot: Math.PI / 6 });
     const nutMesh = buildNutMesh(bDia, { nyloc: false, hexRot: Math.PI / 6 });
 
@@ -714,6 +715,49 @@ export function buildFasteners(params, kin) {
         [xNutSeat, b.y, b.z],
         ROT_NEG_X,
         [8, 0, 12]
+      ));
+    });
+  }
+
+  // =========================================================================
+  // 10. 2x M3×8 Radial D-Flat Locking Set Screws + 2x Captive M3 Hex Nuts
+  //     inside twin 08c_drive_shaft_collar_right & 08d_drive_shaft_collar_left!
+  // =========================================================================
+  {
+    const flatX = kin.shaftSnugR - kin.shaftFlatDepth;
+    const xNut0 = flatX + 1.6;
+    const xNut1 = xNut0 + 2.9;
+    const colOutR = Math.max(xNut1 + 2.4, kin.shaftSnugR + 6.8, 10.8);
+    const bossHalfY = 3.8;
+    const bossX = Math.sqrt(Math.max(1, colOutR * colOutR - bossHalfY * bossHalfY));
+    const drivenEndX = kin.beltPlaneX + (params.beltWidth + 1.0) * 0.5 + 1.8 + kin.drivenPulleyHubH;
+    const xRightColCenter = drivenEndX + 0.05 + 3.65;
+    const xLeftColCenter = kin.leftBridgeDriveOuterX - kin.driveShaftCollarW - 0.10 + 3.65;
+
+    // Collar rotation [0, +PI/2, 0] maps local (+x) -> world (-Z), so radial set screw enters from -Z pointing +Z onto D-flat!
+    const setScrewLen = Math.max(6.0, bossX - flatX);
+    const setScrewMesh = buildSocketHeadBoltMesh(3.0, setScrewLen, { headH: 2.0, headOD: 5.0 });
+    const m3NutMesh = buildNutMesh(3.0, { nyloc: false, hexRot: Math.PI / 6 });
+
+    [
+      { tag: 'right', label: 'Right', x: xRightColCenter, expX: 74 },
+      { tag: 'left',  label: 'Left',  x: xLeftColCenter,  expX: -86 }
+    ].forEach(({ tag, label, x, expX }) => {
+      parts.push(makeBoltPart(
+        `ref_shaft_collar_screw_${tag}`,
+        `${label} Shaft Collar M3×8 Set Screw`,
+        setScrewMesh,
+        [x, kin.pDrive.y, kin.pDrive.z - bossX],
+        ROT_POS_Z,
+        [expX, 0, -24]
+      ));
+      parts.push(makeNutPart(
+        `ref_shaft_collar_nut_${tag}`,
+        `${label} Shaft Collar Captive M3 Nut`,
+        m3NutMesh,
+        [x, kin.pDrive.y, kin.pDrive.z - xNut1 + 0.25],
+        ROT_POS_Z,
+        [expX, 0, -10]
       ));
     });
   }

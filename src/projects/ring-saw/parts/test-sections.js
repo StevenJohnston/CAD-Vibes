@@ -649,7 +649,7 @@ function buildTestSection2PrimaryTensioner(params, kin) {
     const totalW = flangeT + blockThick;
     const wLeadCenter = (kin.spineOuterX + flangeT) - kin.leadCenterX;
     const wHexFloor = (kin.spineOuterX + flangeT) - kin.axleHeadSeatX;
-    const wPocketFloor = Math.max(flangeT + 2.0, Math.min(wHexFloor - 0.6, totalW - 6.0, wLeadCenter - 4.4));
+    const wPocketFloor = Math.max(flangeT + 2.0, Math.min(wHexFloor - 0.6, totalW - 6.0, wLeadCenter - 5.0));
 
     const fhw = hw + 3.2;
     const fvBot = vBot - 2.2;
@@ -706,35 +706,80 @@ function buildTestSection2PrimaryTensioner(params, kin) {
     }));
   }
 
-  // 3. Knurled M5 Top Tensioner Nut-Knob (05_tensioner_knob)
+  // 3. Tall Enclosed ABS Knurled M5 Top Tensioner Nut-Knob (05_tensioner_knob, zero supports!)
   {
-    const knobH = 9.5;
     const stemH = 3.5;
+    const bevelH = 6.7;
+    const gripH = 18.8;
+    const totalH = stemH + bevelH + gripH; // 29.0 mm
+    const stemR = 6.8;
+    const outerR = 13.5;
+    const fluteDepth = 1.4;
+    const flutes = 16;
+    const boreR = 2.85;
+    const hexAF = 8.35;
+    const wellR = hexAF / Math.sqrt(3) + 0.25;
+    const segs = flutes * 4;
+    const makeFlutedRing = (rMax, depth) => {
+      const pts = [];
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const r = rMax - depth * 0.5 * (1 - Math.cos(flutes * a));
+        pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+      }
+      return ensureCCW2D(pts);
+    };
+    const loftLoop = (m, p0, p1, z0, z1) => {
+      for (let i = 0; i < p0.length; i++) {
+        const nxt = (i + 1) % p0.length;
+        const v00 = m.addVertex(p0[i].x, p0[i].y, z0);
+        const v01 = m.addVertex(p0[nxt].x, p0[nxt].y, z0);
+        const v11 = m.addVertex(p1[nxt].x, p1[nxt].y, z1);
+        const v10 = m.addVertex(p1[i].x, p1[i].y, z1);
+        m.addQuadIdx(v00, v01, v11, v10);
+      }
+    };
     const mb = new ManifoldMeshBuilder();
-    addKnurledKnob(mb, {
-      outerR: 13.5,
-      fluteDepth: 1.5,
-      flutes: 16,
-      height: knobH,
-      stemR: 6.8,
-      stemHeight: stemH,
-      boreR: 2.75,
-      hexAF: 8.35,
-      hexDepth: 4.4
-    });
+    const stemRing = makeFlutedRing(stemR, 0);
+    const gripRing = makeFlutedRing(outerR, fluteDepth);
+    const topChamfRing = makeFlutedRing(outerR - 1.0, fluteDepth * 0.6);
+    const borePoly = makeCircle2D(0, 0, boreR, 28);
+    const hexPoly = makeHex2D(0, 0, hexAF);
+    const wellPoly = makeCircle2D(0, 0, wellR, 32);
+    const zNutFloor = stemH;
+    const zNutTop = zNutFloor + 4.4;
+    const zBevelTop = stemH + bevelH;
+    const zChamfBot = totalH - 1.0;
+    const tNut = (zNutTop - zNutFloor) / bevelH;
+    const midBevelRing = makeFlutedRing(stemR + tNut * (outerR - stemR), tNut * fluteDepth);
+
+    mb.addTriangulatedZ(stemRing, [borePoly], 0, false);
+    mb.addWallLoop(stemRing, 0, zNutFloor, false);
+    mb.addWallLoop(borePoly, 0, zNutFloor, true);
+    mb.addTriangulatedZ(hexPoly, [borePoly], zNutFloor, true);
+    loftLoop(mb, stemRing, midBevelRing, zNutFloor, zNutTop);
+    mb.addWallLoop(hexPoly, zNutFloor, zNutTop, true);
+    mb.addTriangulatedZ(wellPoly, [hexPoly], zNutTop, true);
+    loftLoop(mb, midBevelRing, gripRing, zNutTop, zBevelTop);
+    mb.addWallLoop(wellPoly, zNutTop, zBevelTop, true);
+    mb.addWallLoop(gripRing, zBevelTop, zChamfBot, false);
+    mb.addWallLoop(wellPoly, zBevelTop, zChamfBot, true);
+    loftLoop(mb, gripRing, topChamfRing, zChamfBot, totalH);
+    mb.addWallLoop(wellPoly, zChamfBot, totalH, true);
+    mb.addTriangulatedZ(topChamfRing, [wellPoly], totalH, true);
     mb.ensureOutwardWinding();
     mb.shiftToBedOrigin(true);
     items.push(mb);
 
     subParts.push(makeKitSubPart({
       id: 't2_tensioner_knob',
-      name: 'Knurled M5 Pull-Tensioner Nut-Knob',
+      name: 'Tall Enclosed ABS Knurled M5 Pull-Tensioner Nut-Knob',
       mesh: mb,
       color: 0xf59e0b,
-      assemblyTransform: { position: [kin.leadCenterX, 0, zMid + zTop + knobH + stemH], rotation: [Math.PI, 0, 0] },
-      explodedOffset: [0, 0, 30],
+      assemblyTransform: { position: [kin.leadCenterX, 0, zMid + zTop], rotation: [0, 0, 0] },
+      explodedOffset: [0, 0, 34],
       animation: { axis: 'z', pivot: [0, 0, 0], speedMultiplier: 1.2 },
-      printOrientationNote: 'Houses an M5 hex nut; turning CW pulls the M5 stud and P5 block upward.'
+      printOrientationNote: 'Prints right-side UP (45° base flare, zero supports!). Drop an M5 hex nut down the recessed sleeve onto the 3.5 mm thrust floor; M5 stud stays enclosed inside the knob.'
     }));
   }
 
@@ -781,12 +826,12 @@ function buildTestSection2PrimaryTensioner(params, kin) {
     }));
     subParts.push(makeKitSubPart({
       id: 't2_ref_m5_nut',
-      name: 'Ref Captive M5 Hex Nut (inside Knob)',
+      name: 'Ref Captive M5 Hex Nut (inside Enclosed Knob)',
       mesh: makeRefHexNutMesh(5.0, 8.0, 4.0),
       printable: false,
       color: 0x64748b,
-      assemblyTransform: { position: [kin.leadCenterX, 0, zMid + zTop + 9.0], rotation: [0, 0, 0] },
-      explodedOffset: [0, 0, 44]
+      assemblyTransform: { position: [kin.leadCenterX, 0, zMid + zTop + 3.5], rotation: [0, 0, 0] },
+      explodedOffset: [0, 0, 52]
     }));
 
     const axLen = Math.ceil(((kin.axleHeadSeatX - kin.axleNutSeatX) + 6.5) / 5) * 5;
@@ -1215,12 +1260,16 @@ function buildTestSection4MotorAndGt2(params, kin) {
     mb.addWallLoop(midPoly, w0, w1, false);
     mb.addWallLoop(motorBodyRecess, w0, w1, true);
 
-    mb.addTriangulatedZ(nutAndLead, [], w1, false);
+    // Keep gtNutWin open to zFlangeStart so an M5 hex nut centers cleanly on leadCenterW!
+    mb.addTriangulatedZ(leadUpper, [], w1, false);
+    mb.addTriangulatedZ(leadLower, [], w1, false);
     mb.addWallLoop(outerPoly, w1, zFlangeStart, false);
     mb.addWallLoop(motorBodyRecess, w1, zFlangeStart, true);
     mb.addWallLoop(gtSlotRect, w1, zFlangeStart, true);
+    mb.addWallLoop(gtNutWin, w1, zFlangeStart, true);
 
     mb.addTriangulatedZ(motorBodyRecess, [pilotSlot, motorSlotTop, motorSlotBot], zFlangeStart, false);
+    mb.addTriangulatedZ(gtNutWin, [], zFlangeStart, false);
     mb.addWallLoop(outerPoly, zFlangeStart, thick, false);
     mb.addWallLoop(pilotSlot, zFlangeStart, thick, true);
     mb.addWallLoop(motorSlotTop, zFlangeStart, thick, true);
@@ -1245,20 +1294,21 @@ function buildTestSection4MotorAndGt2(params, kin) {
     }));
   }
 
-  // 2. GT2 Sliding Tensioner Block (12a)
+  // 2. GT2 Sliding Tensioner Block (12a — slim 2.0 mm -X flange + flush-recessed 3.2 mm M4 hex pocket!)
   {
     const mb = new ManifoldMeshBuilder();
     const hw = (gt.slotW - 2 * tol) * 0.5;
-    const flangeT = 3.0;
+    const flangeT = gt.flangeT;
+    const hexD = 3.2;
     const totalW = flangeT + kin.spineThick + 0.35;
-    const flangePoly = makeRoundedRect2D(0, 0, (hw + 2.8) * 2, (gt.blockBotH + gt.blockTopH + 4.0), 1.8, 4);
+    const flangePoly = makeRoundedRect2D(0, 0, (hw + gt.flangePadY) * 2, (gt.blockBotH + gt.blockTopH + 4.0), 1.8, 4);
     const bodyPoly = makeRoundedRect2D(0, 0, hw * 2, gt.blockBotH + gt.blockTopH, 1.0, 3);
     const hexH = makeHex2D(0, 0, kin.m4HexAF);
     const bore = makeCircle2D(0, 0, kin.m4HoleR, 24);
     addStackedZLayers(mb, [
       { zLow: 0, zHigh: flangeT, outer: flangePoly, holes: [hexH] },
-      { zLow: flangeT, zHigh: flangeT + 1.0, outer: bodyPoly, holes: [hexH] },
-      { zLow: flangeT + 1.0, zHigh: totalW, outer: bodyPoly, holes: [bore] }
+      { zLow: flangeT, zHigh: hexD, outer: bodyPoly, holes: [hexH] },
+      { zLow: hexD, zHigh: totalW, outer: bodyPoly, holes: [bore] }
     ]);
     mb.ensureOutwardWinding();
     items.push(mb);
@@ -2087,34 +2137,37 @@ function buildTestSection6PortalSaddle(params, kin) {
     }));
   }
 
-  // 3. Real Top-Seated Flush Sump Drain Plug + Ref Cross-Bolt & Top-Drop Captive Nut!
+  // 3. Real Dual-Rib Self-Sealing TPU Drain Plug (Ø10.44 mm interference ribs!) + Ref Cross-Bolt & Top-Drop Captive Nut!
   {
     const mb = new ManifoldMeshBuilder();
     const dp = kin.drainPort;
-    const plugR = dp.boreR - 0.08;
+    const rRib = dp.boreR + 0.22;
+    const rCore = dp.boreR - 0.35;
+    const rNose = dp.boreR - 0.65;
     const capR = dp.capR;
-    const plugLen = kin.baseFloorZ - 0.5;
-    const capH = 4.0;
+    const plugLen = Math.max(4.4, (kin.baseFloorZ - dp.chuteZTop) - 0.2);
+    const capH = 5.6;
     const totalPlugH = capH + plugLen;
     addRevolveProfile(mb, [
-      { r: 0, z: 0 }, { r: capR - 0.8, z: 0 }, { r: capR, z: 0.8 },
-      { r: capR, z: capH - 0.3 }, { r: plugR, z: capH },
-      { r: plugR, z: capH + 1.8 }, { r: plugR - 1.1, z: capH + 2.3 },
-      { r: plugR - 1.1, z: capH + 3.9 }, { r: plugR, z: capH + 4.4 },
-      { r: plugR - 0.6, z: totalPlugH }, { r: 0, z: totalPlugH }
-    ], { segments: 32, closedLoop: false });
+      { r: 0, z: 0 }, { r: capR - 0.6, z: 0 }, { r: capR + 0.5, z: 1.0 },
+      { r: capR + 0.5, z: 2.2 }, { r: capR - 0.9, z: 3.1 }, { r: capR - 0.9, z: 4.1 },
+      { r: capR, z: 4.8 }, { r: capR, z: capH - 0.2 }, { r: rCore, z: capH },
+      { r: rCore, z: capH + 0.5 }, { r: rRib, z: capH + 1.0 }, { r: rRib, z: capH + 1.65 },
+      { r: rCore, z: capH + 2.15 }, { r: rCore, z: capH + 2.65 }, { r: rRib, z: capH + 3.15 },
+      { r: rRib, z: capH + 3.75 }, { r: rNose, z: totalPlugH }, { r: 0, z: totalPlugH }
+    ], { segments: 36, closedLoop: false });
     mb.ensureOutwardWinding();
     mb.shiftToBedOrigin(true);
     items.push(mb);
 
     subParts.push(makeKitSubPart({
       id: 't6_drain_plug',
-      name: 'Top-Seated Flush Sump Drain Plug (Ø10 mm)',
+      name: 'Dual-Rib Self-Sealing TPU Drain Plug (Ø10.44 mm)',
       mesh: mb,
       color: 0xf59e0b,
       assemblyTransform: { position: [0, drainY, totalH + capH], rotation: [Math.PI, 0, 0] },
       explodedOffset: [0, -10, 28],
-      printOrientationNote: 'Drops into the sump floor from ABOVE — stays strictly flush above Z=0.'
+      printOrientationNote: 'Dual Ø10.44 mm interference ribs seal 100% watertight inside the Ø10.0 mm port with zero O-ring!'
     }));
 
     const nutH = params.boltSize >= 5.5 ? 5.0 : (params.boltSize >= 4.5 ? 4.0 : 3.2);
