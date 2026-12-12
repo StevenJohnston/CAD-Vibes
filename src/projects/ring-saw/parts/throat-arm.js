@@ -23,6 +23,41 @@ import { partFilamentSpec } from '../materials.js';
 //   SIDE_PROFILE_NEG = [PI/2, -PI/2, 0]: (u, v, w) -> (-w, -u, +v)
 const SIDE_PROFILE_NEG = [Math.PI * 0.5, -Math.PI * 0.5, 0];
 
+/**
+ * Watertight vertex-for-vertex quad loft between two matching CCW polygons at zBot -> zTop.
+ */
+function addLoftWallLoop(mb, polyBot, polyTop, zBot, zTop, invert = false) {
+  const n = polyBot.length;
+  if (n !== polyTop.length || n < 3) return;
+  for (let i = 0; i < n; i++) {
+    const nxt = (i + 1) % n;
+    const v00 = mb.addVertex(polyBot[i].x, polyBot[i].y, zBot);
+    const v01 = mb.addVertex(polyBot[nxt].x, polyBot[nxt].y, zBot);
+    const v11 = mb.addVertex(polyTop[nxt].x, polyTop[nxt].y, zTop);
+    const v10 = mb.addVertex(polyTop[i].x, polyTop[i].y, zTop);
+    if (!invert) mb.addQuadIdx(v00, v01, v11, v10);
+    else mb.addQuadIdx(v01, v00, v10, v11);
+  }
+}
+
+/**
+ * Builds a CCW curved annular-sector registration key polygon centered on (0, cz).
+ */
+function makeArcKeyPoly(cz, theta, halfAng, rIn, rOut, segs = 10) {
+  const pts = [];
+  const a0 = theta - halfAng;
+  const a1 = theta + halfAng;
+  for (let i = 0; i <= segs; i++) {
+    const a = a0 + (i / segs) * (a1 - a0);
+    pts.push({ x: Math.cos(a) * rOut, y: cz + Math.sin(a) * rOut });
+  }
+  for (let i = segs; i >= 0; i--) {
+    const a = a0 + (i / segs) * (a1 - a0);
+    pts.push({ x: Math.cos(a) * rIn, y: cz + Math.sin(a) * rIn });
+  }
+  return ensureCCW2D(pts);
+}
+
 export function buildThroatArm(params, kin) {
   const parts = [];
 
@@ -416,10 +451,63 @@ export function buildThroatArm(params, kin) {
     const h1 = [driveBearingHole, ...idlerHexes, ...midGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles, ...mortiseHoles]; // both tensioner slots & nut pocket merged into spineMidPoly!
     const h2 = [driveCenterBore, ...idlerHexes, ...midGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles, ...mortiseHoles];
     const h3 = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, ...guardHexes, ...coverHoles, ...mortiseHoles];
-    const h4 = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, pilotSlot, motorSlotTop, motorSlotBot, tensSlotRect, gt2SlotRect, ...guardHexes, ...coverHoles, ...mortiseHoles];
+    const h4NoCover = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, pilotSlot, motorSlotTop, motorSlotBot, tensSlotRect, gt2SlotRect, ...guardHexes, ...mortiseHoles];
+    const h4 = [...h4NoCover, ...coverHoles];
 
-    // Bottom cap at w = 0
-    mb.addTriangulatedZ(spineOuterPoly, h0, 0, false);
+    // Self-aligning interlocks on w = 0 (+X spine mating face -> faces UP when flat-printed, ZERO supports!):
+    //   a) 2× concentric chamfered spigots around splashGuardBolts (mating into 06_front_splash_guard's 45° sockets)
+    //   b) 4× curved arc registration keys (2 lower + 2 upper, mating into 19a & 19c curved belt guide rails!)
+    const sg = kin.splashGuardInterlock;
+    const guardSpigotBases = params.includeSplashHood
+      ? kin.splashGuardBolts.map(b => makeCircle2D(b.y, b.z, sg.spigotR, 22))
+      : [];
+    const guardSpigotTips = params.includeSplashHood
+      ? kin.splashGuardBolts.map(b => makeCircle2D(b.y, b.z, sg.spigotR - sg.spigotChamf, 22))
+      : [];
+
+    const rk = kin.railSpineKeys;
+    const allRailKeys = [...rk.lower, ...rk.upper];
+    const rkMidR = 0.5 * (rk.rKeyIn + rk.rKeyOut);
+    const rkAngChamf = rk.keyChamf / Math.max(20, rkMidR);
+    const railKeyBases = allRailKeys.map(k => makeArcKeyPoly(kin.bladeCenterZ, k.theta, k.halfAng, rk.rKeyIn, rk.rKeyOut, 8));
+    const railKeyTips = allRailKeys.map(k => makeArcKeyPoly(
+      kin.bladeCenterZ, k.theta, Math.max(0.01, k.halfAng - rkAngChamf),
+      rk.rKeyIn + rk.keyChamf, rk.rKeyOut - rk.keyChamf, 8
+    ));
+
+    // Bottom cap at w = 0 (excluding raised splash-guard spigots & curved rail registration keys!)
+    const h0Cap = [
+      driveBearingHole, ...idlerBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow,
+      ...(params.includeSplashHood ? guardSpigotBases : guardHoles),
+      ...coverHexes, ...mortiseHoles, ...railKeyBases
+    ];
+    mb.addTriangulatedZ(spineOuterPoly, h0Cap, 0, false);
+
+    // Emit 2× raised splash-guard alignment spigots extending into -w (prints straight UP at Z_print = thick..thick+spigotH!)
+    if (params.includeSplashHood) {
+      const wSgChamf = -(sg.spigotH - sg.spigotChamf);
+      const wSgEnd = -sg.spigotH;
+      guardSpigotBases.forEach((base, i) => {
+        const tip = guardSpigotTips[i];
+        const bore = guardHoles[i];
+        mb.addWallLoop(base, wSgChamf, 0, false);
+        addLoftWallLoop(mb, tip, base, wSgEnd, wSgChamf, false);
+        mb.addWallLoop(bore, wSgEnd, 0, true);
+        mb.addTriangulatedZ(tip, [bore], wSgEnd, false);
+      });
+    }
+
+    // Emit 4× raised curved arc belt-guide-rail registration keys extending into -w (prints straight UP, ZERO supports!)
+    {
+      const wRkChamf = -(rk.keyH - rk.keyChamf);
+      const wRkEnd = -rk.keyH;
+      railKeyBases.forEach((base, i) => {
+        const tip = railKeyTips[i];
+        mb.addWallLoop(base, wRkChamf, 0, false);
+        addLoftWallLoop(mb, tip, base, wRkEnd, wRkChamf, false);
+        mb.addTriangulatedZ(tip, [], wRkEnd, false);
+      });
+    }
 
     // Layer 0 [0 .. wCore0]
     mb.addWallLoop(spineOuterPoly, 0, wCore0, false);
@@ -481,12 +569,27 @@ export function buildThroatArm(params, kin) {
     //   - wide motorBodyRecess steps down to pilotSlot + motorSlotTop + motorSlotBot (-w)
     mb.addTriangulatedZ(motorBodyRecess, [pilotSlot, motorSlotTop, motorSlotBot], zFlangeStart, false);
 
-    // Layer 4 [zFlangeStart .. thick]
-    mb.addWallLoop(spineOuterPoly, zFlangeStart, thick, false);
-    h4.forEach(h => mb.addWallLoop(h, zFlangeStart, thick, true));
+    // Layer 4 [zFlangeStart .. thick]: Motor flange + 3× self-centering 45-deg conical alignment sockets for 12_upper_belt_cover!
+    if (params.includeBeltCover) {
+      const ci = kin.beltCoverInterlock;
+      const wCovCone = Math.max(zFlangeStart + 0.15, thick - (ci.socketStraightD + ci.socketConeD));
+      const wCovStraight = thick - ci.socketStraightD;
+      const coverSockets = kin.beltCoverBolts.map(b => makeCircle2D(b.y, b.z, ci.socketR, 22));
 
-    // Top cap at w = thick (flat outer face!)
-    mb.addTriangulatedZ(spineOuterPoly, h4, thick, true);
+      mb.addWallLoop(spineOuterPoly, zFlangeStart, thick, false);
+      h4NoCover.forEach(h => mb.addWallLoop(h, zFlangeStart, thick, true));
+      coverHoles.forEach((hole, i) => {
+        const sock = coverSockets[i];
+        mb.addWallLoop(hole, zFlangeStart, wCovCone, true);
+        addLoftWallLoop(mb, hole, sock, wCovCone, wCovStraight, true);
+        mb.addWallLoop(sock, wCovStraight, thick, true);
+      });
+      mb.addTriangulatedZ(spineOuterPoly, [...h4NoCover, ...coverSockets], thick, true);
+    } else {
+      mb.addWallLoop(spineOuterPoly, zFlangeStart, thick, false);
+      h4.forEach(h => mb.addWallLoop(h, zFlangeStart, thick, true));
+      mb.addTriangulatedZ(spineOuterPoly, h4, thick, true);
+    }
 
     mb.ensureOutwardWinding();
 
@@ -509,7 +612,7 @@ export function buildThroatArm(params, kin) {
         rotation: SIDE_PROFILE_NEG
       },
       explodedOffset: [32, 0, 22],
-      printOrientationNote: 'ABS-GF — Red (41200). Pre-oriented FLAT on its outer right flange (Z=0, 4–5 walls, 35–40% gyroid, hardened nozzle, ZERO supports!). Prints all 8 smooth belt idler axles, exterior P_drive bearing seat, 36 mm P5 tensioner tower, GT2 tensioner slot, motor mount flange, V-guide slots, stabilizer track, AND the 31.5 mm deep integral base-mortise tenon (with 3× precision cross-bolt bores) in ONE rigid heat-proof XY plane.'
+      printOrientationNote: 'ABS-GF — Red (41200). Pre-oriented FLAT on its outer right flange (Z=0, 4–5 walls, 35–40% gyroid, hardened nozzle, ZERO supports!). Prints all 8 smooth belt idler axles, exterior P_drive bearing seat, 36 mm P5 tensioner tower, GT2 tensioner slot, motor mount flange, V-guide slots, stabilizer track, 3× 45° belt-cover locating sockets, 2× raised splash-guard alignment spigots, 4× curved belt-guide-rail registration keys, AND the 31.5 mm deep integral base-mortise tenon in ONE rigid heat-proof XY plane.'
     }));
 
     // =========================================================================
@@ -852,7 +955,8 @@ export function buildThroatArm(params, kin) {
   if (params.includeSplashHood) {
     const mb = new ManifoldMeshBuilder();
     const p6 = kin.p6;
-    const wallT = 4.2; // Reinforced 4.2 mm mounting cheek resists vibration & spray impact!
+    const sg = kin.splashGuardInterlock;
+    const wallT = kin.splashGuardWallT; // Reinforced mounting cheek housing 2× 45° self-centering locating sockets!
     const span = kin.spineInnerX + Math.abs(kin.leftBridgeOuterX) + 4.5; // Spans cleanly across X=0 and shrouds P6 + Left Axle Bridge + Nyloc nut!
 
     // Curved splash visor sweeping cleanly outside P6's outer belt return (`rOrbitIdler + idlerR + beltT + 5 mm`)
@@ -934,11 +1038,19 @@ export function buildThroatArm(params, kin) {
 
     const h1 = makeCircle2D(b0.y, b0.z, kin.boltHoleR, 22);
     const h2 = makeCircle2D(b1.y, b1.z, kin.boltHoleR, 22);
+    const s1 = makeCircle2D(b0.y, b0.z, sg.socketR, 22);
+    const s2 = makeCircle2D(b1.y, b1.z, sg.socketR, 22);
+    const zS1 = sg.socketStraightD;
+    const zS2 = Math.min(wallT - 1.2, sg.socketStraightD + sg.socketConeD);
 
-    mb.addTriangulatedZ(hoodPolyCCW, [h1, h2], 0, false);
+    mb.addTriangulatedZ(hoodPolyCCW, [s1, s2], 0, false);
     mb.addWallLoop(hoodPolyCCW, 0, wallT, false);
-    mb.addWallLoop(h1, 0, wallT, true);
-    mb.addWallLoop(h2, 0, wallT, true);
+    mb.addWallLoop(s1, 0, zS1, true);
+    mb.addWallLoop(s2, 0, zS1, true);
+    addLoftWallLoop(mb, s1, h1, zS1, zS2, true);
+    addLoftWallLoop(mb, s2, h2, zS1, zS2, true);
+    mb.addWallLoop(h1, zS2, wallT, true);
+    mb.addWallLoop(h2, zS2, wallT, true);
     mb.addTriangulatedZ(earOnlyPoly, [h1, h2], wallT, true);
     mb.addWallLoop(visorArcCCW, wallT, span, false);
     mb.addTriangulatedZ(visorArcCCW, [], span, true);
@@ -949,7 +1061,7 @@ export function buildThroatArm(params, kin) {
 
     parts.push(createPart({
       id: 'upper_splash_hood',
-      name: 'Curved Front Splash Guard & P6 Belt Shroud',
+      name: 'Self-Locating Curved Front Splash Guard & P6 Belt Shroud',
       category: 'throat',
       filename: '06_front_splash_guard.stl',
       mesh: mb,
@@ -963,7 +1075,7 @@ export function buildThroatArm(params, kin) {
         rotation: SIDE_PROFILE_NEG
       },
       explodedOffset: [-26, -46, 46],
-      printOrientationNote: 'PETG Basic — White (30106). Print flat on its side mounting cheek (Z=0, 4 walls, ZERO supports). Waterproof shroud over P6 that deflects spray downward and reflects light onto the cut line.'
+      printOrientationNote: 'PETG Basic — White (30106). Print flat on its side mounting cheek (Z=0, 4 walls, ZERO supports — 45° conical locating sockets print cleanly!). Snaps directly onto the 2 raised alignment spigots on 03_cframe_drive_spine.stl for instant zero-slip assembly.'
     }));
   }
 

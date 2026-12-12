@@ -588,9 +588,29 @@ export function buildHousingBase(params, kin) {
       mb.addWallLoop(h, zDeckNutTop, zTop, true);
     });
 
-    // Top deck caps at Z = tableBottomZ (2 deep C-frame mortise slots + 3 top-drop M4 nut pockets + 2 motor cradle bores!)
+    // 45-deg beveled linear V-track guideway on dry rear deck for 11_motor_rear_cradle.stl
+    // (locks cradle dead-straight in X & yaw while permitting smooth ±3 mm Y-slide for coarse GT2 adjustment!)
+    const mt = kin.motorCradle.track;
+    const zTrackFloor = zTop - mt.grooveDepth;
+    const trackEndCh = mt.grooveDepth * 0.55;
+    const trackTopPoly = ensureCCW2D([
+      { x: kin.motorCradle.centerX - mt.grooveTopHalfW, y: mt.grooveMinY },
+      { x: kin.motorCradle.centerX + mt.grooveTopHalfW, y: mt.grooveMinY },
+      { x: kin.motorCradle.centerX + mt.grooveTopHalfW, y: mt.grooveMaxY },
+      { x: kin.motorCradle.centerX - mt.grooveTopHalfW, y: mt.grooveMaxY }
+    ]);
+    const trackBotPoly = ensureCCW2D([
+      { x: kin.motorCradle.centerX - mt.grooveBotHalfW, y: mt.grooveMinY + trackEndCh },
+      { x: kin.motorCradle.centerX + mt.grooveBotHalfW, y: mt.grooveMinY + trackEndCh },
+      { x: kin.motorCradle.centerX + mt.grooveBotHalfW, y: mt.grooveMaxY - trackEndCh },
+      { x: kin.motorCradle.centerX - mt.grooveBotHalfW, y: mt.grooveMaxY - trackEndCh }
+    ]);
+    addLoftWallLoop(mb, trackBotPoly, trackTopPoly, zTrackFloor, zTop, true);
+    mb.addTriangulatedZ(trackBotPoly, [], zTrackFloor, true);
+
+    // Top deck caps at Z = tableBottomZ (2 deep C-frame mortise slots + 3 top-drop M4 nut pockets + V-track + 2 motor cradle bores!)
     mb.addTriangulatedZ(frontRimPolyTop, [], zTop, true);
-    mb.addTriangulatedZ(rearDeckPolyTop, [spineSlotPoly, leftSlotPoly, ...nutSlots, ...deckBoltHoles], zTop, true);
+    mb.addTriangulatedZ(rearDeckPolyTop, [spineSlotPoly, leftSlotPoly, ...nutSlots, ...deckBoltHoles, trackTopPoly], zTop, true);
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
@@ -605,7 +625,7 @@ export function buildHousingBase(params, kin) {
       cutawayGroup: true,
       assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
       explodedOffset: [0, 0, -34],
-      printOrientationNote: 'PETG Basic — White (30106). Print flat on Z=0 (5 perimeters, 5 bottom layers, 30% gyroid, slow outer walls for 100% leak-proof sump fusion; enable Tree Supports — On Build Plate Only under the bottom-open rear access bay ceiling, which snaps right out the open bottom!). Features monolithic 32 mm deep vertical mortise sockets for BOTH C-frame plates, 3× top-drop captive M4 hex-nut slots, 3× 4.6 mm bridged horizontal cross-bolt channels (zero supports!), and deep 7.5 mm sump floor cradle rails under P2.'
+      printOrientationNote: 'PETG Basic — White (30106). Print flat on Z=0 (5 perimeters, 5 bottom layers, 30% gyroid, slow outer walls for 100% leak-proof sump fusion; enable Tree Supports — On Build Plate Only under the bottom-open rear access bay ceiling, which snaps right out the open bottom!). Features monolithic 32 mm deep vertical mortise sockets for BOTH C-frame plates, 3× top-drop captive M4 hex-nut slots, 3× 4.6 mm bridged horizontal cross-bolt channels (zero supports!), a 45° beveled V-track for 11_motor_rear_cradle, and deep 7.5 mm sump floor cradle rails under P2.'
     }));
   }
 

@@ -637,6 +637,7 @@ export function buildBladeGuides(params, kin) {
   // =========================================================================
   {
     const rails = kin.beltGuideRails;
+    const rk = kin.railSpineKeys;
     const xSpinePad = kin.spineInnerX - 0.10;
     const xBridgePad = kin.leftBridgeInnerX + 0.10;
     const slotHalfX = rails.slotHalfX;
@@ -645,6 +646,25 @@ export function buildBladeGuides(params, kin) {
     const mainSlotW = Math.max(4.0, (slotHalfX * 2) - 0.02);
     const mainTotalW = mainCheekT + mainSlotW;
     const capCheekT = Math.max(1.8, (-slotHalfX - 0.02) - xBridgePad);
+    // Continuous curved step-lap tongue-and-groove interlock between Main L-Channel (19a/19c) and Left Cheek Cap (19b/19d)!
+    const lapDepth = Math.min(1.8, Math.max(0, capCheekT - 1.7));
+    const tongueH = Math.max(0, lapDepth - 0.25);
+    const hasLap = tongueH >= 0.6;
+
+    const makeArcKeyPoly = (cz, theta, halfAng, rInKey, rOutKey, segs = 8) => {
+      const pts = [];
+      const a0k = theta - halfAng;
+      const a1k = theta + halfAng;
+      for (let i = 0; i <= segs; i++) {
+        const a = a0k + (i / segs) * (a1k - a0k);
+        pts.push({ x: Math.cos(a) * rOutKey, y: cz + Math.sin(a) * rOutKey });
+      }
+      for (let i = segs; i >= 0; i--) {
+        const a = a0k + (i / segs) * (a1k - a0k);
+        pts.push({ x: Math.cos(a) * rInKey, y: cz + Math.sin(a) * rInKey });
+      }
+      return ensureCCW2D(pts);
+    };
 
     const buildBeltGuideRailSection = (section, mainCode, capCode, expMain, expCap) => {
       const a0 = section.aStart;
@@ -652,6 +672,8 @@ export function buildBladeGuides(params, kin) {
       const rIn = rails.innerR;
       const rSeat = rails.seatR;
       const rOut = rails.outerR;
+      const rTongueIn = rSeat + 1.20;
+      const rCapStepOut = Math.max(rSeat + 0.55, rTongueIn - tol);
       const lugR = rails.lugOuterR;
       const cz = kin.bladeCenterZ;
       const sortedBolts = [...section.bolts].sort((a, b) => a.theta - b.theta);
@@ -686,15 +708,19 @@ export function buildBladeGuides(params, kin) {
       });
       pushOuterArc(cursorA, a1);
 
-      // 2. Build matching CW inner arcs (a1 -> a0) for seamless backing seat (rSeat) and flared cheek lip (rIn)
+      // 2. Build matching CW inner arcs (a1 -> a0) for backing seat, flared cheek lip, and curved step-lap interlock!
       const innerSegs = Math.max(20, Math.ceil(((a1 - a0) * 180 / Math.PI) / 3.5));
       const flareAng = Math.min((4.5 * Math.PI) / 180, (a1 - a0) * 0.12);
       const flareDepth = Math.min(0.55, (rSeat - rIn) * 0.42);
       const seatArcRev = [];
       const cheekArcRev = [];
+      const tongueInnerArcRev = [];
+      const capStepArcRev = [];
       for (let i = 0; i <= innerSegs; i++) {
         const a = a1 - (i / innerSegs) * (a1 - a0);
         seatArcRev.push({ x: Math.cos(a) * rSeat, y: cz + Math.sin(a) * rSeat });
+        tongueInnerArcRev.push({ x: Math.cos(a) * rTongueIn, y: cz + Math.sin(a) * rTongueIn });
+        capStepArcRev.push({ x: Math.cos(a) * rCapStepOut, y: cz + Math.sin(a) * rCapStepOut });
         // Gentle entry/exit lead-in taper at both ends of the cheek lip so belt enters smoothly
         const dEnd = Math.min(a - a0, a1 - a);
         const flareT = flareAng > 1e-4 ? Math.max(0, 1 - dEnd / flareAng) : 0;
@@ -704,22 +730,63 @@ export function buildBladeGuides(params, kin) {
 
       const ptSeatEnd = seatArcRev[0];
       const ptSeatStart = seatArcRev[seatArcRev.length - 1];
+      const ptTongueEnd = tongueInnerArcRev[0];
+      const ptTongueStart = tongueInnerArcRev[tongueInnerArcRev.length - 1];
+      const ptCapEnd = capStepArcRev[0];
+      const ptCapStart = capStepArcRev[capStepArcRev.length - 1];
 
-      // Exact vertex-matched polygons (ZERO T-junctions across the cheek->backing step!)
-      const cheekPoly = ensureCCW2D([...outerPts, ptSeatEnd, ...cheekArcRev, ptSeatStart]);
-      const backingPoly = ensureCCW2D([...outerPts, ...seatArcRev]);
+      // Exact vertex-matched polygons (ZERO T-junctions across cheek->backing AND backing->tongue steps!)
+      const cheekPolyMain = hasLap
+        ? ensureCCW2D([...outerPts, ptTongueEnd, ptSeatEnd, ...cheekArcRev, ptSeatStart, ptTongueStart])
+        : ensureCCW2D([...outerPts, ptSeatEnd, ...cheekArcRev, ptSeatStart]);
+      const backingPolyMain = hasLap
+        ? ensureCCW2D([...outerPts, ptTongueEnd, ...seatArcRev, ptTongueStart])
+        : ensureCCW2D([...outerPts, ...seatArcRev]);
       const cheekStepPoly = ensureCCW2D([...seatArcRev.slice().reverse(), ...cheekArcRev]);
+      const tonguePoly = ensureCCW2D([...outerPts, ...tongueInnerArcRev]);
+      const backingStepPoly = ensureCCW2D([...tongueInnerArcRev.slice().reverse(), ...seatArcRev]);
+
+      const cheekPolyCap = hasLap
+        ? ensureCCW2D([...outerPts, ptCapEnd, ...cheekArcRev, ptCapStart])
+        : ensureCCW2D([...outerPts, ptSeatEnd, ...cheekArcRev, ptSeatStart]);
+      const capRabbetFloorPoly = ensureCCW2D([...outerPts, ...capStepArcRev]);
+      const capInnerCheekPoly = ensureCCW2D([...capStepArcRev.slice().reverse(), ...cheekArcRev]);
+
       const boltHoles = sortedBolts.map(b => makeCircle2D(b.y, b.z, kin.m4HoleR, 24));
+      const keyPocketPolys = (rk[section.id] || []).map(k =>
+        makeArcKeyPoly(cz, k.theta, k.pocketHalfAng, rk.rPocketIn, rk.rPocketOut, 8)
+      );
 
       // Part A: Main Seamless L-Channel Rail (prints flat on +X spine face Z=0 -> ZERO supports!)
+      //   - Recessed curved arc pockets on +X bed face slot directly onto 03_cframe_drive_spine's registration keys!
+      //   - Raised curved step-lap tongue on -X top face slots 1.55 mm deep into the removable Left Cheek Cap!
       const mbMain = new ManifoldMeshBuilder();
-      mbMain.addTriangulatedZ(cheekPoly, boltHoles, 0, false);
-      mbMain.addWallLoop(cheekPoly, 0, mainCheekT, false);
-      boltHoles.forEach(h => mbMain.addWallLoop(h, 0, mainCheekT, true));
+      if (keyPocketPolys.length > 0 && rk.pocketD > 0.3 && rk.pocketD < mainCheekT - 0.5) {
+        const wPock = rk.pocketD;
+        mbMain.addTriangulatedZ(cheekPolyMain, [...boltHoles, ...keyPocketPolys], 0, false);
+        mbMain.addWallLoop(cheekPolyMain, 0, wPock, false);
+        boltHoles.forEach(h => mbMain.addWallLoop(h, 0, wPock, true));
+        keyPocketPolys.forEach(kp => mbMain.addWallLoop(kp, 0, wPock, true));
+        // Close curved registration pocket ceilings (-w, ~1.95 mm wide slot bridges effortlessly with zero supports!)
+        keyPocketPolys.forEach(kp => mbMain.addTriangulatedZ(kp, [], wPock, false));
+        mbMain.addWallLoop(cheekPolyMain, wPock, mainCheekT, false);
+        boltHoles.forEach(h => mbMain.addWallLoop(h, wPock, mainCheekT, true));
+      } else {
+        mbMain.addTriangulatedZ(cheekPolyMain, boltHoles, 0, false);
+        mbMain.addWallLoop(cheekPolyMain, 0, mainCheekT, false);
+        boltHoles.forEach(h => mbMain.addWallLoop(h, 0, mainCheekT, true));
+      }
       mbMain.addTriangulatedZ(cheekStepPoly, [], mainCheekT, true);
-      mbMain.addWallLoop(backingPoly, mainCheekT, mainTotalW, false);
+      mbMain.addWallLoop(backingPolyMain, mainCheekT, mainTotalW, false);
       boltHoles.forEach(h => mbMain.addWallLoop(h, mainCheekT, mainTotalW, true));
-      mbMain.addTriangulatedZ(backingPoly, boltHoles, mainTotalW, true);
+      if (hasLap) {
+        mbMain.addTriangulatedZ(backingStepPoly, [], mainTotalW, true);
+        mbMain.addWallLoop(tonguePoly, mainTotalW, mainTotalW + tongueH, false);
+        boltHoles.forEach(h => mbMain.addWallLoop(h, mainTotalW, mainTotalW + tongueH, true));
+        mbMain.addTriangulatedZ(tonguePoly, boltHoles, mainTotalW + tongueH, true);
+      } else {
+        mbMain.addTriangulatedZ(backingPolyMain, boltHoles, mainTotalW, true);
+      }
       mbMain.ensureOutwardWinding();
       // Mirror local X so SIDE_PROFILE_NEG maps (u, v, w) -> (xSpinePad - w, +Y_saw, +Z_saw)
       mbMain.transformInPlace((x, y, z) => [-x, y, z]);
@@ -727,7 +794,7 @@ export function buildBladeGuides(params, kin) {
 
       parts.push(createPart({
         id: `belt_guide_rail_${section.id}_main`,
-        name: `${section.label} Low-Friction U-Channel Belt Guide Rail (${Math.round(section.spanDeg)}°)`,
+        name: `${section.label} Interlocking U-Channel Belt Guide Rail (${Math.round(section.spanDeg)}°)`,
         category: 'guides',
         filename: `${mainCode}_${section.id}_belt_guide_rail.stl`,
         mesh: mbMain,
@@ -739,33 +806,44 @@ export function buildBladeGuides(params, kin) {
           rotation: SIDE_PROFILE_NEG
         },
         explodedOffset: expMain,
-        printOrientationNote: `ABS — Black (40101). Print flat on its +X spine face (Z=0, 4 walls, 35% gyroid — ZERO supports!). Seamless full-width backing channel prevents the primary C-belt from walking or peeling off the ring blade across ${Math.round(section.spanDeg)}°.`
+        printOrientationNote: `ABS — Black (40101). Print flat on its +X spine face (Z=0, 4 walls, 35% gyroid — ZERO supports!). Recessed curved arc sockets drop directly onto 03_cframe_drive_spine's registration keys, and the raised continuous step-lap tongue locks positively into the mating Left Cheek Cap across ${Math.round(section.spanDeg)}°.`
       }));
 
       // Part B: Removable Left Cheek Retention Cap (prints flat on -X bridge face Z=0 -> ZERO supports!)
+      //   - Recessed continuous curved rabbet pocket on +X top face locks onto the Main L-Rail's raised tongue!
       const mbCap = new ManifoldMeshBuilder();
-      mbCap.addTriangulatedZ(cheekPoly, boltHoles, 0, false);
-      mbCap.addWallLoop(cheekPoly, 0, capCheekT, false);
-      boltHoles.forEach(h => mbCap.addWallLoop(h, 0, capCheekT, true));
-      mbCap.addTriangulatedZ(cheekPoly, boltHoles, capCheekT, true);
+      if (hasLap) {
+        const wStep = capCheekT - lapDepth;
+        mbCap.addTriangulatedZ(cheekPolyCap, boltHoles, 0, false);
+        mbCap.addWallLoop(cheekPolyCap, 0, wStep, false);
+        boltHoles.forEach(h => mbCap.addWallLoop(h, 0, wStep, true));
+        mbCap.addTriangulatedZ(capRabbetFloorPoly, boltHoles, wStep, true);
+        mbCap.addWallLoop(capInnerCheekPoly, wStep, capCheekT, false);
+        mbCap.addTriangulatedZ(capInnerCheekPoly, [], capCheekT, true);
+      } else {
+        mbCap.addTriangulatedZ(cheekPolyCap, boltHoles, 0, false);
+        mbCap.addWallLoop(cheekPolyCap, 0, capCheekT, false);
+        boltHoles.forEach(h => mbCap.addWallLoop(h, 0, capCheekT, true));
+        mbCap.addTriangulatedZ(cheekPolyCap, boltHoles, capCheekT, true);
+      }
       mbCap.ensureOutwardWinding();
 
       parts.push(createPart({
         id: `belt_guide_rail_${section.id}_cap`,
-        name: `${section.label} Belt Guide Rail Left Cheek Cap (${Math.round(section.spanDeg)}°)`,
+        name: `${section.label} Interlocking Belt Guide Rail Left Cap (${Math.round(section.spanDeg)}°)`,
         category: 'guides',
         filename: `${capCode}_${section.id}_belt_guide_cap.stl`,
         mesh: mbCap,
         printable: true,
         qty: 1,
-        ...partFilamentSpec('ABS_BLACK', 'Smooth fiber-free ABS removable -X cheek cap locks the belt inside the U-channel and slides straight off with the Left Axle Bridge for effortless blade/belt swaps.', { alt: true }),
+        ...partFilamentSpec('ABS_BLACK', 'Smooth fiber-free ABS removable -X cheek cap locks onto the main L-rail via a continuous curved step-lap joint and slides straight off with the Left Axle Bridge for effortless blade/belt swaps.', { alt: true }),
         cutawayGroup: true,
         assemblyTransform: {
           position: [xBridgePad, 0, 0],
           rotation: SIDE_PROFILE_POS
         },
         explodedOffset: expCap,
-        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (4 walls, 35% gyroid — ZERO supports!). Bolts onto the matching M4 rail studs to close the U-channel cleanly without pinching the belt.'
+        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (4 walls, 35% gyroid — ZERO supports!). Recessed curved step-lap rabbet locks straight onto the matching raised tongue of the main L-channel rail with zero radial or angular slip.'
       }));
     };
 

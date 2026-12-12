@@ -656,7 +656,7 @@ export function buildFasteners(params, kin) {
   if (params.includeSplashHood) {
     const bDia = params.boltSize;
     const spec = getMetricSpec(bDia);
-    const xHeadSeat = kin.spineInnerX - 4.2; // Outer -X face of reinforced 4.2 mm splash guard mounting ear
+    const xHeadSeat = kin.spineInnerX - kin.splashGuardWallT; // Outer -X face of reinforced splash guard mounting ear
     const xNutSeat = kin.spineInnerX + kin.wCore1;
     const shankLen = (xNutSeat + spec.nutH + 1.2) - xHeadSeat;
     const boltMesh = buildHexBoltMesh(bDia, shankLen, { hexRot: Math.PI / 6 });
