@@ -15,7 +15,8 @@ import {
   makeHex2D,
   makeSlot2D
 } from '../../../cad/geom2d.js';
-import { addStackedZLayers, addKnurledKnob, addLoftRingWall, computeSnapLipMetrics } from '../../../cad/primitives.js';
+import { addStackedZLayers, addKnurledKnob, addLoftRingWall } from '../../../cad/primitives.js';
+import { buildStencilTextLoops, addEngravedStencilPockets, textLoopsFitSafely } from '../../../cad/stencil-text.js';
 import { createPart } from '../../../cad/part-contract.js';
 import { partFilamentSpec } from '../materials.js';
 
@@ -117,10 +118,12 @@ export function buildThroatArm(params, kin) {
     const zP2Bot = kin.sumpCradle.zSeat;
     const yP1Front = p1.y - rBossIdler;
     const zP1Top = Math.min(kin.pinchLow.bottomZ - 2.0, p1.z + rBossIdler);
-    const stabGuideMinY = ph.slotMinY - ph.tanY * 4.0;
-    const stabGuideMinZ = ph.slotMinZ - ph.tanZ * 4.0;
-    const stabGuideMaxY = ph.slotMaxY + ph.tanY * 4.0;
-    const stabGuideMaxZ = ph.slotMaxZ + ph.tanZ * 4.0;
+    // Extend anti-rotation stabilizer guide track cleanly by 6.0 mm past slot ends (clears 16 mm clamp key at 8..30 mm stroke!)
+    const stabTrackExt = 6.0;
+    const stabGuideMinY = ph.slotMinY - ph.tanY * stabTrackExt;
+    const stabGuideMinZ = ph.slotMinZ - ph.tanZ * stabTrackExt;
+    const stabGuideMaxY = ph.slotMaxY + ph.tanY * stabTrackExt;
+    const stabGuideMaxZ = ph.slotMaxZ + ph.tanZ * stabTrackExt;
 
     const yP6Front = params.includeUpperStabilizer
       ? Math.min(p6.y - rBossIdler, Math.min(stabGuideMinY, stabGuideMaxY) - 4.0 - 6.5)
@@ -129,7 +132,7 @@ export function buildThroatArm(params, kin) {
       ? Math.max(p6.z + rBossIdler + 14.0, Math.max(stabGuideMinZ, stabGuideMaxZ) + 4.0 + 7.5)
       : (p6.z + rBossIdler + 14.0);
     const zP6Bot = params.includeUpperStabilizer
-      ? Math.min(zMouthTop, Math.min(stabGuideMinZ, stabGuideMaxZ) - 4.0 - 7.0)
+      ? Math.min(zMouthTop, Math.min(stabGuideMinZ, stabGuideMaxZ) - 4.0 - 5.5)
       : (p6.z - 10.0);
 
     // Sleek raised crown plateau around P5 tensioner + clean rear step enclosing P7/P8 while clearing the GT2 yellow knob!
@@ -325,10 +328,10 @@ export function buildThroatArm(params, kin) {
       { x: gt.y - leadHW, y: gt2NutZBot }
     ]);
 
-    // 1. Dual bearing pockets at high-and-dry P_drive (pDrv.y, pDrv.z)
+    // 1. Dual bearing pockets at high-and-dry P_drive (pDrv.y, pDrv.z) — matching 48-seg counts for support-free 45° inner stop cone!
     const bPocketD = kin.bPocketD;
     const driveBearingHole = makeCircle2D(pDrv.y, pDrv.z, kin.bearingPocketR, 48);
-    const driveCenterBore = makeCircle2D(pDrv.y, pDrv.z, Math.max(kin.shaftClearanceR + 1.4, params.bearingOD * 0.5 - 2.8), 36);
+    const driveCenterBore = makeCircle2D(pDrv.y, pDrv.z, kin.driveCenterBoreR, 48);
 
     // 2. Seven fixed smooth belt idler axle bores + recessed captive hex bolt-head seats at wCore0 (P1–P4, P6, P7, P8)!
     const fixedIdlers = [p1, p2, p3, p4, p6, p7, p8];
@@ -421,10 +424,13 @@ export function buildThroatArm(params, kin) {
     const mortiseHoles = cm.crossBolts.map(b => makeCircle2D(b.y, b.z, kin.boltHoleR, 22));
 
     // Assemble watertight multi-layer Z_print stack (w = 0 is inner wet-facing side X=spineInnerX, w = thick is outer flat bed face X=spineOuterX):
+    // P_drive bearing bore runs as its own decoupled wall stack with a 45° support-free conical outer bearing stop
+    // (eliminates the floating Ø22.08 -> Ø16.4 mm mid-air circular overhang when flat-printed!)
     const wCore0 = kin.wCore0;
     const wCore1 = kin.wCore1;
     const wDriveOut = kin.wDriveOuterPocket;
-    const splitOuterDriveSeat = wDriveOut > wCore1 + 0.15;
+    const wDriveConeLen = Math.max(0.5, Math.min(wDriveOut - bPocketD - 0.5, kin.bearingPocketR - kin.driveCenterBoreR));
+    const wDriveConeStart = wDriveOut - wDriveConeLen;
 
     const mb = new ManifoldMeshBuilder();
 
@@ -434,13 +440,11 @@ export function buildThroatArm(params, kin) {
     const midGuideHoles = [...vGuideCaptiveSlots, ...railHexes, ...(stabBoltSlot ? [stabBoltSlot] : [])];
     const outerGuideHoles = [...vGuideCaptiveSlots, ...railHexes, ...(stabGuideTrack ? [stabGuideTrack] : [])];
 
-    const h0 = [driveBearingHole, ...idlerBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...guardHoles, ...coverHexes, ...mortiseHoles];
-    const h1 = [driveBearingHole, ...idlerHexes, ...midGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles, ...mortiseHoles]; // both tensioner slots & nut pocket merged into spineMidPoly!
-    const h2 = [driveCenterBore, ...idlerHexes, ...midGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles, ...mortiseHoles];
-    // Keep gt2NutWindow open all the way to zFlangeStart (w = 14.0 mm) so an M5 hex nut centers cleanly over leadCenterW with 4.0 mm solid flange behind it!
-    const h3Center = [driveCenterBore, ...idlerHexes, ...outerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...guardHexes, ...coverHoles, ...mortiseHoles];
-    const h3 = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...guardHexes, ...coverHoles, ...mortiseHoles];
-    const h4NoCover = [driveBearingHole, ...idlerHexes, ...outerGuideHoles, pilotSlot, motorSlotTop, motorSlotBot, tensSlotRect, gt2SlotRect, ...guardHexes, ...mortiseHoles];
+    // Note: P_drive bore is emitted independently below, so h0..h4 contain all OTHER through/stepped holes!
+    const h0 = [...idlerBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...guardHoles, ...coverHexes, ...mortiseHoles];
+    const h1 = [...idlerHexes, ...midGuideHoles, motorBodyRecess, ...guardHoles, ...coverHoles, ...mortiseHoles];
+    const h3 = [...idlerHexes, ...outerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...guardHexes, ...coverHoles, ...mortiseHoles];
+    const h4NoCover = [...idlerHexes, ...outerGuideHoles, pilotSlot, motorSlotTop, motorSlotBot, tensSlotRect, gt2SlotRect, ...guardHexes, ...mortiseHoles];
     const h4 = [...h4NoCover, ...coverHoles];
 
     // Self-aligning interlocks on w = 0 (+X spine mating face -> faces UP when flat-printed, ZERO supports!):
@@ -464,13 +468,20 @@ export function buildThroatArm(params, kin) {
       rk.rKeyIn + rk.keyChamf, rk.rKeyOut - rk.keyChamf, 8
     ));
 
-    // Bottom cap at w = 0 (excluding raised splash-guard spigots & curved rail registration keys!)
+    // Bottom cap at w = 0 (prints at TOP Z_print = thick; includes driveBearingHole + raised spigots & rail keys!)
     const h0Cap = [
       driveBearingHole, ...idlerBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow,
       ...(params.includeSplashHood ? guardSpigotBases : guardHoles),
       ...coverHexes, ...mortiseHoles, ...railKeyBases
     ];
     mb.addTriangulatedZ(spineOuterPoly, h0Cap, 0, false);
+
+    // Emit P_drive decoupled bearing bore wall stack [0 .. thick] with 45° support-free conical outer bearing stop!
+    mb.addWallLoop(driveBearingHole, 0, bPocketD, true);
+    mb.addTriangulatedZ(driveBearingHole, [driveCenterBore], bPocketD, false);
+    mb.addWallLoop(driveCenterBore, bPocketD, wDriveConeStart, true);
+    addLoftRingWall(mb, driveCenterBore, driveBearingHole, wDriveConeStart, wDriveOut, true);
+    mb.addWallLoop(driveBearingHole, wDriveOut, thick, true);
 
     // Emit 2× raised splash-guard alignment spigots extending into -w (prints straight UP at Z_print = thick..thick+spigotH!)
     if (params.includeSplashHood) {
@@ -525,27 +536,16 @@ export function buildThroatArm(params, kin) {
       mb.addTriangulatedZ(hex, [railBores[i]], wCore0, true);
     });
 
-    // Layer 1 [wCore0 .. bPocketD]
-    mb.addWallLoop(spineMidPoly, wCore0, bPocketD, false);
-    h1.forEach(h => mb.addWallLoop(h, wCore0, bPocketD, true));
-
-    // Transition at bPocketD: drive bearing pocket steps inward to central shaft bore lip (downward-facing ring in -w)
-    mb.addTriangulatedZ(driveBearingHole, [driveCenterBore], bPocketD, false);
-
-    // Layer 2 [bPocketD .. wCore1]
-    mb.addWallLoop(spineMidPoly, bPocketD, wCore1, false);
-    h2.forEach(h => mb.addWallLoop(h, bPocketD, wCore1, true));
+    // Layer 1–2 [wCore0 .. wCore1]
+    mb.addWallLoop(spineMidPoly, wCore0, wCore1, false);
+    h1.forEach(h => mb.addWallLoop(h, wCore0, wCore1, true));
 
     // Transition at wCore1:
-    //   - Primary & GT2 M5 leadscrew channels close (downward-facing in -w); gt2NutWindow stays open deeper to zFlangeStart!
-    //   - drive center bore widens back to dry-side bearing pocket (at wCore1 for 7 mm bearings, or at wDriveOut for compact 4–5 mm bearings!)
+    //   - Primary & GT2 M5 leadscrew channels close (-w); gt2NutWindow stays open deeper to zFlangeStart!
     //   - splash guard holes widen to captive hex-nut pockets, and stabilizer M4 slot widens to 8.0 mm guide channel (+w!)
     mb.addTriangulatedZ(leadChannelRect, [], wCore1, false);
     mb.addTriangulatedZ(gt2LeadUpperRect, [], wCore1, false);
     mb.addTriangulatedZ(gt2LeadLowerRect, [], wCore1, false);
-    if (!splitOuterDriveSeat) {
-      mb.addTriangulatedZ(driveBearingHole, [driveCenterBore], wCore1, true);
-    }
     guardHexes.forEach((hex, i) => {
       mb.addTriangulatedZ(hex, [guardHoles[i]], wCore1, true);
     });
@@ -553,17 +553,9 @@ export function buildThroatArm(params, kin) {
       mb.addTriangulatedZ(stabGuideTrack, [stabBoltSlot], wCore1, true);
     }
 
-    // Layer 3 [wCore1 .. zFlangeStart] (with dedicated outer drive-bearing seat step for compact 4–5 mm bearings!)
-    if (splitOuterDriveSeat) {
-      mb.addWallLoop(spineOuterPoly, wCore1, wDriveOut, false);
-      h3Center.forEach(h => mb.addWallLoop(h, wCore1, wDriveOut, true));
-      mb.addTriangulatedZ(driveBearingHole, [driveCenterBore], wDriveOut, true);
-      mb.addWallLoop(spineOuterPoly, wDriveOut, zFlangeStart, false);
-      h3.forEach(h => mb.addWallLoop(h, wDriveOut, zFlangeStart, true));
-    } else {
-      mb.addWallLoop(spineOuterPoly, wCore1, zFlangeStart, false);
-      h3.forEach(h => mb.addWallLoop(h, wCore1, zFlangeStart, true));
-    }
+    // Layer 3 [wCore1 .. zFlangeStart]
+    mb.addWallLoop(spineOuterPoly, wCore1, zFlangeStart, false);
+    h3.forEach(h => mb.addWallLoop(h, wCore1, zFlangeStart, true));
 
     // Transition at zFlangeStart:
     //   - wide motorBodyRecess steps down to pilotSlot + motorSlotTop + motorSlotBot (-w)
@@ -586,11 +578,11 @@ export function buildThroatArm(params, kin) {
         addLoftWallLoop(mb, hole, sock, wCovCone, wCovStraight, true);
         mb.addWallLoop(sock, wCovStraight, thick, true);
       });
-      mb.addTriangulatedZ(spineOuterPoly, [...h4NoCover, ...coverSockets], thick, true);
+      mb.addTriangulatedZ(spineOuterPoly, [driveBearingHole, ...h4NoCover, ...coverSockets], thick, true);
     } else {
       mb.addWallLoop(spineOuterPoly, zFlangeStart, thick, false);
       h4.forEach(h => mb.addWallLoop(h, zFlangeStart, thick, true));
-      mb.addTriangulatedZ(spineOuterPoly, h4, thick, true);
+      mb.addTriangulatedZ(spineOuterPoly, [driveBearingHole, ...h4], thick, true);
     }
 
     mb.ensureOutwardWinding();
@@ -629,7 +621,7 @@ export function buildThroatArm(params, kin) {
       const mbLeft = new ManifoldMeshBuilder();
       const wWall = kin.leftBridgeWall;                 // 3.0 mm solid wall under M4 Nyloc nut seats
       const wPlate = kin.leftBridgeThick;               // 7.0 mm plate thickness
-      const wDriveTop = wWall + kin.bPocketD;           // ~10.3 mm raised outboard 608-2RS collar around P_drive!
+      const wDriveTop = wWall + kin.leftBridgeDrivePocketD; // Full-depth snap-fit outboard bearing collar (always clears full bearing width!)
       const driveBossR = kin.bearingPocketR + 5.0;      // 5.0 mm radial wall around outboard drive bearing
 
       const yBridgeRear = kin.yBridgeRear;
@@ -746,14 +738,8 @@ export function buildThroatArm(params, kin) {
       const leftTopHoles = [driveBossPoly, ...idlerSockets, p5SlotSocketTrack, ...vGuideSockets, ...railSockets, lbMortiseBore];
       mbLeft.addTriangulatedZ(bridgePoly, leftTopHoles, wPlate, true);
 
-      // Layer 2 [wPlate .. wDriveTop]: Raised outboard bearing collar around P_drive w/ support-free 45° snap-fit lip!
-      const outboardLipM = computeSnapLipMetrics(
-        kin.mainBearingSnapLip,
-        kin.bearingPocketR,
-        driveBossR - 0.5,
-        1.5,
-        Math.max(kin.shaftClearanceR + 1.4, params.bearingOD * 0.5 - 2.8)
-      );
+      // Layer 2 [wPlate .. wDriveTop]: Raised outboard bearing collar around P_drive w/ full-depth support-free 45° snap-fit lip!
+      const outboardLipM = kin.leftBridgeDriveSnapMetrics;
       if (wDriveTop > wPlate + 0.2) {
         if (outboardLipM.active && (wDriveTop - wPlate) > outboardLipM.totalH + 0.4) {
           const wLipBot = wDriveTop - outboardLipM.totalH;
@@ -1121,6 +1107,16 @@ export function buildThroatArm(params, kin) {
     const zS1 = sg.socketStraightD;
     const zS2 = Math.min(wallT - 1.2, sg.socketStraightD + sg.socketConeD);
 
+    // Engrave crisp downward cut-direction marker ("DN") on the exposed outer mounting ear face (w = wallT)
+    // so you always verify 775 DC motor polarity cuts DOWNWARD into the worktable!
+    const earMidY = 0.5 * (b0.y + b1.y);
+    const earMidZ = 0.5 * (b0.z + b1.z);
+    const earAngle = Math.atan2(bdz, bdx);
+    const rawDnLoops = buildStencilTextLoops('DN', earMidY, earMidZ, 2.2, 3.4, 0.52, 0.45, earAngle, true);
+    const dnLoops = textLoopsFitSafely(rawDnLoops, earOnlyPoly, 0.9, [h1, h2], 0.9, [], 0, true, earAngle)
+      ? rawDnLoops
+      : [];
+
     mb.addTriangulatedZ(hoodPolyCCW, [s1, s2], 0, false);
     mb.addWallLoop(hoodPolyCCW, 0, wallT, false);
     mb.addWallLoop(s1, 0, zS1, true);
@@ -1129,7 +1125,10 @@ export function buildThroatArm(params, kin) {
     addLoftWallLoop(mb, s2, h2, zS1, zS2, true);
     mb.addWallLoop(h1, zS2, wallT, true);
     mb.addWallLoop(h2, zS2, wallT, true);
-    mb.addTriangulatedZ(earOnlyPoly, [h1, h2], wallT, true);
+    mb.addTriangulatedZ(earOnlyPoly, [h1, h2, ...dnLoops], wallT, true);
+    if (dnLoops.length > 0) {
+      addEngravedStencilPockets(mb, dnLoops, wallT, 0.65, true);
+    }
     mb.addWallLoop(visorArcCCW, wallT, span, false);
     mb.addTriangulatedZ(visorArcCCW, [], span, true);
 

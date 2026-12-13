@@ -313,6 +313,9 @@ export function addGroovedPulley(mb, opts) {
     grooveR = 13.5,
     width = 12,
     flangeThick = 2.0,
+    bottomFlangeThick = null,
+    topFlangeBevel = 0,
+    topFlangeRim = 0.5,
     grooveType = 'U',
     grooveFlatWidth = 2.4,
     boreR = 4.5,
@@ -325,11 +328,22 @@ export function addGroovedPulley(mb, opts) {
     segments = 64
   } = opts;
 
-  const ch = Math.max(0, Math.min(lipChamfer, flangeThick * 0.45, (outerR - grooveR) * 0.4));
+  const fl = Math.max(0.8, Math.min(flangeThick, width * 0.35));
+  const flBot = bottomFlangeThick !== null
+    ? Math.max(0.8, Math.min(bottomFlangeThick, width * 0.35))
+    : fl;
+  const useTopBevel = grooveType === 'flat' && topFlangeBevel > 0.25 && outerR > grooveR + 0.2;
+  const tRim = useTopBevel ? Math.max(0.35, Math.min(topFlangeRim, width * 0.2)) : fl;
+  const tBevel = useTopBevel
+    ? Math.max(0.3, Math.min(topFlangeBevel, width - flBot - tRim - 1.5))
+    : 0;
+  const ch = Math.max(0, Math.min(lipChamfer, flBot * 0.45, (outerR - grooveR) * 0.4));
+  const chTop = useTopBevel
+    ? Math.max(0, Math.min(lipChamfer, tRim * 0.45, (outerR - grooveR) * 0.35))
+    : ch;
   const z0 = zBase;
   const z1 = zBase + width;
   const zMid = zBase + width * 0.5;
-  const fl = Math.max(0.8, Math.min(flangeThick, width * 0.35));
 
   const prof = [];
 
@@ -345,35 +359,42 @@ export function addGroovedPulley(mb, opts) {
   } else {
     prof.push({ r: outerR, z: z0 });
   }
-  prof.push({ r: outerR, z: z0 + fl });
+  prof.push({ r: outerR, z: z0 + flBot });
 
   // Groove contour
   if (grooveType === 'V') {
     prof.push({ r: grooveR, z: zMid });
+    prof.push({ r: outerR, z: z1 - fl });
   } else if (grooveType === 'U') {
-    const halfFlat = Math.max(0.3, Math.min(grooveFlatWidth * 0.5, (width - 2 * fl) * 0.42));
+    const halfFlat = Math.max(0.3, Math.min(grooveFlatWidth * 0.5, (width - flBot - fl) * 0.42));
     const zG0 = zMid - halfFlat;
     const zG1 = zMid + halfFlat;
-    const zLead0 = z0 + fl + (zG0 - (z0 + fl)) * 0.55;
+    const zLead0 = z0 + flBot + (zG0 - (z0 + flBot)) * 0.55;
     const zLead1 = z1 - fl - ((z1 - fl) - zG1) * 0.55;
     const rMid = grooveR + (outerR - grooveR) * 0.28;
     prof.push({ r: rMid, z: zLead0 });
     prof.push({ r: grooveR, z: zG0 });
     prof.push({ r: grooveR, z: zG1 });
     prof.push({ r: rMid, z: zLead1 });
+    prof.push({ r: outerR, z: z1 - fl });
   } else {
-    // 'flat' belt groove
+    // 'flat' belt groove (supports 45° self-supporting top flange flare when topFlangeBevel > 0!)
     const slope = flatChamfer !== null
-      ? Math.max(0, Math.min(flatChamfer, (width - 2 * fl) * 0.2))
-      : Math.min(0.8, (width - 2 * fl) * 0.12);
-    prof.push({ r: grooveR, z: z0 + fl + slope });
-    prof.push({ r: grooveR, z: z1 - fl - slope });
+      ? Math.max(0, Math.min(flatChamfer, (width - flBot - tRim) * 0.2))
+      : Math.min(0.8, (width - flBot - tRim) * 0.12);
+    prof.push({ r: grooveR, z: z0 + flBot + slope });
+    if (useTopBevel) {
+      prof.push({ r: grooveR, z: z1 - tRim - tBevel });
+      prof.push({ r: outerR, z: z1 - tRim });
+    } else {
+      prof.push({ r: grooveR, z: z1 - fl - slope });
+      prof.push({ r: outerR, z: z1 - fl });
+    }
   }
 
-  prof.push({ r: outerR, z: z1 - fl });
-  if (ch > 1e-4) {
-    prof.push({ r: outerR, z: z1 - ch });
-    prof.push({ r: outerR - ch, z: z1 });
+  if (chTop > 1e-4) {
+    prof.push({ r: outerR, z: z1 - chTop });
+    prof.push({ r: outerR - chTop, z: z1 });
   } else {
     prof.push({ r: outerR, z: z1 });
   }
@@ -535,6 +556,8 @@ export function addToothedPulley(mb, opts) {
     beltWidth = 6.5,
     flangeThick = 1.6,
     flangeMargin = 2.2,
+    topFlangeBevel = false,
+    topFlangeRim = 0.6,
     boreR = 4.05,
     boreFlatDepth = 0,
     bearingPocketR = 0,
@@ -563,10 +586,17 @@ export function addToothedPulley(mb, opts) {
     ? makeDFlatCircle2D(cx, cy, boreR, boreFlatDepth, boreSegs)
     : makeCircle2D(cx, cy, boreR, boreSegs);
 
+  const useTopBevel = Boolean(topFlangeBevel) && flangeR > outerToothR + 0.25;
+  const bevelH = useTopBevel
+    ? (typeof topFlangeBevel === 'number' ? Math.max(0.6, topFlangeBevel) : Math.max(0.8, flangeR - outerToothR))
+    : 0;
+  const rimH = useTopBevel ? Math.max(0.4, topFlangeRim) : flangeThick;
+
   const z0 = zBase;
   const z1 = z0 + flangeThick;
   const z2 = z1 + beltWidth;
-  const z3 = z2 + flangeThick;
+  const zBevelTop = z2 + bevelH;
+  const z3 = useTopBevel ? (zBevelTop + rimH) : (z2 + flangeThick);
   const totalBodyH = z3 - z0;
   const hasHub = hubR > boreR + 1.5 && hubHeight > 0.5 && hubR < flangeR - 0.5;
   const z4 = hasHub ? z3 + hubHeight : z3;
@@ -592,6 +622,30 @@ export function addToothedPulley(mb, opts) {
       )
     : { active: false };
 
+  // Support-free 45° conical upper flange path (used for solid/hubbed toothed pulleys without drooping overhangs!)
+  if (useTopBevel && !hasPocket) {
+    // Tip circle sits +0.02 mm outside outerToothR so teethPoly sits strictly inside it for clean earcut triangulation!
+    const tipCircle = makeCircle2D(cx, cy, outerToothR + 0.04, flangeSegs);
+    mb.addTriangulatedZ(flangePoly, [borePoly], z0, false);
+    mb.addWallLoop(flangePoly, z0, z1, false);
+    mb.addTriangulatedZ(flangePoly, [teethPoly], z1, true);
+    mb.addWallLoop(teethPoly, z1, z2, false);
+    // Micro-bridge only the tiny 1.0 mm tooth valleys up to tipCircle, then loft smoothly at 45° to flangePoly!
+    mb.addTriangulatedZ(tipCircle, [teethPoly], z2, false);
+    addLoftRingWall(mb, tipCircle, flangePoly, z2, zBevelTop, false);
+    mb.addWallLoop(flangePoly, zBevelTop, z3, false);
+    if (hasHub) {
+      mb.addTriangulatedZ(flangePoly, [hubPoly], z3, true);
+      mb.addWallLoop(hubPoly, z3, z4, false);
+      mb.addTriangulatedZ(hubPoly, [borePoly], z4, true);
+      mb.addWallLoop(borePoly, z0, z4, true);
+    } else {
+      mb.addTriangulatedZ(flangePoly, [borePoly], z3, true);
+      mb.addWallLoop(borePoly, z0, z3, true);
+    }
+    return;
+  }
+
   if (hasPocket && lipM.active) {
     // Dedicated watertight build with smooth 45° lofted snap-fit retention lip + entry funnel at top mouth (z3)
     const zLipBot = z3 - lipM.totalH;
@@ -605,8 +659,15 @@ export function addToothedPulley(mb, opts) {
     mb.addWallLoop(flangePoly, z0, z1, false);
     mb.addTriangulatedZ(flangePoly, [teethPoly], z1, true);
     mb.addWallLoop(teethPoly, z1, z2, false);
-    mb.addTriangulatedZ(flangePoly, [teethPoly], z2, false);
-    mb.addWallLoop(flangePoly, z2, z3, false);
+    if (useTopBevel) {
+      const tipCircle = makeCircle2D(cx, cy, outerToothR + 0.04, flangeSegs);
+      mb.addTriangulatedZ(tipCircle, [teethPoly], z2, false);
+      addLoftRingWall(mb, tipCircle, flangePoly, z2, zBevelTop, false);
+      mb.addWallLoop(flangePoly, zBevelTop, z3, false);
+    } else {
+      mb.addTriangulatedZ(flangePoly, [teethPoly], z2, false);
+      mb.addWallLoop(flangePoly, z2, z3, false);
+    }
 
     // Inner bore -> bearing pocket floor -> bearing seat -> 45° snap-fit lip -> entry funnel -> top cap
     mb.addWallLoop(borePoly, z0, zPocket, true);

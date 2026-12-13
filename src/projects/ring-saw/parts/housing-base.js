@@ -1,13 +1,14 @@
 /**
- * Housing Base: 100% Support-Free Stepped Monolithic Waterproof Water Sump (< 1 kg single-spool PETG!),
- * Deep 7.5 mm Integral Sump-Floor C-Frame Cradle Rails, Symmetric 48° Corbelled Worktable Wings,
- * Bridged Front-Left Side-Exit Drain Chute (drains cleanly without lifting the saw!),
- * Support-Free 48° Vaulted Underside Motor-Cradle Bolt Access Bay (open underside finger access up to
- * a 7.65 mm bridged anti-rotation M4 hex-nut channel — ZERO supports!) + Monolithic 34 mm Deep C-Frame
- * Mortise Socket Block (with 3× top-drop captive M4 hex-nut pockets & 3× bridged cross-bolt channels),
- * 1-Piece Removable Slotted Worktable (with 45° top-drop throat seat, recessed perimeter water-catchment
- * gutters feeding through-drains into the sump, and 4-way wing-locking skirt with rear retention hooks!),
- * and Dual-Rib Self-Sealing Interference-Fit TPU 95A Sump Drain Plug (zero O-ring needed!).
+ * Housing Base: 100% Support-Free Stepped Monolithic Waterproof Water Sump (entire PETG White plate < 1 kg!),
+ * Deep 7.5 mm Integral Sump-Floor C-Frame Cradle Rails, Molded Interior Water-Level Fill Gauge Ledge,
+ * Symmetric 45° Corbelled Worktable Wings, Bridged Front-Left Side-Exit Drain Chute w/ Anti-Wick Pour Spout,
+ * Dual-Chamber 43° Vaulted Underside Bay (open finger access up to 7.65 mm bridged anti-rotation M4 hex-nut
+ * ceiling + pyramidal mortise weight-relief vault — ZERO supports!), Raised 45° Motor-Cradle Linear V-Rail,
+ * 4× 45°-Chamfered Underside TPU Foot Sockets, Monolithic 34 mm Deep C-Frame Mortise Socket Block,
+ * 1-Piece Removable Slotted Worktable (45° throat seat, pinch-bridge-clearing perimeter water gutters,
+ * front underside finger-lift bevel & 4-way wing-locking skirt),
+ * Tall Dry-Hand Dual-Rib TPU 95A Sump Drain Plug (+16 mm ABOVE waterline!),
+ * and 4× Snap-In Vibration-Damping TPU 95A Anti-Slip Feet!
  */
 
 import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
@@ -138,7 +139,7 @@ function buildSteppedBaseBody(xSumpL, xRearL, xR, y0, y1, yStep0, yStep1, radius
 
 /**
  * Helper: Builds a stepped stabilizer foot flange with optional bridged front-left side-exit
- * drain chute indentation (matching exact vertices of `drainCircle32` with ZERO T-junctions!).
+ * drain chute + anti-wick extended pour spout (matching exact vertices with ZERO T-junctions!).
  */
 function buildSteppedFootPoly(xFrontL, xRearL, xR, y0, y1, yStep0, yStep1, radius, cornerSegs, chuteOpts = null) {
   const r = Math.max(0, Math.min(radius, (xR - xFrontL) * 0.5 - 0.1, (y1 - y0) * 0.5 - 0.1));
@@ -163,11 +164,38 @@ function buildSteppedFootPoly(xFrontL, xRearL, xR, y0, y1, yStep0, yStep1, radiu
     leftPts.push({ x: xRearL, y: yStep1 }, { x: xFrontL, y: yStep0 });
   }
   if (chuteOpts) {
-    const { yTop, yBot, rightSemiCW, indent } = chuteOpts;
-    if (indent) {
-      leftPts.push({ x: xFrontL, y: yTop }, ...rightSemiCW, { x: xFrontL, y: yBot });
+    const { yTop, yBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode } = chuteOpts;
+    if (mode === 'spout-solid') {
+      // Closed spout floor extending cleanly to xSpoutTip (with exact split vertices matching spout-open!)
+      leftPts.push(
+        { x: xFrontL, y: ySpoutTop },
+        { x: xSpoutTip, y: ySpoutTop },
+        { x: xSpoutTip, y: yTop },
+        { x: xSpoutTip, y: yBot },
+        { x: xSpoutTip, y: ySpoutBot },
+        { x: xFrontL, y: ySpoutBot }
+      );
+    } else if (mode === 'spout-open') {
+      // Open U-channel pour spout extending to xSpoutTip & cutting straight through into rightSemiCW!
+      leftPts.push(
+        { x: xFrontL, y: ySpoutTop },
+        { x: xSpoutTip, y: ySpoutTop },
+        { x: xSpoutTip, y: yTop },
+        { x: xFrontL, y: yTop },
+        ...rightSemiCW,
+        { x: xFrontL, y: yBot },
+        { x: xSpoutTip, y: yBot },
+        { x: xSpoutTip, y: ySpoutBot },
+        { x: xFrontL, y: ySpoutBot }
+      );
     } else {
-      leftPts.push({ x: xFrontL, y: yTop }, { x: xFrontL, y: yBot });
+      // Flush foot perimeter above zChuteTop with exact split vertices at ySpoutTop/yTop/yBot/ySpoutBot
+      leftPts.push(
+        { x: xFrontL, y: ySpoutTop },
+        { x: xFrontL, y: yTop },
+        { x: xFrontL, y: yBot },
+        { x: xFrontL, y: ySpoutBot }
+      );
     }
   }
 
@@ -176,9 +204,10 @@ function buildSteppedFootPoly(xFrontL, xRearL, xR, y0, y1, yStep0, yStep1, radiu
 
 /**
  * Helper: Builds a CCW sump interior cavity polygon with optional inward C-frame floor cradle
- * shoulders on the left (`xLStep`) and right (`xRStep`) walls across `y in [cy0, cy1]`.
+ * shoulders on the left (`xLStep`) and right (`xRStep`) walls across `y in [cy0, cy1]`,
+ * plus optional molded interior water-level fill-line ledge along the front-left wall (`markOpts`).
  */
-function buildCradleSumpCavity(xMin, xMax, yMin, yMax, radius, cornerSegs, yNotchMin, yNotchMax, cy0, cy1, xLStep, xRStep, xLLip = null, xRLip = null) {
+function buildCradleSumpCavity(xMin, xMax, yMin, yMax, radius, cornerSegs, yNotchMin, yNotchMax, cy0, cy1, xLStep, xRStep, xLLip = null, xRLip = null, markOpts = null) {
   const r = Math.max(0, Math.min(radius, (xMax - xMin) * 0.5 - 0.1, (yMax - yMin) * 0.5 - 0.1));
   const segs = Math.max(2, Math.round(cornerSegs));
   const arc = (cx, cy, a0, a1) => {
@@ -210,12 +239,25 @@ function buildCradleSumpCavity(xMin, xMax, yMin, yMax, radius, cornerSegs, yNotc
     { x: xMax, y: cy1 }
   ];
 
+  // Optional molded interior water-level fill-line indicator ledge along front-left wall (y in [y0..y1] between yNotchMax and cy0!)
+  const markPts = [];
+  if (markOpts) {
+    const xM = xMin + markOpts.inset;
+    markPts.push(
+      { x: xMin, y: markOpts.y1 + markOpts.endCh },
+      { x: xM,   y: markOpts.y1 },
+      { x: xM,   y: markOpts.y0 },
+      { x: xMin, y: markOpts.y0 - markOpts.endCh }
+    );
+  }
+
   const leftPts = [
     { x: xMin, y: cy1 },
     ...(hasLLipSplit ? [{ x: xLLip, y: cy1 }] : []),
     ...(hasL ? [{ x: xLStep, y: cy1 }, { x: xLStep, y: cy0 }] : []),
     ...(hasLLipSplit ? [{ x: xLLip, y: cy0 }] : []),
     { x: xMin, y: cy0 },
+    ...markPts,
     { x: xMin, y: yNotchMax },
     { x: xMin, y: yNotchMin }
   ];
@@ -276,15 +318,17 @@ export function buildHousingBase(params, kin) {
     const wingOutOpts = { minY: tw.minY, maxY: tw.maxY, leftX: tw.leftX, rightX: tw.rightX, chamfer: 4.0 };
 
     // Stepped stabilizer foot flange (Z = 0 .. baseFloorZ) enclosing bodyBasePoly cleanly on all sides!
-    const footFrontL = Math.min(xSumpL - 13.0, tw.leftX + 12.0);
-    const footRearL = Math.min(xRearL - 11.0, footFrontL);
-    const footR = Math.max(xR + 14.0, tw.rightX - 12.0);
+    const footFrontL = Math.min(xSumpL - 11.2, tw.leftX + 11.0);
+    const footRearL = Math.min(xRearL - 10.0, footFrontL);
+    const footR = Math.max(xR + 11.5, tw.rightX - 11.0);
     const footY0 = yFront - 0.9;
     const footY1 = yRear + 0.9;
+    const footCornerR = 5.0;
     const footStep1 = yStep1;
     const footStep0 = Math.max(kin.drainPort.y + 26.0, footStep1 - Math.max(8.0, footFrontL - footRearL));
 
-    // Laser-round 32-segment vertical Ø10.0 mm drain bore + exact vertex-matched bridged horizontal side-exit chute!
+    // Laser-round 32-segment vertical Ø10.0 mm drain bore + bridged horizontal side-exit chute
+    // + 6.0 mm protruding anti-wick pour spout with 45° underside drip beak!
     const dp = kin.drainPort;
     const drainHolePoly = makeCircle2D(dp.x, dp.y, dp.boreR, 32); // i=0 (+X), i=8 (+Y), i=16 (-X), i=24 (-Y)
     const rightSemiCCW = [];
@@ -296,37 +340,65 @@ export function buildHousingBase(params, kin) {
 
     const chuteYBot = drainHolePoly[24].y; // dp.y - dp.boreR
     const chuteYTop = drainHolePoly[8].y;  // dp.y + dp.boreR
+    const spoutWallT = Math.min(2.0, Math.max(1.2, chuteYBot - (footY0 + footCornerR + 0.4)));
+    const ySpoutBot = chuteYBot - spoutWallT;
+    const ySpoutTop = chuteYTop + spoutWallT;
+    const xSpoutFloor0 = footFrontL - Math.max(2.5, (dp.spoutLen || 6.0) - 1.5); // Flat on Z=0
+    const xSpoutTip = footFrontL - (dp.spoutLen || 6.0);                        // 45° anti-wick drip beak at Z=1.5!
 
-    const baseFootPoly = buildSteppedFootPoly(
-      footFrontL, footRearL, footR, footY0, footY1, footStep0, footStep1, 6.5, 5,
-      { yTop: chuteYTop, yBot: chuteYBot, rightSemiCW, indent: false }
+    const baseFootSpout0 = buildSteppedFootPoly(
+      footFrontL, footRearL, footR, footY0, footY1, footStep0, footStep1, footCornerR, 5,
+      { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip: xSpoutFloor0, rightSemiCW, mode: 'spout-solid' }
+    );
+    const baseFootSpout1 = buildSteppedFootPoly(
+      footFrontL, footRearL, footR, footY0, footY1, footStep0, footStep1, footCornerR, 5,
+      { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode: 'spout-solid' }
     );
     const baseFootChutedPoly = buildSteppedFootPoly(
-      footFrontL, footRearL, footR, footY0, footY1, footStep0, footStep1, 6.5, 5,
-      { yTop: chuteYTop, yBot: chuteYBot, rightSemiCW, indent: true }
+      footFrontL, footRearL, footR, footY0, footY1, footStep0, footStep1, footCornerR, 5,
+      { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode: 'spout-open' }
+    );
+    const baseFootPoly = buildSteppedFootPoly(
+      footFrontL, footRearL, footR, footY0, footY1, footStep0, footStep1, footCornerR, 5,
+      { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode: 'flush' }
     );
     const chuteFloorPoly = ensureCCW2D([
+      { x: xSpoutTip, y: chuteYBot },
       { x: footFrontL, y: chuteYBot },
       ...rightSemiCCW,
-      { x: footFrontL, y: chuteYTop }
+      { x: footFrontL, y: chuteYTop },
+      { x: xSpoutTip, y: chuteYTop }
     ]);
     const chuteCeilingPoly = ensureCCW2D([
       { x: footFrontL, y: chuteYBot },
       ...leftSemiCW,
       { x: footFrontL, y: chuteYTop }
     ]);
+    const spoutTopWallBot = ensureCCW2D([
+      { x: xSpoutTip, y: ySpoutBot }, { x: footFrontL, y: ySpoutBot },
+      { x: footFrontL, y: chuteYBot }, { x: xSpoutTip, y: chuteYBot }
+    ]);
+    const spoutTopWallTop = ensureCCW2D([
+      { x: xSpoutTip, y: chuteYTop }, { x: footFrontL, y: chuteYTop },
+      { x: footFrontL, y: ySpoutTop }, { x: xSpoutTip, y: ySpoutTop }
+    ]);
 
-    // 4 workbench hold-down holes (front-left hole shifted cleanly behind the side-exit drain chute!)
-    const footHoles = [
-      makeCircle2D(footFrontL + 6.5, chuteYTop + 14.0, kin.boltHoleR, 24),
-      makeCircle2D(footR - 7.0, footY0 + 14.0, kin.boltHoleR, 24),
-      makeCircle2D(footRearL + 6.5, footY1 - 14.0, kin.boltHoleR, 24),
-      makeCircle2D(footR - 7.0, footY1 - 14.0, kin.boltHoleR, 24)
+    // 4 workbench hold-down holes + concentric Ø9.0 mm × 1.6 mm 45°-chamfered underside sockets for Snap-In TPU Anti-Slip Feet!
+    const footHoleCenters = [
+      { x: footFrontL + 6.2, y: ySpoutTop + 13.0 },
+      { x: footR - 6.2,      y: footY0 + 13.5 },
+      { x: footRearL + 6.2,  y: footY1 - 13.5 },
+      { x: footR - 6.2,      y: footY1 - 13.5 }
     ];
+    const footSocketR = 4.5; // Leaves >= 2.0 mm solid perimeter PETG wall & accepts Ø9.28 mm snap-in TPU vibration feet!
+    const zFootSockTop = 1.6;
+    const zFootConeTop = zFootSockTop + Math.max(0.5, footSocketR - kin.boltHoleR); // Exact 45° self-supporting cone!
+    const footHoles = footHoleCenters.map(c => makeCircle2D(c.x, c.y, kin.boltHoleR, 24));
+    const footSockets = footHoleCenters.map(c => makeCircle2D(c.x, c.y, footSocketR, 24));
 
-    // Strictly ordered Z-stack breakpoints (ZERO overhangs > 48°, 100% SUPPORT-FREE!):
+    // Strictly ordered Z-stack breakpoints (ZERO overhangs > 45°, 100% SUPPORT-FREE!):
     const z0 = 0;
-    const zChuteBot = dp.chuteZBot;          // 1.5 mm leak-proof chute bottom floor
+    const zChuteBot = dp.chuteZBot;          // 1.5 mm leak-proof chute bottom floor + 45° anti-wick spout drip beak
     const zChuteTop = dp.chuteZTop;          // 5.5 mm bridged chute ceiling -> vertical Ø10.0 mm sealing bore [5.5..10.5]!
     const zFloor = kin.baseFloorZ;           // 10.5 mm wet sump interior floor
     const sc = kin.sumpCradle;
@@ -342,43 +414,53 @@ export function buildHousingBase(params, kin) {
     const zSaddle = kin.pinchLow.saddleZ;
     const zTop = kin.tableBottomZ;
 
-    // Decoupled support-free 48° lofts:
-    //   1. 48° Vaulted Underside Motor-Cradle Access Bay: wide open hand cavity funnels cleanly at <=44°
-    //      into a wide vaulted chimney directly under BOTH M4 motor-cradle deck bolts, then narrows at <=44°
-    //      into a 7.65 mm bridged anti-rotation M4 hex-nut channel at Z=[zDeckBot..zDeckNutTop] (ZERO supports!)
-    //   2. Worktable corbel wings flare from zWingBot -> zSaddle (~49° corbel, saves ~300 g PETG!)
-    const bayW = bay.maxX - bay.minX;
+    // Dual-Chamber Support-Free <=43° Vaulted Underside Bay (keeps ENTIRE PETG White plate < 1 kg on 1 spool!):
+    //   1. Left Chamber (Motor-Bolt Access Vault): wide open hand bay under both M4 motor-cradle bolts ->
+    //      <=43° Y-only taper into vaultMidPoly at zLeftVaultMid -> <=43° neck -> 7.65 mm bridged
+    //      anti-rotation M4 hex-nut channel at Z=[zDeckBot..zDeckNutTop] (ZERO supports!)
+    //   2. Right Chamber (43° X-Tapered Mortise Weight-Relief Vault, separated by a 4.5 mm central stiffening rib):
+    //      hollows out dead solid PETG beneath the mortise floor while preserving the full 6.0 mm solid
+    //      mortise floor and >=5.5 mm outer perimeter walls, tapering in X at <=42° to a 7.6 mm straight bridged apex!
+    const vaultRibT = 4.5;
+    const leftBayMinX = bay.minX;
+    const leftBayMaxX = bay.vaultMaxX;
+    const rightBayMinX = bay.vaultMaxX + vaultRibT;
+    const rightBayMaxX = bay.maxX;
+    const hasRightVault = (rightBayMaxX - rightBayMinX) >= 14.0;
+
+    const leftVaultBaseMinX = hasRightVault ? leftBayMinX : bay.minX;
+    const leftVaultBaseMaxX = hasRightVault ? leftBayMaxX : bay.maxX;
+    const leftBayW = leftVaultBaseMaxX - leftVaultBaseMinX;
     const bayD = bay.maxY - bay.minY;
     const vaultW = bay.vaultMaxX - bay.vaultMinX;
     const vaultMidD = bay.vaultMidMaxY - bay.vaultMidMinY;
     const vaultSlotD = bay.vaultSlotMaxY - bay.vaultSlotMinY;
 
-    const maxLowerShift = Math.max(
-      bay.vaultMinX - bay.minX,
-      bay.maxX - bay.vaultMaxX,
-      bay.vaultMidMinY - bay.minY,
-      bay.maxY - bay.vaultMidMaxY
-    );
-    const lowerTaperRise = Math.min(zMortiseBayCeil - (zFloor + 4.0), Math.max(18.0, Math.ceil(maxLowerShift * 1.05)));
-    const zBayTaperBot = zMortiseBayCeil - lowerTaperRise;
-
     const maxNeckShift = Math.max(
       bay.vaultSlotMinY - bay.vaultMidMinY,
       bay.vaultMidMaxY - bay.vaultSlotMaxY
     );
-    const neckRise = Math.min(zDeckBot - zMortiseBayCeil - 0.5, Math.max(6.0, Math.ceil(maxNeckShift * 1.05)));
+    // Give the left-chamber upper neck enough vertical Z rise so EVERY loft wall stays strictly <= 43°!
+    const neckRise = Math.min(zDeckBot - (zFloor + 26.0), Math.max(12.0, Math.ceil(maxNeckShift * 1.08)));
     const zVaultNeckBot = zDeckBot - neckRise;
+    const zLeftVaultMid = Math.min(zMortiseBayCeil, zVaultNeckBot);
+
+    const maxLowerShiftX = Math.max(bay.vaultMinX - leftVaultBaseMinX, leftVaultBaseMaxX - bay.vaultMaxX);
+    const maxLowerShiftY = Math.max(bay.vaultMidMinY - bay.minY, bay.maxY - bay.vaultMidMaxY);
+    const maxLowerDiag = Math.hypot(maxLowerShiftX, maxLowerShiftY);
+    const lowerTaperRise = Math.min(zLeftVaultMid - (zFloor + 3.0), Math.max(14.0, Math.ceil(maxLowerDiag * 1.08)));
+    const zBayTaperBot = zLeftVaultMid - lowerTaperRise;
 
     const wingOutMax = Math.max(xSumpL - tw.leftX, tw.rightX - xR);
     const zWingBot = Math.min(zMortiseBayCeil, zSaddle - Math.ceil(wingOutMax * 1.08));
 
-    // All three rounded rectangles use cornerSegs = 4 -> exact 20-vertex 1-to-1 loft topology!
+    // All vaulted rounded rectangles use cornerSegs = 4 -> exact 20-vertex 1-to-1 loft topology!
     const fullBayPoly = makeRoundedRect2D(
-      0.5 * (bay.minX + bay.maxX),
+      0.5 * (leftVaultBaseMinX + leftVaultBaseMaxX),
       0.5 * (bay.minY + bay.maxY),
-      bayW,
+      leftBayW,
       bayD,
-      bay.cornerR,
+      Math.min(bay.cornerR, leftBayW * 0.25),
       4
     );
     const vaultMidPoly = makeRoundedRect2D(
@@ -397,6 +479,24 @@ export function buildHousingBase(params, kin) {
       Math.max(0.4, Math.min(0.8, vaultW * 0.15, vaultSlotD * 0.15)),
       4
     );
+
+    // Optional right-chamber X-tapered gabled weight-relief vault under the mortise floor (zero diagonal corner steepening!)
+    let rightVaultBasePoly = null;
+    let rightVaultApexPoly = null;
+    let zRightTaperBot = zMortiseBayCeil - 18.0;
+    if (hasRightVault) {
+      const rW = rightBayMaxX - rightBayMinX;
+      const rApexW = Math.min(7.6, rW - 4.0);
+      const rShiftX = 0.5 * (rW - rApexW);
+      const rRise = Math.min(zMortiseBayCeil - (zFloor + 4.0), Math.max(10.0, Math.ceil(rShiftX * 1.12)));
+      zRightTaperBot = zMortiseBayCeil - rRise;
+      const rCX = 0.5 * (rightBayMinX + rightBayMaxX);
+      const rCY = 0.5 * (bay.minY + bay.maxY);
+      const rBaseR = Math.min(bay.cornerR, rW * 0.25);
+      const rApexR = Math.min(1.0, rApexW * 0.2);
+      rightVaultBasePoly = makeRoundedRect2D(rCX, rCY, rW, bayD, rBaseR, 4);
+      rightVaultApexPoly = makeRoundedRect2D(rCX, rCY, rApexW, bayD, rApexR, 4);
+    }
 
     // Exact linearly interpolated wing profile at any Z in [zWingBot .. zSaddle] (1-to-1 vertex count!)
     const bodyAtZ = (z) => {
@@ -521,18 +621,46 @@ export function buildHousingBase(params, kin) {
     const xCradleR_In = kin.spineInnerX + 0.5;
     const xCradleR_Lip = kin.spineOuterX + tol;
 
+    // Molded interior water-level fill-line ledge along the front-left bright white sump wall at Z = kin.waterLevelZ!
+    // Gives an instant visual fill mark for exact blade immersion while staying strictly clear of G1/G4 & P1!
+    const markY0 = yNotchMaxBot + 6.0;
+    const markY1 = Math.min(cy0 - 6.0, markY0 + 36.0);
+    const hasWaterMark = (markY1 - markY0 >= 14.0) && (kin.waterLevelZ > zLipTop + 5.0) && (kin.waterLevelZ < zSaddle - 5.0);
+    const waterMarkInset = 1.6;
+    const waterMarkEndCh = 2.0;
+    const zWaterMarkTop = kin.waterLevelZ;
+    const zWaterMarkBot = zWaterMarkTop - 1.8; // ~42° support-free underside bevel!
+    const markFlatOpts = hasWaterMark ? { y0: markY0, y1: markY1, endCh: waterMarkEndCh, inset: 0 } : null;
+    const markOutOpts = hasWaterMark ? { y0: markY0, y1: markY1, endCh: waterMarkEndCh, inset: waterMarkInset } : null;
+
     const sumpBaseBuilt = buildCradleSumpCavity(
       kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
-      4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, xCradleL_In, xCradleR_In, xCradleL_Lip, xCradleR_Lip
+      4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, xCradleL_In, xCradleR_In, xCradleL_Lip, xCradleR_Lip, markFlatOpts
     );
     const sumpLipBuilt = buildCradleSumpCavity(
       kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
-      4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, xCradleL_Lip, xCradleR_Lip
+      4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, xCradleL_Lip, xCradleR_Lip, null, null, markFlatOpts
     );
     const sumpFullBuilt = buildCradleSumpCavity(
       kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
-      4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, kin.sumpInnerMinX, kin.sumpInnerMaxX
+      4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, kin.sumpInnerMinX, kin.sumpInnerMaxX, null, null, markFlatOpts
     );
+    const sumpMarkBuilt = hasWaterMark
+      ? buildCradleSumpCavity(
+          kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
+          4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, kin.sumpInnerMinX, kin.sumpInnerMaxX, null, null, markOutOpts
+        )
+      : null;
+    const waterMarkShelfPoly = hasWaterMark
+      ? ensureCCW2D([
+          { x: kin.sumpInnerMinX, y: markY0 - waterMarkEndCh },
+          { x: kin.sumpInnerMinX + waterMarkInset, y: markY0 },
+          { x: kin.sumpInnerMinX + waterMarkInset, y: markY1 },
+          { x: kin.sumpInnerMinX, y: markY1 + waterMarkEndCh },
+          { x: kin.sumpInnerMinX, y: markY1 },
+          { x: kin.sumpInnerMinX, y: markY0 }
+        ])
+      : null;
 
     const leftSeatPoly = ensureCCW2D([
       { x: xCradleL_Lip, y: cy0 }, { x: xCradleL_In, y: cy0 },
@@ -577,6 +705,14 @@ export function buildHousingBase(params, kin) {
       ...bodyWingBuilt.tl,
       ...lPts,
       { x: kin.sumpInnerMinX, y: yNMax },
+      ...(hasWaterMark
+        ? [
+            { x: kin.sumpInnerMinX, y: markY0 - waterMarkEndCh },
+            { x: kin.sumpInnerMinX, y: markY0 },
+            { x: kin.sumpInnerMinX, y: markY1 },
+            { x: kin.sumpInnerMinX, y: markY1 + waterMarkEndCh }
+          ]
+        : []),
       { x: kin.sumpInnerMinX, y: cy0 },
       { x: kin.sumpInnerMinX, y: cy1 },
       ...sumpFullBuilt.tl.slice().reverse(),
@@ -603,43 +739,58 @@ export function buildHousingBase(params, kin) {
 
     // ---- 100% SUPPORT-FREE WATERTIGHT Z-STACK ASSEMBLY (ZERO T-JUNCTIONS!) ----
 
-    // Layer 0a [0 .. zChuteBot (1.5 mm)]: Waterproof bottom chute floor + 4 bench holes + open rear lightening bay
-    mb.addTriangulatedZ(baseFootPoly, [...footHoles, fullBayPoly], z0, false);
-    mb.addWallLoop(baseFootPoly, z0, zChuteBot, false);
-    footHoles.forEach(h => mb.addWallLoop(h, z0, zChuteBot, true));
+    // Layer 0a [0 .. zChuteBot (1.5 mm)]: Waterproof bottom chute floor + 45° anti-wick pour spout beak
+    //   + 4× underside TPU foot sockets + dual-chamber vaulted rear lightening bays!
+    const bottomVaultHoles = hasRightVault ? [fullBayPoly, rightVaultBasePoly] : [fullBayPoly];
+    mb.addTriangulatedZ(baseFootSpout0, [...footSockets, ...bottomVaultHoles], z0, false);
+    addLoftWallLoop(mb, baseFootSpout0, baseFootSpout1, z0, zChuteBot, false);
 
-    // Step at zChuteBot: Bridged front-left side-exit drain chute floor opens UPWARD (+Z)!
+    // 4× Independent Foot Hold-Down Bore / 45°-Chamfered Underside TPU Foot Socket Stacks [z0 .. zFloor]!
+    footHoles.forEach((hole, i) => {
+      const sock = footSockets[i];
+      mb.addWallLoop(sock, z0, zFootSockTop, true);
+      addLoftWallLoop(mb, sock, hole, zFootSockTop, zFootConeTop, true);
+      mb.addWallLoop(hole, zFootConeTop, zFloor, true);
+    });
+
+    // Step at zChuteBot: Bridged front-left side-exit drain chute + open pour spout floor opens UPWARD (+Z)!
     mb.addTriangulatedZ(chuteFloorPoly, [], zChuteBot, true);
 
-    // Layer 0b [zChuteBot .. zChuteTop (5.5 mm)]: 4.0 mm tall × 10.0 mm wide bridged drain chute exiting out -X!
+    // Layer 0b [zChuteBot .. zChuteTop (5.5 mm)]: 4.0 mm tall × 10.0 mm wide bridged drain chute & open anti-wick pour spout!
     mb.addWallLoop(baseFootChutedPoly, zChuteBot, zChuteTop, false);
-    footHoles.forEach(h => mb.addWallLoop(h, zChuteBot, zChuteTop, true));
 
-    // Step at zChuteTop: Bridged chute roof closes (-Z) while leaving the laser-round Ø10.0 mm vertical drain bore open UPWARD!
+    // Step at zChuteTop: Pour spout side-wall top rims close (+Z) & bridged foot chute roof closes (-Z),
+    // leaving the laser-round Ø10.0 mm vertical TPU sealing bore open UPWARD [5.5 .. 10.5]!
+    mb.addTriangulatedZ(spoutTopWallBot, [], zChuteTop, true);
+    mb.addTriangulatedZ(spoutTopWallTop, [], zChuteTop, true);
     mb.addTriangulatedZ(chuteCeilingPoly, [], zChuteTop, false);
 
     // Layer 0c [zChuteTop .. zFloor (10.5 mm)]: 5.0 mm laser-round vertical TPU sealing bore + stabilizer foot flange!
     mb.addWallLoop(baseFootPoly, zChuteTop, zFloor, false);
-    footHoles.forEach(h => mb.addWallLoop(h, zChuteTop, zFloor, true));
     mb.addWallLoop(drainHolePoly, zChuteTop, zFloor, true);
 
     // Top of stabilizer foot outside bodyBasePoly + sump interior floor around Ø10.0 mm drain bore
     mb.addTriangulatedZ(baseFootPoly, [bodyBasePoly, ...footHoles], zFloor, true);
     mb.addTriangulatedZ(sumpBaseBuilt.poly, [drainHolePoly], zFloor, true);
 
-    // Support-free 48° Vaulted Underside Motor-Cradle Bolt Access Bay:
-    //   [z0..zBayTaperBot]: wide open hand bay -> [zBayTaperBot..zMortiseBayCeil]: <=44° funnel into wide vaulted chimney
-    //   -> [zMortiseBayCeil..zVaultNeckBot]: straight finger chimney -> [zVaultNeckBot..zDeckBot]: <=44° vaulted neck
-    //   -> [zDeckBot..zDeckNutTop]: 7.65 mm wide anti-rotation M4 hex-nut channel + 7.65 mm bridged ceiling -> M4 bores up to zTop!
+    // Dual-Chamber Support-Free <=43° Vaulted Underside Bays:
+    //   1. Left Chamber (Motor-Bolt Vault): wide hand bay -> <=43° Y-funnel -> straight chimney -> <=43° neck -> 7.65 mm bridged nut channel!
     mb.addWallLoop(fullBayPoly, z0, zBayTaperBot, true);
-    addLoftWallLoop(mb, fullBayPoly, vaultMidPoly, zBayTaperBot, zMortiseBayCeil, true);
-    if (zVaultNeckBot > zMortiseBayCeil + 0.1) {
-      mb.addWallLoop(vaultMidPoly, zMortiseBayCeil, zVaultNeckBot, true);
+    addLoftWallLoop(mb, fullBayPoly, vaultMidPoly, zBayTaperBot, zLeftVaultMid, true);
+    if (zVaultNeckBot > zLeftVaultMid + 0.1) {
+      mb.addWallLoop(vaultMidPoly, zLeftVaultMid, zVaultNeckBot, true);
     }
     addLoftWallLoop(mb, vaultMidPoly, vaultSlotPoly, zVaultNeckBot, zDeckBot, true);
     mb.addWallLoop(vaultSlotPoly, zDeckBot, zDeckNutTop, true);
     mb.addTriangulatedZ(vaultSlotPoly, deckBoltHoles, zDeckNutTop, false);
     deckBoltHoles.forEach(h => mb.addWallLoop(h, zDeckNutTop, zTop, true));
+
+    //   2. Right Chamber (42° Pyramidal Mortise Weight-Relief Vault, saves ~120 g dead PETG!)
+    if (hasRightVault) {
+      mb.addWallLoop(rightVaultBasePoly, z0, zRightTaperBot, true);
+      addLoftWallLoop(mb, rightVaultBasePoly, rightVaultApexPoly, zRightTaperBot, zMortiseBayCeil, true);
+      mb.addTriangulatedZ(rightVaultApexPoly, [], zMortiseBayCeil, false);
+    }
 
     // Layer 1a [zFloor .. zSeat]: Seamless sump walls + sump floor cradle pedestals under P2
     mb.addWallLoop(bodyBasePoly, zFloor, zSeat, false);
@@ -653,29 +804,34 @@ export function buildHousingBase(params, kin) {
     mb.addTriangulatedZ(leftLipTopPoly, [], zLipTop, true);
     mb.addTriangulatedZ(rightLipTopPoly, [], zLipTop, true);
 
-    // Layer 1c [zLipTop .. zWingBot]: Compact slim wet sump walls below 49° corbelled worktable wings!
-    mb.addWallLoop(bodyBasePoly, zLipTop, zWingBot, false);
-    mb.addWallLoop(sumpFullBuilt.poly, zLipTop, zWingBot, true);
+    // Decoupled Sump Interior Cavity Wall Stack [zLipTop .. zSaddle] w/ Molded Interior Water-Level Fill Gauge Ledge!
+    if (hasWaterMark) {
+      mb.addWallLoop(sumpFullBuilt.poly, zLipTop, zWaterMarkBot, true);
+      addLoftWallLoop(mb, sumpFullBuilt.poly, sumpMarkBuilt.poly, zWaterMarkBot, zWaterMarkTop, true);
+      mb.addTriangulatedZ(waterMarkShelfPoly, [], zWaterMarkTop, true);
+      mb.addWallLoop(sumpFullBuilt.poly, zWaterMarkTop, zSaddle, true);
+    } else {
+      mb.addWallLoop(sumpFullBuilt.poly, zLipTop, zSaddle, true);
+    }
 
-    // Layer 2a [zWingBot .. zSlotFloor]: Solid 6.0 mm mortise floor block + start of 49° wing corbel!
+    // Layer 1c [zLipTop .. zWingBot]: Compact slim outer wet sump walls below 45° corbelled worktable wings!
+    mb.addWallLoop(bodyBasePoly, zLipTop, zWingBot, false);
+
+    // Layer 2a [zWingBot .. zSlotFloor]: Solid 6.0 mm mortise floor block + start of wing corbel!
     const bodyAtMortise = bodyAtZ(zMortiseBayCeil).poly;
     if (zMortiseBayCeil > zWingBot + 0.05) {
       addLoftWallLoop(mb, bodyBasePoly, bodyAtMortise, zWingBot, zMortiseBayCeil, false);
-      mb.addWallLoop(sumpFullBuilt.poly, zWingBot, zMortiseBayCeil, true);
       addLoftWallLoop(mb, bodyAtMortise, bodyAtSlotFloor, zMortiseBayCeil, zSlotFloor, false);
-      mb.addWallLoop(sumpFullBuilt.poly, zMortiseBayCeil, zSlotFloor, true);
     } else {
       addLoftWallLoop(mb, bodyBasePoly, bodyAtSlotFloor, zWingBot, zSlotFloor, false);
-      mb.addWallLoop(sumpFullBuilt.poly, zWingBot, zSlotFloor, true);
     }
 
     // Step at zSlotFloor: BOTH 34 mm deep C-frame mortise sockets open UPWARD (+Z)!
     mb.addTriangulatedZ(spineSlotPoly, [], zSlotFloor, true);
     mb.addTriangulatedZ(leftSlotPoly, [], zSlotFloor, true);
 
-    // Layer 2b [zSlotFloor .. zNutSlotBot]: Deep mortise walls + continuing 49° wing corbel
+    // Layer 2b [zSlotFloor .. zNutSlotBot]: Deep mortise walls + continuing wing corbel
     addLoftWallLoop(mb, bodyAtSlotFloor, bodyAtNutBot, zSlotFloor, zNutSlotBot, false);
-    mb.addWallLoop(sumpFullBuilt.poly, zSlotFloor, zNutSlotBot, true);
     mb.addWallLoop(spineSlotPoly, zSlotFloor, zNutSlotBot, true);
     mb.addWallLoop(leftSlotPoly, zSlotFloor, zNutSlotBot, true);
 
@@ -684,7 +840,6 @@ export function buildHousingBase(params, kin) {
 
     // Layer 2c [zNutSlotBot .. zBoltBot]: Mortise walls + nut drop pockets below horizontal cross-bolt channels
     addLoftWallLoop(mb, bodyAtNutBot, bodyAtBoltBotB.poly, zNutSlotBot, zBoltBot, false);
-    mb.addWallLoop(sumpFullBuilt.poly, zNutSlotBot, zBoltBot, true);
     mb.addWallLoop(spineSlotPoly, zNutSlotBot, zBoltBot, true);
     mb.addWallLoop(leftSlotPoly, zNutSlotBot, zBoltBot, true);
     nutSlots.forEach(np => mb.addWallLoop(np, zNutSlotBot, zBoltBot, true));
@@ -696,14 +851,12 @@ export function buildHousingBase(params, kin) {
     addLoftWallLoop(mb, bodyBoltedBot, bodyBoltedTop, zBoltBot, zBoltTop, false);
     mb.addWallLoop(cheekIsland1, zBoltBot, zBoltTop, false);
     mb.addWallLoop(cheekIsland2, zBoltBot, zBoltTop, false);
-    mb.addWallLoop(sumpFullBuilt.poly, zBoltBot, zBoltTop, true);
 
     // Step at zBoltTop: 4.6 mm bridged bolt-channel ceilings close cleanly (-Z, zero supports!)
     boltChannelCaps.forEach(cap => mb.addTriangulatedZ(cap, [], zBoltTop, false));
 
-    // Layer 2e [zBoltTop .. zSaddle]: Finish 49° corbelled worktable wings cleanly at zSaddle!
+    // Layer 2e [zBoltTop .. zSaddle]: Finish corbelled worktable wings cleanly at zSaddle!
     addLoftWallLoop(mb, bodyAtBoltTopB.poly, bodyWingPoly, zBoltTop, zSaddle, false);
-    mb.addWallLoop(sumpFullBuilt.poly, zBoltTop, zSaddle, true);
     mb.addWallLoop(spineSlotPoly, zBoltTop, zSaddle, true);
     mb.addWallLoop(leftSlotPoly, zBoltTop, zSaddle, true);
     nutSlots.forEach(np => mb.addWallLoop(np, zBoltTop, zSaddle, true));
@@ -719,44 +872,89 @@ export function buildHousingBase(params, kin) {
     mb.addWallLoop(leftSlotPoly, zSaddle, zTop, true);
     nutSlots.forEach(np => mb.addWallLoop(np, zSaddle, zTop, true));
 
-    // 45° beveled linear V-track guideway on dry rear deck for 11_motor_rear_cradle.stl
+    // Raised 45° beveled linear V-rail on dry rear deck for upright-printed 11_motor_rear_cradle.stl
+    // (Thickens & stiffens rear deck right beneath the heavy 775 motor — 100% support-free!)
     const mt = kin.motorCradle.track;
-    const zTrackFloor = zTop - mt.grooveDepth;
-    const trackEndCh = mt.grooveDepth * 0.55;
-    const trackTopPoly = ensureCCW2D([
-      { x: kin.motorCradle.centerX - mt.grooveTopHalfW, y: mt.grooveMinY },
-      { x: kin.motorCradle.centerX + mt.grooveTopHalfW, y: mt.grooveMinY },
-      { x: kin.motorCradle.centerX + mt.grooveTopHalfW, y: mt.grooveMaxY },
-      { x: kin.motorCradle.centerX - mt.grooveTopHalfW, y: mt.grooveMaxY }
+    const zRailTop = zTop + mt.railHeight;
+    const railEndCh = mt.railHeight * 0.65;
+    const railBotPoly = ensureCCW2D([
+      { x: kin.motorCradle.centerX - mt.railBotHalfW, y: mt.railMinY },
+      { x: kin.motorCradle.centerX + mt.railBotHalfW, y: mt.railMinY },
+      { x: kin.motorCradle.centerX + mt.railBotHalfW, y: mt.railMaxY },
+      { x: kin.motorCradle.centerX - mt.railBotHalfW, y: mt.railMaxY }
     ]);
-    const trackBotPoly = ensureCCW2D([
-      { x: kin.motorCradle.centerX - mt.grooveBotHalfW, y: mt.grooveMinY + trackEndCh },
-      { x: kin.motorCradle.centerX + mt.grooveBotHalfW, y: mt.grooveMinY + trackEndCh },
-      { x: kin.motorCradle.centerX + mt.grooveBotHalfW, y: mt.grooveMaxY - trackEndCh },
-      { x: kin.motorCradle.centerX - mt.grooveBotHalfW, y: mt.grooveMaxY - trackEndCh }
+    const railTopPoly = ensureCCW2D([
+      { x: kin.motorCradle.centerX - mt.railTopHalfW, y: mt.railMinY + railEndCh },
+      { x: kin.motorCradle.centerX + mt.railTopHalfW, y: mt.railMinY + railEndCh },
+      { x: kin.motorCradle.centerX + mt.railTopHalfW, y: mt.railMaxY - railEndCh },
+      { x: kin.motorCradle.centerX - mt.railTopHalfW, y: mt.railMaxY - railEndCh }
     ]);
-    addLoftWallLoop(mb, trackBotPoly, trackTopPoly, zTrackFloor, zTop, true);
-    mb.addTriangulatedZ(trackBotPoly, [], zTrackFloor, true);
+    addLoftWallLoop(mb, railBotPoly, railTopPoly, zTop, zRailTop, false);
+    mb.addTriangulatedZ(railTopPoly, [], zRailTop, true);
 
-    // Top deck caps at Z = tableBottomZ
+    // Top deck caps at Z = tableBottomZ (excluding raised motor-cradle V-rail footprint!)
     mb.addTriangulatedZ(frontRimPolyTop, [], zTop, true);
-    mb.addTriangulatedZ(rearDeckPolyTop, [spineSlotPoly, leftSlotPoly, ...nutSlots, ...deckBoltHoles, trackTopPoly], zTop, true);
+    mb.addTriangulatedZ(rearDeckPolyTop, [spineSlotPoly, leftSlotPoly, ...nutSlots, ...deckBoltHoles, railBotPoly], zTop, true);
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
       id: 'housing_sump_base',
-      name: 'Support-Free Stepped Waterproof Sump, Side Drain Chute & Rear Mortise Base',
+      name: 'Support-Free Stepped Waterproof Sump, Pour Spout, Water Gauge & Rear Mortise Base',
       category: 'chassis',
       filename: '01_water_sump_base.stl',
       mesh: mb,
       printable: true,
       qty: 1,
-      ...partFilamentSpec('PETG_BASIC_WHITE', 'Best watertight layer fusion (zero fiber micro-porosity), low warp, bright interior for water/slurry visibility, and stepped compact tub fits comfortably under 1 kg on a single Bambu spool!'),
+      ...partFilamentSpec('PETG_BASIC_WHITE', 'Best watertight layer fusion (zero fiber micro-porosity), low warp, bright interior with molded water-level fill gauge, and entire PETG White plate fits under 1 kg on a single Bambu spool!'),
       cutawayGroup: true,
       assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
       explodedOffset: [0, 0, -34],
-      printOrientationNote: 'PETG Basic — White (30106). Print flat on Z=0 (5 perimeters, 5 bottom layers, 25–30% gyroid, ZERO SUPPORTS!). Stepped front wet tub fits well under 1 kg on a single spool, the 48° vaulted underside bay gives direct open finger access right up to both motor-cradle M4 bolts (narrowing cleanly to a 7.65 mm bridged anti-rotation nut channel — zero supports!), and the bridged front-left drain chute drains directly off the side without lifting the saw.'
+      printOrientationNote: 'PETG Basic — White (30106). Print flat on Z=0 (5 perimeters, 5 bottom layers, 25–30% gyroid, ZERO SUPPORTS — all overhangs <= 45°!). Dual-chamber underside vault keeps the entire PETG White plate (< 1 kg) on a single spool, molded interior ridge marks exact fill height, protruding 45° left pour spout prevents wicking, raised rear V-rail stiffens the motor deck, and 4 underside sockets accept snap-in TPU anti-slip feet.'
     }));
+
+    // 4× Printable Snap-In TPU 95A Vibration-Damping Anti-Slip Feet (press into underside sockets, optional pass-through for M4 bench bolts!)
+    {
+      const fmb = new ManifoldMeshBuilder();
+      const padR = 6.3;
+      const padH = 3.0;
+      const studR = footSocketR + 0.14; // +0.14 mm radial compliant TPU interference press-fit!
+      const studCoreR = footSocketR - 0.12;
+      const studH = zFootSockTop + 1.1; // Engages 1.6 mm straight socket + 1.1 mm into 45° cone!
+      const boreR = kin.boltHoleR + 0.1; // Allows optional M4 workbench bolt right through the TPU isolation grommet!
+      addRevolveProfile(fmb, [
+        { r: boreR, z: 0 },
+        { r: padR - 0.4, z: 0 },
+        { r: padR, z: 0.4 },
+        { r: padR, z: padH - 0.35 },
+        { r: padR - 0.35, z: padH },
+        { r: studCoreR, z: padH },
+        { r: studR, z: padH + 0.5 },
+        { r: studR, z: padH + zFootSockTop - 0.15 },
+        { r: Math.max(boreR + 0.7, studR - 1.1), z: padH + studH }, // Matches 45° socket cone!
+        { r: boreR, z: padH + studH }
+      ], { segments: 32, closedLoop: true });
+      fmb.ensureOutwardWinding();
+      fmb.shiftToBedOrigin(true);
+
+      footHoleCenters.forEach((fc, idx) => {
+        parts.push(createPart({
+          id: `anti_slip_foot_${idx + 1}`,
+          name: `Snap-In TPU Anti-Slip Vibration Foot #${idx + 1}`,
+          category: 'chassis',
+          filename: `20_anti_slip_foot_${idx + 1}.stl`,
+          mesh: fmb,
+          printable: true,
+          qty: 1,
+          ...partFilamentSpec('TPU_95A_RED', 'Elastomeric Shore 95A dampens 775 motor buzz, prevents wet-bench sliding, and snaps cleanly into the base underside sockets (with center bore for optional M4 bench bolting).'),
+          assemblyTransform: {
+            position: [fc.x, fc.y, -padH],
+            rotation: [0, 0, 0]
+          },
+          explodedOffset: [fc.x < 0 ? -10 : 10, fc.y < 0 ? -12 : 12, -52],
+          printOrientationNote: 'TPU 95A HF — Red (51200). Print flat on its wide rubber pad at Z=0 (100% walls, ZERO supports). Press straight into the 4 underside sockets of 01_water_sump_base.stl.'
+        }));
+      });
+    }
   }
 
   // =========================================================================
@@ -831,40 +1029,52 @@ export function buildHousingBase(params, kin) {
       }
     }
 
-    // Perimeter recessed water-catchment gutters (Left & Right L-channels inset 5.5 mm from outer edges!)
-    // Terminate over the open wet sump (x = ±23.5, y = sumpInnerMinY + 9.0) with Ø3.2 mm through-drains!
+    // Perimeter recessed water-catchment gutters (Left & Right U-channels inset 5.5 mm from outer edges!)
+    // Catch water right along the front, left & right edges, then route cleanly BEHIND 14_under_table_pinch_bridge
+    // to drop directly into the open wet sump (ZERO slurry dripping onto the under-table 624ZZ pinch bearings!)
     const gW = 3.2;
     const gOutX = kin.tableHalfW - 5.5;
     const gInX = gOutX - gW;
     const gYMax = tMaxY - 10.0;
-    const gDrainY = Math.max(kin.sumpInnerMinY + 8.5, tMinY + 10.0);
-    const gFrontY0 = gDrainY - gW * 0.5;
-    const gFrontY1 = gDrainY + gW * 0.5;
+    const gFrontY0 = tMinY + 6.5;
+    const gFrontY1 = gFrontY0 + gW;
+    const gDrainY = Math.max(kin.pinchLow.backYAtSaddle + 12.0, outY1 + 5.5, kin.sumpInnerMinY + 28.0);
+    const gDrainY0 = gDrainY - gW * 0.5;
+    const gDrainY1 = gDrainY + gW * 0.5;
     const gDrainX = Math.min(kin.sumpInnerMaxX - 5.5, Math.abs(kin.sumpInnerMinX) - 5.5, 23.0);
     const gDrainEndX = Math.max(outHW + 4.0, gDrainX - 2.4);
+    const gFrontInX = Math.max(outHW + 6.0, 22.0);
 
     const gutterPolyR = ensureCCW2D([
-      { x: gDrainEndX, y: gFrontY0 },
+      { x: gFrontInX,  y: gFrontY0 },
       { x: gOutX,      y: gFrontY0 },
       { x: gOutX,      y: gYMax },
       { x: gInX,       y: gYMax },
+      { x: gInX,       y: gDrainY1 },
+      { x: gDrainEndX, y: gDrainY1 },
+      { x: gDrainEndX, y: gDrainY0 },
+      { x: gInX,       y: gDrainY0 },
       { x: gInX,       y: gFrontY1 },
-      { x: gDrainEndX, y: gFrontY1 }
+      { x: gFrontInX,  y: gFrontY1 }
     ]);
     const gutterPolyL = ensureCCW2D([
       { x: -gOutX,      y: gFrontY0 },
-      { x: -gDrainEndX, y: gFrontY0 },
-      { x: -gDrainEndX, y: gFrontY1 },
+      { x: -gFrontInX,  y: gFrontY0 },
+      { x: -gFrontInX,  y: gFrontY1 },
       { x: -gInX,       y: gFrontY1 },
+      { x: -gInX,       y: gDrainY0 },
+      { x: -gDrainEndX, y: gDrainY0 },
+      { x: -gDrainEndX, y: gDrainY1 },
+      { x: -gInX,       y: gDrainY1 },
       { x: -gInX,       y: gYMax },
       { x: -gOutX,      y: gYMax }
     ]);
-    const gutterDrainL = makeCircle2D(-gDrainX, gDrainY, 1.5, 20);
-    const gutterDrainR = makeCircle2D(+gDrainX, gDrainY, 1.5, 20);
+    const gutterDrainL = makeCircle2D(-gDrainX, gDrainY, 1.55, 20);
+    const gutterDrainR = makeCircle2D(+gDrainX, gDrainY, 1.55, 20);
     const allThroughDrains = [...drainSlots, gutterDrainL, gutterDrainR];
 
-    // 4-Way Underside Locating & Stiffening Skirt WITH Rear Wing Retention Hooks!
-    // Hooks cleanly behind tw.maxY + tol so pulling glass toward yourself can NEVER slide the table off!
+    // 4-Way Underside Locating & Stiffening Skirt WITH Rear Wing Retention Hooks
+    // + Recessed Front-Center Finger-Lift Clearance (easy 1-finger lift without prying!)
     const tol = params.slidingClearance;
     const tw = kin.tableWings;
     const railInnerL = tw.leftX - tol;
@@ -880,32 +1090,42 @@ export function buildHousingBase(params, kin) {
     const hookL_InX = Math.min(kin.sumpLeftOuterX - 4.0, railInnerL + hookReach);
     const hookR_InX = Math.max(kin.sumpRightOuterX + 4.0, railInnerR - hookReach);
 
-    const railPoly = ensureCCW2D([
-      { x: railOuterL, y: railOuterF },
-      { x: railOuterR, y: railOuterF },
-      { x: railOuterR, y: railEndY },
-      { x: hookR_InX,  y: railEndY },
-      { x: hookR_InX,  y: hookInnerY },
-      { x: railInnerR, y: hookInnerY },
-      { x: railInnerR, y: railInnerF },
-      { x: railInnerL, y: railInnerF },
-      { x: railInnerL, y: hookInnerY },
-      { x: hookL_InX,  y: hookInnerY },
-      { x: hookL_InX,  y: railEndY },
-      { x: railOuterL, y: railEndY }
+    // Split the front skirt center by a 36 mm ergonomic finger-lift opening (still locks tightly on left & right of sump front!)
+    const liftGapHalfX = 18.0;
+    const railPolyL = ensureCCW2D([
+      { x: railOuterL,    y: railOuterF },
+      { x: -liftGapHalfX, y: railOuterF },
+      { x: -liftGapHalfX, y: railInnerF },
+      { x: railInnerL,    y: railInnerF },
+      { x: railInnerL,    y: hookInnerY },
+      { x: hookL_InX,     y: hookInnerY },
+      { x: hookL_InX,     y: railEndY },
+      { x: railOuterL,    y: railEndY }
+    ]);
+    const railPolyR = ensureCCW2D([
+      { x: liftGapHalfX,  y: railOuterF },
+      { x: railOuterR,    y: railOuterF },
+      { x: railOuterR,    y: railEndY },
+      { x: hookR_InX,     y: railEndY },
+      { x: hookR_InX,     y: hookInnerY },
+      { x: railInnerR,    y: hookInnerY },
+      { x: railInnerR,    y: railInnerF },
+      { x: liftGapHalfX,  y: railInnerF }
     ]);
 
     const railH = 5.0;
 
     const mbTable = new ManifoldMeshBuilder();
-    mbTable.addTriangulatedZ(railPoly, [], -railH, false);
-    mbTable.addWallLoop(railPoly, -railH, 0, false);
-    mbTable.addTriangulatedZ(tableLowerOuter, [railPoly, ...allThroughDrains], 0, false);
+    mbTable.addTriangulatedZ(railPolyL, [], -railH, false);
+    mbTable.addWallLoop(railPolyL, -railH, 0, false);
+    mbTable.addTriangulatedZ(railPolyR, [], -railH, false);
+    mbTable.addWallLoop(railPolyR, -railH, 0, false);
+    mbTable.addTriangulatedZ(tableLowerOuter, [railPolyL, railPolyR, ...allThroughDrains], 0, false);
     mbTable.addWallLoop(tableLowerOuter, 0, zBevelBot, false);
     allThroughDrains.forEach(s => mbTable.addWallLoop(s, 0, zBevelMid, true));
     addLoftWallLoop(mbTable, tableLowerOuter, tableMidOuter, zBevelBot, zBevelMid, false);
 
-    // Step at zBevelMid: 2× Ø3.0 mm gutter through-drains widen UPWARD (+Z) into recessed perimeter water gutters!
+    // Step at zBevelMid: 2× Ø3.1 mm gutter through-drains widen UPWARD (+Z) into recessed perimeter water gutters!
     mbTable.addTriangulatedZ(gutterPolyL, [gutterDrainL], zBevelMid, true);
     mbTable.addTriangulatedZ(gutterPolyR, [gutterDrainR], zBevelMid, true);
 
@@ -923,7 +1143,7 @@ export function buildHousingBase(params, kin) {
 
     parts.push(createPart({
       id: 'removable_worktable',
-      name: 'Removable Worktable (45° Throat, Water Gutters & 4-Way Wing Lock)',
+      name: 'Removable Worktable (45° Throat, Pinch-Safe Gutters & Finger-Lift 4-Way Lock)',
       category: 'table',
       filename: '02_removable_worktable.stl',
       mesh: mbTable,
@@ -936,15 +1156,15 @@ export function buildHousingBase(params, kin) {
         rotation: [0, Math.PI, 0]
       },
       explodedOffset: [0, -86, 28],
-      printOrientationNote: 'PETG Basic — White (30106). Pre-flipped upside down on Z=0 so the glass work surface prints mirror-smooth against smooth PEI with ZERO supports! Recessed 3.2 mm perimeter water gutters drain spilled water straight back into the wet sump, and rear wing-hook tabs lock the table in all 4 directions while still lifting straight up for cleaning.'
+      printOrientationNote: 'PETG Basic — White (30106). Pre-flipped upside down on Z=0 so the glass work surface prints mirror-smooth against smooth PEI with ZERO supports! Front-to-rear perimeter water gutters drain directly into the open sump BEHIND the under-table pinch bridge (keeping slurry off the 624ZZ bearings!), and the front-center skirt opening gives instant 1-finger lifting.'
     }));
   }
 
   // =========================================================================
-  // 3. PRINTABLE: Dual-Rib Self-Sealing Interference-Fit TPU 95A Sump Drain Plug (Ø10.44 mm ribs!)
+  // 3. PRINTABLE: Tall Dry-Hand Dual-Rib Self-Sealing TPU 95A Sump Drain Plug (Ø10.44 mm ribs!)
   //    Seals 100% watertight inside the laser-round Ø10.0 mm vertical sump port with ZERO O-ring,
-  //    staying cleanly above the Z = [1.5..5.5 mm] bridged side-exit drain chute.
-  //    Ergonomic flared pinch-grip cap pulls straight UP with wet fingers!
+  //    while its rigid-feel 100%-wall ribbed TPU pull stem rises +16 mm ABOVE the static waterline
+  //    (still clearing 14_under_table_pinch_bridge overhead!) so you drain completely DRY-HANDED!
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
@@ -952,30 +1172,36 @@ export function buildHousingBase(params, kin) {
     const rRib = dp.boreR + 0.22;    // Ø10.44 mm compliant TPU interference ribs (+0.44 mm over Ø10.0 mm bore -> 100% watertight!)
     const rCore = dp.boreR - 0.35;   // Ø9.30 mm flex valley between dual sealing ribs
     const rNose = dp.boreR - 0.65;   // Tapered entry nose for easy finger insertion
-    const capR = dp.capR;
+    const capR = Math.min(dp.capR, 6.2); // Keeps sump-floor sealing shoulder strictly clear of inner left sump wall!
+    const gripCapR = 5.6;                // Compact Ø11.2 mm flared dry-hand pull handle clears left wall & P1 axle cleanly!
+    const stemR = 3.8;                   // Ø7.6 mm solid 100%-wall TPU pull rod (stiff enough to push/pull effortlessly!)
     const plugLen = Math.max(4.4, (kin.baseFloorZ - dp.chuteZTop) - 0.2); // 4.8 mm fits laser-round bore without blocking chute!
-    const capH = 5.6;
-    const totalH = capH + plugLen;
+    const stemTotalAboveFloor = Math.max(12.0, (dp.stemTopZ || (kin.waterLevelZ + 16.0)) - kin.baseFloorZ);
+    const gripH = 9.5;                   // Flared dry-hand pinch-grip handle at top (above waterline!)
+    const baseSeatH = 3.0;               // Wide sump-floor seating flange above the sealing barrel
+    const zBaseSeat = Math.max(gripH + 3.0, stemTotalAboveFloor - baseSeatH);
+    const zSealStart = stemTotalAboveFloor;
+    const totalH = zSealStart + plugLen;
 
-    // Built upside-down for flat printing on Z=0 (ergonomic pinch-grip cap down [0..capH], dual-rib seal barrel UP!)
+    // Built upside-down flat on its dry-hand top grip cap at Z=0 (all flares <= 45°, ZERO supports!)
     addRevolveProfile(mb, [
       { r: 0, z: 0 },
-      { r: capR - 0.6, z: 0 },
-      { r: capR + 0.5, z: 1.0 },
-      { r: capR + 0.5, z: 2.2 },
-      { r: capR - 0.9, z: 3.1 },     // Ergonomic wet-finger pinch waist
-      { r: capR - 0.9, z: 4.1 },
-      { r: capR, z: 4.8 },           // Top splash-seal flange seating on sump floor
-      { r: capR, z: capH - 0.2 },
-      { r: rCore, z: capH },
-      { r: rCore, z: capH + 0.5 },
-      { r: rRib, z: capH + 1.0 },    // Upper interference sealing rib #1 (Ø10.44 mm)
-      { r: rRib, z: capH + 1.65 },
-      { r: rCore, z: capH + 2.15 },  // Flex relief valley
-      { r: rCore, z: capH + 2.65 },
-      { r: rRib, z: capH + 3.15 },   // Lower interference sealing rib #2 (Ø10.44 mm)
-      { r: rRib, z: capH + 3.75 },
-      { r: rNose, z: totalH },       // 45° self-centering lead-in nose
+      { r: gripCapR - 0.5, z: 0 },
+      { r: gripCapR, z: 0.6 },            // Flared ergonomic dry-hand pull cap (Ø11.2 mm)
+      { r: gripCapR, z: 2.6 },
+      { r: stemR, z: 4.5 },               // 45° dry-hand finger pinch waist
+      { r: stemR, z: zBaseSeat - 2.6 },
+      { r: capR, z: zBaseSeat },          // <=45° outward flare to sump-floor sealing shoulder
+      { r: capR, z: zSealStart - 0.2 },
+      { r: rCore, z: zSealStart },
+      { r: rCore, z: zSealStart + 0.45 },
+      { r: rRib, z: zSealStart + 1.05 },  // Upper interference sealing rib #1 (Ø10.44 mm, <=44° lead-in!)
+      { r: rRib, z: zSealStart + 1.65 },
+      { r: rCore, z: zSealStart + 2.25 }, // Flex relief valley
+      { r: rCore, z: zSealStart + 2.65 },
+      { r: rRib, z: zSealStart + 3.25 },  // Lower interference sealing rib #2 (Ø10.44 mm, <=44° lead-in!)
+      { r: rRib, z: zSealStart + 3.80 },
+      { r: rNose, z: totalH },            // 45° self-centering lead-in nose
       { r: 0, z: totalH }
     ], { segments: 40, closedLoop: false });
     mb.ensureOutwardWinding();
@@ -983,19 +1209,19 @@ export function buildHousingBase(params, kin) {
 
     parts.push(createPart({
       id: 'sump_drain_plug',
-      name: 'Dual-Rib Self-Sealing TPU Drain Plug (Ø10.44 mm Interference Fit)',
+      name: 'Dry-Hand Tall-Stem Dual-Rib TPU Drain Plug (Ø10.44 mm Interference Fit)',
       category: 'chassis',
       filename: '13_sump_drain_plug.stl',
       mesh: mb,
       printable: true,
       qty: 1,
-      ...partFilamentSpec('TPU_95A_RED', 'Elastomeric Shore 95A dual Ø10.44 mm interference ribs compress cleanly into the laser-round Ø10.0 mm PETG port for a 100% leak-proof seal with zero O-ring!'),
+      ...partFilamentSpec('TPU_95A_RED', 'Elastomeric Shore 95A dual Ø10.44 mm interference ribs seal 100% leak-proof with zero O-ring, while the tall ribbed pull stem keeps the bright red handle +16 mm ABOVE the glass-slurry waterline!'),
       assemblyTransform: {
-        position: [dp.x, dp.y, kin.baseFloorZ + capH],
+        position: [dp.x, dp.y, kin.baseFloorZ + stemTotalAboveFloor],
         rotation: [Math.PI, 0, 0]
       },
-      explodedOffset: [-12, -16, 48],
-      printOrientationNote: 'TPU 95A HF — Red (51200). Print flat on its grip cap at Z=0 (100% walls, ZERO supports). Dual Ø10.44 mm compliant interference ribs seal watertight inside the Ø10.0 mm port; pull straight UP by the pinched grip waist to drain water cleanly out the front-left side chute.'
+      explodedOffset: [-12, -16, 68],
+      printOrientationNote: 'TPU 95A HF — Red (51200). Print flat on its wide top grip cap at Z=0 (100% walls, ZERO supports — all transitions <= 45°!). Pull straight UP by the dry handle rising +16 mm above the water to drain cleanly out the front-left anti-wick pour spout without ever touching glass slurry.'
     }));
   }
 

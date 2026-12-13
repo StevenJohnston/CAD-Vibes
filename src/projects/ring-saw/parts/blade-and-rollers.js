@@ -9,7 +9,7 @@
  */
 
 import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
-import { ensureCCW2D, cleanPoly2D, makeDFlatCircle2D, makeCircle2D } from '../../../cad/geom2d.js';
+import { ensureCCW2D, cleanPoly2D, makeDFlatCircle2D, makeCircle2D, makeHex2D } from '../../../cad/geom2d.js';
 import {
   addCylinder,
   addTube,
@@ -173,11 +173,11 @@ export function buildBladeAndRollers(params, kin) {
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
-    const w = kin.beltPulleyWidth;
-    const fl = 2.0;
-    const beltSlotW = Math.max(kin.primaryBeltW + 0.6, w - fl * 2);
-    const pulleyBodyW = beltSlotW + fl * 2;
-    const hubExtend = Math.max(1.8, (kin.spineInnerX + 0.15) - pulleyBodyW * 0.5);
+    const fl = kin.driveFlangeBot;
+    const beltSlotW = kin.driveBeltSlotW;
+    const pulleyBodyW = kin.drivePulleyBodyW;
+    const beltCenterZ = kin.driveBeltCenterZ;
+    const hubExtend = Math.max(1.8, (kin.spineInnerX + 0.15) - (pulleyBodyW - beltCenterZ));
     const boreR = kin.shaftSnugR;
     const outerToothR = kin.driveBeltPulleyR - 0.254;
     const flangeMargin = Math.max(1.8, kin.driveBeltFlangeR - outerToothR);
@@ -196,6 +196,8 @@ export function buildBladeAndRollers(params, kin) {
       toothClearance: params.gt2ToothClearance,
       beltWidth: beltSlotW,
       flangeThick: fl,
+      topFlangeBevel: kin.driveTopBevel,
+      topFlangeRim: kin.driveTopRim,
       flangeMargin,
       boreR,
       boreFlatDepth: kin.shaftFlatDepth,
@@ -217,25 +219,26 @@ export function buildBladeAndRollers(params, kin) {
       qty: 1,
       ...partFilamentSpec('ABS_BLACK', 'Smooth non-abrasive GT2 teeth preserve primary C-belt life, high heat tolerance on motor-coupled shaft, and zero creep on the D-flat torque lock.'),
       assemblyTransform: {
-        position: [-pulleyBodyW * 0.5, kin.pDrive.y, kin.pDrive.z],
+        position: [-beltCenterZ, kin.pDrive.y, kin.pDrive.z],
         rotation: [0, Math.PI * 0.5, 0]
       },
       explodedOffset: [-24, 16, 0],
       animation: {
         axis: 'z',
-        pivot: [0, 0, pulleyBodyW * 0.5],
+        pivot: [0, 0, beltCenterZ],
         speedMultiplier: +1.0
       },
-      printOrientationNote: `ABS — Black (40101). Print flat on Z=0 (0.16 mm layers, 5 walls, 40% infill, ZERO supports). Exterior ${kin.driveBeltTeeth}T GT2 toothed drive gear engages ~${kin.primaryDriveEngagedTeeth} belt teeth via twin smooth omega-wrap idlers P7 & P8; integral +X hub centers it against the right spine bearing while 07b_drive_pulley_left_spacer bridges to the left outboard bearing.`
+      printOrientationNote: `ABS — Black (40101). Print flat on Z=0 (0.16 mm layers, 5 walls, 40% infill, ZERO supports — 45° self-supporting top flange!). Exterior ${kin.driveBeltTeeth}T GT2 toothed drive gear engages ~${kin.primaryDriveEngagedTeeth} belt teeth via twin smooth omega-wrap idlers P7 & P8; integral +X hub centers it against the right spine bearing while 07b_drive_pulley_left_spacer bridges to the left outboard bearing.`
     }));
 
     // 3b. Printable Left Inner-Race Spacer for P_drive (bridges -X face of drive gear through left bridge lip to outboard bearing inner race!)
     {
       const xOutboardBearFace = kin.leftBridgeInnerX - kin.leftBridgeWall;
-      const xPulleyLeftFace = -pulleyBodyW * 0.5;
+      const xPulleyLeftFace = -beltCenterZ;
       const spacerLen = Math.max(1.8, xPulleyLeftFace - xOutboardBearFace - 0.1);
+      const spacerOutR = Math.max(kin.shaftSnugR + 1.05, Math.min(hubR, kin.driveCenterBoreR - 0.35));
       const spMb = new ManifoldMeshBuilder();
-      addTube(spMb, 0, 0, 0, spacerLen, hubR, kin.shaftSnugR, 32, 0.25, 0.15);
+      addTube(spMb, 0, 0, 0, spacerLen, spacerOutR, kin.shaftSnugR, 32, 0.25, 0.15);
       spMb.ensureOutwardWinding();
       spMb.shiftToBedOrigin(true);
 
@@ -263,8 +266,8 @@ export function buildBladeAndRollers(params, kin) {
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
-    const beltSlotW = params.beltWidth + 1.0;
-    const flangeT = 1.8;
+    const beltSlotW = kin.drivenBeltSlotW;
+    const flangeT = kin.drivenFlangeBot;
     const hubH = kin.drivenPulleyHubH;
     const hubR = Math.min(kin.drivenPulleyPitchR - 3.5, Math.max(kin.shaftSnugR + 6.0, 11.0));
     addToothedPulley(mb, {
@@ -274,6 +277,8 @@ export function buildBladeAndRollers(params, kin) {
       toothClearance: params.gt2ToothClearance,
       beltWidth: beltSlotW,
       flangeThick: flangeT,
+      topFlangeBevel: kin.drivenTopBevel,
+      topFlangeRim: kin.drivenTopRim,
       flangeMargin: 2.2,
       boreR: kin.shaftSnugR,
       boreFlatDepth: kin.shaftFlatDepth,
@@ -285,9 +290,9 @@ export function buildBladeAndRollers(params, kin) {
     mb.ensureOutwardWinding();
     mb.shiftToBedOrigin(true);
 
-    const localBeltCenterZ = flangeT + beltSlotW * 0.5;
+    const localBeltCenterZ = kin.drivenBeltCenterZ;
     const drivenPulleyStartX = kin.beltPlaneX - localBeltCenterZ;
-    const drivenPulleyEndX = drivenPulleyStartX + (flangeT * 2 + beltSlotW + hubH);
+    const drivenPulleyEndX = drivenPulleyStartX + (kin.drivenPulleyBodyW + hubH);
 
     parts.push(createPart({
       id: 'driven_gt2_pulley',
@@ -529,11 +534,10 @@ export function buildBladeAndRollers(params, kin) {
   const buildBeltIdlerMesh = (st) => {
     const mb = new ManifoldMeshBuilder();
     const w = kin.beltPulleyWidth;
-    const fl = 1.9;
     const pocketDepth = kin.idlerPocketDepth;
     const snapLip = kin.mainBearingSnapLip;
     if (st.toothed) {
-      const beltSlotW = Math.max(kin.primaryBeltW + 0.6, w - fl * 2);
+      const beltSlotW = Math.max(kin.primaryBeltW + 0.6, w - kin.idlerFlangeBot - kin.idlerTopBevel - kin.idlerTopRim);
       const outerToothR = st.r - 0.254;
       const flangeMargin = Math.max(1.8, st.rFlange - outerToothR);
       addToothedPulley(mb, {
@@ -545,7 +549,9 @@ export function buildBladeAndRollers(params, kin) {
         toothDepth: params.gt2ToothDepth,
         toothClearance: params.gt2ToothClearance,
         beltWidth: beltSlotW,
-        flangeThick: fl,
+        flangeThick: kin.idlerFlangeBot,
+        topFlangeBevel: kin.idlerTopBevel,
+        topFlangeRim: kin.idlerTopRim,
         flangeMargin,
         boreR: kin.idlerPulleyBoreR,
         bearingPocketR: kin.bearingPocketR,
@@ -559,7 +565,9 @@ export function buildBladeAndRollers(params, kin) {
         outerR: st.rFlange,
         grooveR: st.r,
         width: w,
-        flangeThick: fl,
+        bottomFlangeThick: kin.idlerFlangeBot,
+        topFlangeBevel: kin.idlerTopBevel,
+        topFlangeRim: kin.idlerTopRim,
         grooveType: 'flat',
         boreR: kin.idlerPulleyBoreR,
         bearingPocketR: kin.bearingPocketR,
@@ -606,18 +614,18 @@ export function buildBladeAndRollers(params, kin) {
       qty: 1,
       ...partFilamentSpec('ABS_BLACK', 'Smooth fiber-free belt surface (zero C-belt abrasion), waterproof in wet sump, and ideal ~10–15% ductility for snap-fitting bearings without cracking the retention lip.', { alt }),
       assemblyTransform: {
-        position: [-kin.beltPulleyWidth * 0.5, st.y, st.z],
+        position: [-kin.idlerBeltCenterZ, st.y, st.z],
         rotation: [0, Math.PI * 0.5, 0]
       },
       explodedOffset: exp,
       animation: {
         axis: 'z',
-        pivot: [0, 0, kin.beltPulleyWidth * 0.5],
+        pivot: [0, 0, kin.idlerBeltCenterZ],
         speedMultiplier: -idlerSpinRatio
       },
       printOrientationNote: st.toothed
-        ? `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (bearing snap-fit pocket faces UP — ZERO supports). ${hasSnap ? `Press one ${params.bearingName} past the ${kin.mainBearingSnapLip.toFixed(2)} mm 45° snap-fit lip until it clicks home so the pulley cannot slide off!` : `Press one sealed ${params.bearingName} bearing in from the +X side.`}`
-        : `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (bearing snap-fit pocket UP — ZERO supports). Smooth flanged idler rolls silently on the smooth fiberglass backing of the flipped GT2 belt. ${hasSnap ? `Snap-fit ${params.bearingName} past the ${kin.mainBearingSnapLip.toFixed(2)} mm retention lip until it clicks!` : ''}`
+        ? `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (45° self-supporting top flange & snap-fit pocket UP — ZERO supports). ${hasSnap ? `Press one ${params.bearingName} past the ${kin.mainBearingSnapLip.toFixed(2)} mm 45° snap-fit lip until it clicks home so the pulley cannot slide off!` : `Press one sealed ${params.bearingName} bearing in from the +X side.`}`
+        : `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (45° self-supporting top flange & snap-fit pocket UP — ZERO supports). Smooth flanged idler rolls silently on the smooth fiberglass backing of the flipped GT2 belt. ${hasSnap ? `Snap-fit ${params.bearingName} past the ${kin.mainBearingSnapLip.toFixed(2)} mm retention lip until it clicks!` : ''}`
     }));
   });
 
@@ -626,8 +634,10 @@ export function buildBladeAndRollers(params, kin) {
   //    P_drive integrates its inner-race standoff boss directly into 07_primary_belt_drive_pulley.stl.
   //    Bearing seated position accounts automatically for the snap-fit retention lip inset (`kin.idlerBearingRightOffset`)!
   // =========================================================================
+  const pulleyRightX = kin.beltPulleyWidth - kin.idlerBeltCenterZ;
+  const pulleyLeftX = -kin.idlerBeltCenterZ;
   if (kin.useIdlerBushing) {
-    const bearingRightX = kin.beltPulleyWidth * 0.5 - kin.idlerBearingRightOffset;
+    const bearingRightX = pulleyRightX - kin.idlerBearingRightOffset;
     const bearingLeftX = bearingRightX - params.bearingWidth;
     const xBridgeFace = kin.leftBridgeInnerX + 0.05;
     const capThick = Math.max(1.8, bearingLeftX - xBridgeFace);
@@ -650,10 +660,13 @@ export function buildBladeAndRollers(params, kin) {
       const flangeH = Math.max(1.4, wallFaceX - bearingRightX);
       const totalLen = flangeH + barrelLen;
       const isWetSump = pNum === 2 || pNum === 3; // Submerged sump idlers P2 & P3 get wide labyrinth slurry shields!
+      const isP5Tensioner = st.role === 'tensioner';
       const rShield = Math.max(rFlange, Math.min(kin.idlerBeltPulleyR - 0.8, kin.bearingPocketR - 0.4));
-      const shieldH = Math.min(1.0, Math.max(0.7, (wallFaceX - kin.beltPulleyWidth * 0.5) - 0.55));
+      const shieldH = Math.min(1.0, Math.max(0.7, (wallFaceX - pulleyRightX) - 0.45));
 
-      // 6a. Stepped Bearing->M4 Axle Bushing (with wide labyrinth slurry shield on submerged P2 & P3!)
+      // 6a. Stepped Bearing->M4 Axle Bushing:
+      //     - P2/P3: wide labyrinth slurry shield
+      //     - P5 (0.35 mm shorter tensioner bushing): unmistakable 6-sided HEXAGONAL base flange (zero caliper mix-ups!)
       const bmb = new ManifoldMeshBuilder();
       if (isWetSump && rShield > rFlange + 0.8 && shieldH >= 0.7) {
         addRevolveProfile(bmb, [
@@ -670,6 +683,15 @@ export function buildBladeAndRollers(params, kin) {
           { r: rBarrel - 0.3, z: totalLen },
           { r: rBore, z: totalLen }
         ], { segments: 36, closedLoop: true });
+      } else if (isP5Tensioner) {
+        const hexAF = Math.max((rBarrel + 0.55) * 2, rFlange * Math.sqrt(3));
+        const hexFlange = makeHex2D(0, 0, hexAF, 0);
+        const barrelPoly = makeCircle2D(0, 0, rBarrel, 36);
+        const borePoly = makeCircle2D(0, 0, rBore, 28);
+        addStackedZLayers(bmb, [
+          { zLow: 0, zHigh: flangeH, outer: hexFlange, holes: [borePoly] },
+          { zLow: flangeH, zHigh: totalLen, outer: barrelPoly, holes: [borePoly] }
+        ]);
       } else {
         addRevolveProfile(bmb, [
           { r: rBore, z: 0 },
@@ -688,7 +710,7 @@ export function buildBladeAndRollers(params, kin) {
 
       parts.push(createPart({
         id: `idler_bushing_${idx + 1}`,
-        name: `Stepped Ø${params.bearingID}→M${Math.round(kin.idlerBoltDia)} Idler Bushing (P${pNum}${isWetSump ? ', Slurry Shield' : ''})`,
+        name: `Stepped Ø${params.bearingID}→M${Math.round(kin.idlerBoltDia)} Idler Bushing (P${pNum}${isWetSump ? ', Slurry Shield' : (isP5Tensioner ? ', Hex-Flange ID' : '')})`,
         category: 'drive',
         filename: `10a_idler_bushing_p${pNum}.stl`,
         mesh: bmb,
@@ -702,14 +724,14 @@ export function buildBladeAndRollers(params, kin) {
         explodedOffset: [exp[0] * 0.4, exp[1], exp[2]],
         printOrientationNote: isWetSump
           ? `ABS — Black (40101). Print flat on Z=0 (100% walls, wide Ø${(rShield * 2).toFixed(1)} mm slurry-shield base down, barrel UP — ZERO supports!). Deflects submerged glass grit away from the ${params.bearingName} seal.`
-          : (st.role === 'tensioner'
-              ? `ABS — Black (40101). Print flat on Z=0 (100% walls, wide inner-race flange down, Ø${(rBarrel * 2).toFixed(1)} mm barrel UP — ZERO supports!). Centers ${params.bearingName} on a double-shear M${Math.round(kin.idlerBoltDia)}×30 bolt while keeping P5 free-sliding.`
+          : (isP5Tensioner
+              ? `ABS — Black (40101). Print flat on Z=0 (100% walls, distinctive 6-sided HEX flange down, Ø${(rBarrel * 2).toFixed(1)} mm barrel UP — ZERO supports!). Hex flange identifies this 0.35 mm shorter P5 tensioner bushing at a glance.`
               : `ABS — Black (40101). Print flat on Z=0 (100% walls, wide inner-race flange down, Ø${(rBarrel * 2).toFixed(1)} mm barrel UP — ZERO supports!). Adapts ${params.bearingName} to a double-shear M${Math.round(kin.idlerBoltDia)}×30 bolt.`)
       }));
 
       // 6b. Double-Shear Left Inner-Race Standoff Spacer (with labyrinth slurry shield on submerged P2 & P3!)
       const cmb = new ManifoldMeshBuilder();
-      const leftShieldH = Math.min(1.0, Math.max(0.7, (-kin.beltPulleyWidth * 0.5 - xBridgeFace) - 0.55));
+      const leftShieldH = Math.min(1.0, Math.max(0.7, (pulleyLeftX - xBridgeFace) - 0.55));
       if (isWetSump && rShield > rCapOut + 0.8 && leftShieldH >= 0.7) {
         addRevolveProfile(cmb, [
           { r: rBore, z: 0 },
@@ -748,7 +770,7 @@ export function buildBladeAndRollers(params, kin) {
       }));
     });
   } else {
-    const bearingRightX = kin.beltPulleyWidth * 0.5 - kin.idlerBearingRightOffset;
+    const bearingRightX = pulleyRightX - kin.idlerBearingRightOffset;
     const bearingLeftX = bearingRightX - params.bearingWidth;
     const xBridgeFace = kin.leftBridgeInnerX + 0.05;
     const leftSpacerLen = Math.max(1.8, bearingLeftX - xBridgeFace);
@@ -763,12 +785,17 @@ export function buildBladeAndRollers(params, kin) {
       const targetWallX = st.role === 'tensioner' ? (kin.spineInnerX - 0.35) : kin.spineInnerX;
       const spacerLen = Math.max(1.4, targetWallX - bearingRightX - 0.12);
       const mb = new ManifoldMeshBuilder();
-      addTube(mb, 0, 0, 0, spacerLen, outerR, innerR, 32, 0.25, 0.15);
+      if (st.role === 'tensioner') {
+        const hexAF = Math.max((innerR + 0.9) * 2, outerR * Math.sqrt(3));
+        mb.addExtrudedPolygonWithHoles(makeHex2D(0, 0, hexAF, 0), [makeCircle2D(0, 0, innerR, 28)], 0, spacerLen);
+      } else {
+        addTube(mb, 0, 0, 0, spacerLen, outerR, innerR, 32, 0.25, 0.15);
+      }
       mb.ensureOutwardWinding();
       mb.shiftToBedOrigin(true);
       parts.push(createPart({
         id: `idler_spacer_${idx + 1}`,
-        name: `Belt Idler Right Inner-Race Standoff (P${pNum}, ${spacerLen.toFixed(1)} mm)`,
+        name: `Belt Idler Right Inner-Race Standoff (P${pNum}, ${spacerLen.toFixed(1)} mm${st.role === 'tensioner' ? ', Hex ID' : ''})`,
         category: 'drive',
         filename: `10_idler_spacer_p${pNum}.stl`,
         mesh: mb,
@@ -852,12 +879,12 @@ export function buildBladeAndRollers(params, kin) {
     kin.spineOuterX - params.bearingWidth - 0.2, kin.pDrive.y, kin.pDrive.z, [36, 0, 0]
   ));
 
-  // 6x bearings inside belt idlers P1–P6 (seated behind snap-fit retention lip!)
+  // 8x bearings inside belt idlers P1–P8 (seated behind snap-fit retention lip!)
   idlerStations.forEach(({ st, exp }, idx) => {
     parts.push(makeBearingRef(
       `ref_bearing_idler_${idx + 1}`,
       `Idler Bearing ${st.name} (${params.bearingName})`,
-      kin.beltPulleyWidth * 0.5 - kin.idlerBearingRightOffset - params.bearingWidth, st.y, st.z,
+      pulleyRightX - kin.idlerBearingRightOffset - params.bearingWidth, st.y, st.z,
       [exp[0] * 0.75, exp[1], exp[2]]
     ));
   });
@@ -865,7 +892,7 @@ export function buildBladeAndRollers(params, kin) {
   // Straddle-supported main stainless steel D-flat drive shaft (locked at BOTH ends by twin M3 D-bore locking collars!)
   {
     const xStart = kin.leftBridgeDriveOuterX - kin.driveShaftCollarW - 0.6;
-    const drivenEndX = kin.beltPlaneX + (params.beltWidth + 1.0) * 0.5 + 1.8 + kin.drivenPulleyHubH;
+    const drivenEndX = kin.beltPlaneX + (kin.drivenPulleyBodyW - kin.drivenBeltCenterZ) + kin.drivenPulleyHubH;
     const xEnd = drivenEndX + 0.05 + kin.driveShaftCollarW + 0.5;
     const shaftLen = xEnd - xStart;
     const mb = new ManifoldMeshBuilder();

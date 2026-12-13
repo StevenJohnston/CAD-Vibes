@@ -19,6 +19,7 @@ import {
 import {
   addTube,
   addGroovedPulley,
+  addRevolveProfile,
   addKnurledKnob
 } from '../../../cad/primitives.js';
 import { createPart } from '../../../cad/part-contract.js';
@@ -216,9 +217,9 @@ export function buildBladeGuides(params, kin) {
       const forkTopZ = +7.3;
       const headBotZ = armSpanS - footHeadHalfZ;
       const headTopZ = armSpanS + footHeadHalfZ;
-      // Generous 45-deg structural knee gusset clearing right pinch bearing cleanly
+      // Compact 45-deg structural knee gusset clearing right pinch bearing AND spine P6 nose across full 8..30 mm stroke!
       const cornerArmX = Math.max(ph.xRight + 6.8, stemInnerX - 11.5);
-      const gussetRise = Math.max(5.5, stemInnerX - cornerArmX);
+      const gussetRise = Math.min(7.0, Math.max(4.5, stemInnerX - cornerArmX));
 
       // Outer L-profile + top T-head in (x_local = -X_saw, y_local = tangent coord along blade)
       const footPoly = ensureCCW2D([
@@ -334,7 +335,7 @@ export function buildBladeGuides(params, kin) {
 
       // Anti-rotation guide key on Layer 2 (w3..w4), centered on M4 bolt at (0, 0)
       const keyW = 7.4; // Slides smoothly inside 8.0 mm tilted slot in cframe_drive_spine!
-      const keyH = 20.0; // Tall 20 mm key resists lateral twisting torque from side-cutting!
+      const keyH = 16.0; // Clean 16 mm anti-rotation key stays strictly inside stabGuideTrack across full 8..30 mm stroke!
       const keyPoly = makeRoundedRect2D(0, 0, keyW, keyH, 1.5, 4);
       const boltHole = makeCircle2D(0, 0, kin.m4HoleR, 24);
 
@@ -574,59 +575,80 @@ export function buildBladeGuides(params, kin) {
           : 'TPU 95A HF — Red (51200). Print flat on Z=0 (0.16 mm layers, 100% walls, bearing pocket UP — ZERO supports!). Press one 624ZZ (4×13×5 mm) bearing into the +X pocket.'
       }));
 
-      // 4b. Printable Right Standoff Sleeve spacing the V-guide roller dead-center on X = 0 (+X spine side)
+      // 4b & 4c. Symmetric Interchangeable Wide-Flange V-Guide Standoff Sleeves (all 8 identical!)
+      //          Because the 624ZZ bearing sits dead-center on X = 0 inside the TPU roller, right (18a–d)
+      //          and left (18e–h) sleeves have the EXACT same length — zero left/right mix-ups!
+      //          Wide Ø9.8 mm flange spans squarely across the 4.4 mm radial slots (3× bearing area, zero tilt!)
+      //          and tapers at 45° down to Ø6.8 mm inner-race barrel strictly before the TPU roller face.
       const bearingRightX = st.width * 0.5 - kin.vGuideBearingRightOffset;
       const bearingLeftX = bearingRightX - kin.vGuideBearingW;
-      const spacerLenR = Math.max(1.8, kin.spineInnerX - bearingRightX - 0.1);
+      const spacerLenR = Math.max(1.8, kin.spineInnerX - bearingRightX - 0.10);
+      const xBridgeFace = kin.leftBridgeInnerX + 0.05;
+      const spacerLenL = Math.max(1.8, bearingLeftX - xBridgeFace - 0.05);
+      const spacerLen = Math.min(spacerLenR, spacerLenL);
       const innerR = kin.m4HoleR;
-      const outerR = 3.45; // Presses strictly against 624ZZ inner race (Ø4 ID, ~Ø6.8 inner-race OD)
+      const rBarrel = 3.40; // Ø6.8 mm presses strictly against 624ZZ inner race!
+      const clearToRoller = Math.max(0.8, (kin.spineInnerX - 0.05) - st.width * 0.5 - 0.35);
+      const flangeH = Math.min(1.4, clearToRoller * 0.52);
+      const bevelH = Math.min(1.5, Math.max(0.4, clearToRoller - flangeH));
+      const rFlange = Math.min(5.4, rBarrel + bevelH);
 
-      const smb = new ManifoldMeshBuilder();
-      addTube(smb, 0, 0, 0, spacerLenR, outerR, innerR, 28, 0.25, 0.15);
-      smb.ensureOutwardWinding();
-      smb.shiftToBedOrigin(true);
+      const buildVGuideSleeveMesh = (len) => {
+        const sm = new ManifoldMeshBuilder();
+        if (rFlange > rBarrel + 0.35 && flangeH + bevelH < len - 0.5) {
+          addRevolveProfile(sm, [
+            { r: innerR, z: 0 },
+            { r: rFlange - 0.25, z: 0 },
+            { r: rFlange, z: 0.25 },
+            { r: rFlange, z: flangeH },
+            { r: rBarrel, z: flangeH + bevelH },
+            { r: rBarrel, z: len - 0.2 },
+            { r: rBarrel - 0.2, z: len },
+            { r: innerR, z: len }
+          ], { segments: 32, closedLoop: true });
+        } else {
+          addTube(sm, 0, 0, 0, len, rBarrel, innerR, 28, 0.25, 0.15);
+        }
+        sm.ensureOutwardWinding();
+        sm.shiftToBedOrigin(true);
+        return sm;
+      };
 
+      const smb = buildVGuideSleeveMesh(spacerLen);
       parts.push(createPart({
         id: `vguide_spacer_${idx + 1}`,
-        name: `Plastic V-Guide Right Standoff Sleeve (G${idx + 1}, ${spacerLenR.toFixed(1)} mm)`,
+        name: `Symmetric Wide-Flange V-Guide Sleeve (G${idx + 1} Right, ${spacerLen.toFixed(1)} mm)`,
         category: 'guides',
         filename: `18${letter}_vguide_spacer_g${idx + 1}.stl`,
         mesh: smb,
         printable: true,
         qty: 1,
-        ...partFilamentSpec('ABS_BLACK', 'Rigid zero-creep inner-race sleeve passes cleanly past the TPU snap lip to clamp the 624ZZ inner race.', { alt: true }),
+        ...partFilamentSpec('ABS_BLACK', 'Rigid zero-creep wide-flange sleeve spans the 4.4 mm radial slot squarely and passes cleanly past the TPU snap lip onto the 624ZZ inner race.', { alt: true }),
         assemblyTransform: {
-          position: [bearingRightX + 0.05, st.y, st.z],
-          rotation: [0, Math.PI * 0.5, 0]
+          position: [kin.spineInnerX - 0.05, st.y, st.z],
+          rotation: [0, -Math.PI * 0.5, 0]
         },
         explodedOffset: [exp[0] * 0.4, exp[1], exp[2]],
-        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (100% walls). Passes cleanly past the TPU snap lip to press strictly against the +X face of the 624ZZ inner race.'
+        printOrientationNote: `ABS — Black (40101). Print flat on Z=0 (100% walls, wide Ø${(rFlange * 2).toFixed(1)} mm flange down — ZERO supports!). All 8 V-guide sleeves (18a–18h) are 100% identical & interchangeable.`
       }));
 
-      // 4c. Printable Left Bridge Standoff Sleeve (-X double-shear support against 03b_cframe_left_bridge.stl!)
       const leftLetter = String.fromCharCode(97 + kin.vGuideStations.length + idx); // e, f, g, h
-      const xBridgeFace = kin.leftBridgeInnerX + 0.05;
-      const spacerLenL = Math.max(1.8, bearingLeftX - xBridgeFace);
-      const lmb = new ManifoldMeshBuilder();
-      addTube(lmb, 0, 0, 0, spacerLenL, 3.4, innerR, 28, 0.25, 0.15);
-      lmb.ensureOutwardWinding();
-      lmb.shiftToBedOrigin(true);
-
+      const lmb = buildVGuideSleeveMesh(spacerLen);
       parts.push(createPart({
         id: `vguide_left_spacer_${idx + 1}`,
-        name: `Plastic V-Guide Left Bridge Standoff (G${idx + 1}, ${spacerLenL.toFixed(1)} mm)`,
+        name: `Symmetric Wide-Flange V-Guide Sleeve (G${idx + 1} Left, ${spacerLen.toFixed(1)} mm)`,
         category: 'guides',
         filename: `18${leftLetter}_vguide_left_spacer_g${idx + 1}.stl`,
         mesh: lmb,
         printable: true,
         qty: 1,
-        ...partFilamentSpec('ABS_BLACK', 'Rigid zero-creep double-shear sleeve clamping the 624ZZ inner race against the left axle bridge.', { alt: true }),
+        ...partFilamentSpec('ABS_BLACK', 'Rigid zero-creep wide-flange sleeve spans the 4.4 mm left-bridge radial slot squarely in double shear.', { alt: true }),
         assemblyTransform: {
           position: [xBridgeFace, st.y, st.z],
           rotation: [0, Math.PI * 0.5, 0]
         },
         explodedOffset: [exp[0] - 20, exp[1], exp[2]],
-        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (100% walls). Passes cleanly through the roller front bore to clamp the 624ZZ inner race against 03b_cframe_left_bridge.stl in double shear.'
+        printOrientationNote: `ABS — Black (40101). Print flat on Z=0 (100% walls, wide Ø${(rFlange * 2).toFixed(1)} mm flange down — ZERO supports!). Identical & interchangeable with 18a–18d.`
       }));
     });
   }

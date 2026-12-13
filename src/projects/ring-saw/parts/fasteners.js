@@ -414,7 +414,8 @@ export function buildFasteners(params, kin) {
       const clampOuterX = kin.stabClampOuterX;
       const xHeadSeat = clampOuterX + 14.0 - 4.0; // Seated on 11.0+3.0 mm knob's hex pocket floor (hexD = 4.0 mm)
       const xNutSeat = kin.spineInnerX + kin.wCore0;
-      const lockShankLen = xHeadSeat - (xNutSeat - spec.nutH - 0.8);
+      const xTipTarget = Math.max(kin.spineInnerX + 0.15, xNutSeat - spec.nutH - 0.8);
+      const lockShankLen = xHeadSeat - xTipTarget;
       const lockBoltMesh = buildHexBoltMesh(4.0, lockShankLen, { hexRot: 0 });
       const lockNutMesh = buildNutMesh(4.0, { nyloc: false, hexRot: -ph.tiltRad });
 
@@ -481,8 +482,8 @@ export function buildFasteners(params, kin) {
     const spec4 = getMetricSpec(4.0);
     const gt2BoltLen = Math.max(40, Math.ceil((kin.zMotorTop - (gt.zMin + gt.blockTopH) + 9.0) / 5) * 5);
 
-    // M5 push-down hex bolt (head pressed into 12b_gt2_tensioner_knob, shank points DOWN -Z onto 12a)
-    const zTip = gt.zActive + gt.blockTopH;
+    // M5 push-down hex bolt (head pressed into 12b_gt2_tensioner_knob, shank points DOWN -Z into 12a's 0.8 mm thrust-seat dimple)
+    const zTip = gt.zActive + gt.blockTopH - 0.8;
     const zHeadSeat = zTip + gt2BoltLen;
     const leadBoltMesh = buildHexBoltMesh(5.0, gt2BoltLen, { hexRot: 0 });
 
@@ -510,7 +511,7 @@ export function buildFasteners(params, kin) {
 
     // M4 idler axle hex bolt (head flush-recessed at hexD = 3.2 mm inside 12a, shank -> +X through 12d + 624ZZ + Nyloc nut)
     const xHeadSeat = kin.spineInnerX - gt.flangeT + 3.2;
-    const xNutSeat = kin.beltPlaneX - gt.idlerW * 0.5 + gt.bearingFaceOffset + gt.bearingW;
+    const xNutSeat = gt.bearingStartX + gt.bearingW;
     const axleShankLen = (xNutSeat + spec4.nylocH + 1.5) - xHeadSeat;
     const axleBoltMesh = buildHexBoltMesh(4.0, axleShankLen, { hexRot: Math.PI / 6 });
     const axleNutMesh = buildNutMesh(4.0, { nyloc: true, hexRot: Math.PI / 6 });
@@ -623,12 +624,13 @@ export function buildFasteners(params, kin) {
       ));
     });
 
-    // 7d. 2x Top Motor Clamp Strap Bolts + 2x Captive Hex Nuts inside 11_motor_rear_cradle
+    // 7d. 2x Top Motor Clamp Strap Bolts + 2x Captive Hex Nuts inside upright 11_motor_rear_cradle (flats along X!)
     const mc = kin.motorCradle;
     const zStrapTop = kin.motorZ + 1.5 + 0.4 + 6.0;
     const zStrapNutBot = Math.max(zTop + 4.0, (kin.motorZ + 1.5) - 15.0);
     const strapBoltLen = Math.ceil(((zStrapTop - zStrapNutBot) + 1.5) / 5) * 5;
     const strapBoltMesh = buildHexBoltMesh(bDia, strapBoltLen, { hexRot: 0 });
+    const strapNutMesh = buildNutMesh(bDia, { nyloc: false, hexRot: Math.PI / 6 });
     [-1, +1].forEach((s, idx) => {
       const by = kin.motorY + s * mc.boltOffsetY;
       parts.push(makeBoltPart(
@@ -642,7 +644,7 @@ export function buildFasteners(params, kin) {
       parts.push(makeNutPart(
         `ref_motor_clamp_nut_${idx + 1}`,
         `Motor Top Clamp Captive Nut #${idx + 1} (M${Math.round(bDia)})`,
-        deckNutMesh,
+        strapNutMesh,
         [mc.centerX, by, zStrapNutBot + 0.4],
         ROT_POS_Z,
         [-14, 38, 18]
@@ -730,7 +732,7 @@ export function buildFasteners(params, kin) {
     const colOutR = Math.max(xNut1 + 2.4, kin.shaftSnugR + 6.8, 10.8);
     const bossHalfY = 3.8;
     const bossX = Math.sqrt(Math.max(1, colOutR * colOutR - bossHalfY * bossHalfY));
-    const drivenEndX = kin.beltPlaneX + (params.beltWidth + 1.0) * 0.5 + 1.8 + kin.drivenPulleyHubH;
+    const drivenEndX = kin.beltPlaneX + (kin.drivenPulleyBodyW - kin.drivenBeltCenterZ) + kin.drivenPulleyHubH;
     const xRightColCenter = drivenEndX + 0.05 + 3.65;
     const xLeftColCenter = kin.leftBridgeDriveOuterX - kin.driveShaftCollarW - 0.10 + 3.65;
 
