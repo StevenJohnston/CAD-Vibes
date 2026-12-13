@@ -8,6 +8,7 @@ import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
 import {
   ensureCCW2D,
   cleanPoly2D,
+  filletPolygon2D,
   makeCircle2D,
   makeRoundedRect2D,
   makeHex2D,
@@ -93,26 +94,30 @@ export function buildMotorMount(params, kin) {
     const gBotX = mt.grooveBotHalfW;
     const gTopX = mt.grooveTopHalfW;
 
-    // 4× 45-deg ear-to-saddle stiffening gussets at front & rear ear margins (strictly clear of ±3.0 mm M4 bolt head travel!)
-    const earGusX = Math.max(halfX + 1.5, earHalfX - 1.5);
+    // 4× 45-deg ear-to-saddle stiffening gussets at front & rear ear margins (strictly clear of ±3.0 mm M4 bolt head travel
+    // AND clamped strictly below zSaddleStart so the compact lowered cradle prints 100% support-free!)
+    const y0 = 0.85; // Crisp 1.7 mm flat tangent pad at bottom of semicircular U-saddle (strictly manifold split!)
+    const ySideBase = yHalf - 2.4; // Tracks linearly to lipInY = cradleLipOutY - 2.4 at z = zTopL (ZERO T-junctions!)
+    const zSaddleStart = zC - Math.sqrt(Math.max(1, motorR * motorR - y0 * y0));
+
     const earGusEndX = halfX + 0.6;
+    const maxGusH = Math.max(2.0, zSaddleStart - earH - 1.0);
+    const earGusX = Math.min(Math.max(halfX + 1.5, earHalfX - 1.5), earGusEndX + maxGusH);
     const earGusY0 = Math.max(kin.gt2Tensioner.motorSlotTravel + kin.boltHexAF / Math.sqrt(3) + 0.4, earHalfY - 2.6);
     const zGussetTop = earH + (earGusX - earGusEndX); // Exact 45.0° upward-inward taper!
 
-    // Integrated rear (+Y) motor-cable strain-relief zip-tie bridge loop (45° underside corbel + 2.6 mm straight bridge!)
+    // Integrated rear (+Y) motor-cable strain-relief zip-tie bridge loop (activates automatically if tall enough;
+    // on compact lowered cradles, cable strain relief moves cleanly to 21_rear_motor_splash_baffle.stl!)
     const zipHalfX = Math.max(4.4, Math.min(halfX - 2.0, nutHW + 0.65));
     const zipBaseX = Math.min(halfX - 0.5, zipHalfX + 1.4);
     const zipMidX = 0.5 * (zipHalfX + zipBaseX);
     const zipOutY = 5.2;
     const zipGapY = 2.6;
 
-    const y0 = 0.85; // Crisp 1.7 mm flat tangent pad at bottom of semicircular U-saddle (strictly manifold split!)
-    const ySideBase = yHalf - 2.4; // Tracks linearly to lipInY = cradleLipOutY - 2.4 at z = zTopL (ZERO T-junctions!)
-    const zSaddleStart = zC - Math.sqrt(Math.max(1, motorR * motorR - y0 * y0));
-    const zNutBotL = Math.max(earH + 8.0, zTopL - 15.0);
+    const zNutBotL = Math.max(zSaddleStart + 4.5, zTopL - 12.0);
     const zNutTopL = zNutBotL + 4.2;                   // Captive M4 hex nut pocket (outer-±Y entry, anti-rotation flats along X!)
     const zBridgeStep = zNutTopL + 0.35;               // 1-layer sequential bridge step (7.5 mm -> 4.6 mm, ZERO droop!)
-    const zTipBotL = Math.max(earH + 2.0, zNutBotL - 6.0); // 6.0 mm blind vertical bolt-tip relief (M4×25 NEVER bottoms out!)
+    const zTipBotL = Math.max(zSaddleStart + 1.2, zNutBotL - 4.2); // Blind vertical bolt-tip relief (unified M4×20 NEVER bottoms out!)
     const nutDepthIn = Math.max(chHW + 0.5, kin.boltHexAF / Math.sqrt(3) + 0.45);
     const zFlareStart = Math.max(zBridgeStep + 0.8, zTopL - (cradleLipOutY - yHalf + 0.4)); // <= 43° self-supporting flare!
 
@@ -946,45 +951,76 @@ export function buildMotorMount(params, kin) {
     const rMotClear = Math.max(kin.motorPulleyFlangeR + 6.5, 19.0);
     const y0 = Math.min(kin.pDrive.y - rDrvClear, bFrontTop.y - 6.0);
     const y1 = Math.max(kin.motorY + gt.motorSlotTravel + rMotClear + 2.0, bRearTop.y + 6.0);
-    // Keep bottom cleanly clear of the flush rear base top deck (Z = tableBottomZ)!
+    // Keep bottom cleanly clear of the flush rear base top deck (Z = tableBottomZ) while enclosing BOTH
+    // the high 60T driven pulley AND the lowered motor 20T pinion cleanly!
     const z0 = Math.max(
       kin.tableBottomZ + 2.0,
-      Math.min(kin.pDrive.z - Math.max(rDrvClear, rMotClear) - 1.5, bRearBot.z - 5.5)
+      Math.min(
+        kin.pDrive.z - rDrvClear - 1.5,
+        kin.motorZ - rMotClear - 1.5,
+        bRearBot.z - 5.5
+      )
     );
     const z1 = Math.min(
       kin.zMotorTop - 0.6,
       Math.max(
-        kin.pDrive.z + Math.max(rDrvClear, rMotClear) + 2.0,
+        kin.pDrive.z + rDrvClear + 1.5,
+        kin.motorZ + rMotClear + 1.5,
         gt.zMax + gt.idlerFlangeR + wallT + 1.8,
         bRearTop.z + 5.5,
         bFrontTop.z + 5.5
       )
     );
 
-    const outerCover = makeRoundedRect2D(
-      0.5 * (y0 + y1),
-      0.5 * (z0 + z1),
-      y1 - y0,
-      z1 - z0,
-      6.0,
-      6
-    );
-
     // Notched inner cavity leaves 3 solid full-depth perimeter mounting boss pads around
-    // bRearTop, bRearBot, and bFrontTop while clearing the 20T & 60T pulleys by >= 4.5 mm!
+    // bRearTop, bRearBot, and bFrontTop while clearing the 20T & 60T pulleys by >= 4.5 mm,
+    // plus a sleek 45° elevated front-bottom relief clearing 02_removable_worktable on ALL bearing presets!
     const inY0 = y0 + wallT;
     const inY1 = y1 - wallT;
     const inZ0 = z0 + wallT;
     const inZ1 = z1 - wallT;
-    const bossPad = 5.2; // >= 3.0 mm solid PETG wall around M4 through-bore!
+    const bossPad = 5.2; // >= 3.0 mm solid wall around M4 through-bore!
     const notchRearY = Math.min(inY1 - 4.0, bRearTop.y - bossPad);
     const notchRearTopZ = Math.min(inZ1 - 4.0, bRearTop.z - bossPad);
     const notchRearBotZ = Math.max(inZ0 + 4.0, bRearBot.z + bossPad);
     const notchFrontY = Math.max(inY0 + 4.0, bFrontTop.y + bossPad);
     const notchFrontTopZ = Math.min(inZ1 - 4.0, bFrontTop.z - bossPad);
 
+    const zFrontBot = Math.min(kin.pDrive.z - rDrvClear - 1.5, Math.max(z0, kin.tableTopZ + 3.5));
+    const yStepStart = Math.max(y0 + 14.0, kin.tableMaxY + 4.5, kin.sumpRearWallOuterY + 2.0);
+    const yStepEnd = yStepStart + Math.max(8.0, zFrontBot - z0);
+    const needFrontRelief = (zFrontBot > z0 + 1.0) && (yStepEnd < notchRearY - 12.0) && (zFrontBot + wallT < notchFrontTopZ - 10.0);
+
+    const outerCover = needFrontRelief
+      ? ensureCCW2D(filletPolygon2D([
+          { x: y0,         y: zFrontBot, r: 5.0 },
+          { x: yStepStart, y: zFrontBot, r: 5.0 },
+          { x: yStepEnd,   y: z0,        r: 5.0 },
+          { x: y1,         y: z0,        r: 6.0 },
+          { x: y1,         y: z1,        r: 6.0 },
+          { x: y0,         y: z1,        r: 6.0 }
+        ], 5))
+      : makeRoundedRect2D(
+          0.5 * (y0 + y1),
+          0.5 * (z0 + z1),
+          y1 - y0,
+          z1 - z0,
+          6.0,
+          6
+        );
+
+    const inZFrontBot = zFrontBot + wallT;
+    const inStepStart = yStepStart + 1.4;
+    const inStepEnd = yStepEnd + 1.4;
+
     const innerCavity = ensureCCW2D([
-      { x: inY0,        y: inZ0 },
+      ...(needFrontRelief
+        ? [
+            { x: inY0,        y: inZFrontBot },
+            { x: inStepStart, y: inZFrontBot },
+            { x: inStepEnd,   y: inZ0 }
+          ]
+        : [{ x: inY0, y: inZ0 }]),
       { x: notchRearY,  y: inZ0 },
       { x: notchRearY,  y: notchRearBotZ },
       { x: inY1,        y: notchRearBotZ },
@@ -998,11 +1034,52 @@ export function buildMotorMount(params, kin) {
 
     const coverBoltHoles = kin.beltCoverBolts.map(b => makeCircle2D(b.y, b.z, kin.boltHoleR, 22));
 
-    const ventSlots = [
-      makeSlot2D(kin.pDrive.y + 18, kin.pDrive.z - 9, kin.motorY - 16, kin.pDrive.z - 9, 4.0, 6),
-      makeSlot2D(kin.pDrive.y + 18, kin.pDrive.z,     kin.motorY - 16, kin.pDrive.z,     4.0, 6),
-      makeSlot2D(kin.pDrive.y + 18, kin.pDrive.z + 9, kin.motorY - 16, kin.pDrive.z + 9, 4.0, 6)
-    ];
+    // Align the 3 cooling vent slots along the tilted secondary GT2 belt axis (clipped cleanly inside innerCavity!)
+    const dyBelt = kin.motorY - kin.pDrive.y;
+    const dzBelt = kin.motorZ - kin.pDrive.z;
+    const lenBelt = Math.max(1.0, Math.hypot(dyBelt, dzBelt));
+    const uBeltY = dyBelt / lenBelt;
+    const uBeltZ = dzBelt / lenBelt;
+    const nBeltY = -uBeltZ;
+    const nBeltZ = uBeltY;
+    const safeY0 = Math.max(inY0 + 5.0, notchFrontY + 3.0, needFrontRelief ? (inStepEnd + 4.0) : inY0);
+    const safeY1 = notchRearY - 4.5;
+    const safeZ0 = inZ0 + 5.0;
+    const safeZ1 = inZ1 - 5.0;
+    const clipSegToBox = (ax, ay, bx, by, xMin, xMax, yMin, yMax) => {
+      let t0 = 0, t1 = 1;
+      const dx = bx - ax, dy = by - ay;
+      const checks = [
+        [-dx, ax - xMin],
+        [dx, xMax - ax],
+        [-dy, ay - yMin],
+        [dy, yMax - ay]
+      ];
+      for (const [p, q] of checks) {
+        if (Math.abs(p) < 1e-8) {
+          if (q < 0) return null;
+        } else {
+          const r = q / p;
+          if (p < 0) { if (r > t1) return null; if (r > t0) t0 = r; }
+          else { if (r < t0) return null; if (r < t1) t1 = r; }
+        }
+      }
+      if (t1 <= t0) return null;
+      return { ax: ax + t0 * dx, ay: ay + t0 * dy, bx: ax + t1 * dx, by: ay + t1 * dy };
+    };
+    const sStart = kin.drivenPulleyFlangeR + 5.5;
+    const sEnd = Math.max(sStart + 14.0, lenBelt - (kin.motorPulleyFlangeR + 9.0));
+    const ventSlots = [];
+    for (const off of [-9, 0, +9]) {
+      const ax = kin.pDrive.y + sStart * uBeltY + off * nBeltY;
+      const ay = kin.pDrive.z + sStart * uBeltZ + off * nBeltZ;
+      const bx = kin.pDrive.y + sEnd * uBeltY + off * nBeltY;
+      const by = kin.pDrive.z + sEnd * uBeltZ + off * nBeltZ;
+      const cl = clipSegToBox(ax, ay, bx, by, safeY0, safeY1, safeZ0, safeZ1);
+      if (cl && Math.hypot(cl.bx - cl.ax, cl.by - cl.ay) >= 10.0) {
+        ventSlots.push(makeSlot2D(cl.ax, cl.ay, cl.bx, cl.by, 4.0, 6));
+      }
+    }
 
     const ci = kin.beltCoverInterlock;
     const spigotBaseRings = kin.beltCoverBolts.map(b => makeCircle2D(b.y, b.z, ci.spigotR, 28));
@@ -1169,8 +1246,8 @@ export function buildMotorMount(params, kin) {
       const stemH = 3.0;
       const hexD = 4.2;
       addKnurledKnob(mb, {
-        outerR: 11.5,
-        fluteDepth: 1.3,
+        outerR: kin.fullSplashShroud.gt2KnobOuterR,
+        fluteDepth: 1.2,
         flutes: 14,
         height: knobH,
         stemR: 5.8,
@@ -1329,7 +1406,7 @@ export function buildMotorMount(params, kin) {
   }
 
   // =========================================================================
-  // 3. NON-PRINTED REFERENCE: 775 DC Motor (High & Dry at the rear!)
+  // 3. NON-PRINTED REFERENCE: 775 DC Motor (Lowered & Dry behind Full 270° Splash Shroud!)
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();

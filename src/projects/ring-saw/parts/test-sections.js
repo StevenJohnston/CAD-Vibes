@@ -1,5 +1,5 @@
 /**
- * Ring Saw Structural Test Sections (Boards T1–T6) — with Full Interactive Mini-Assemblies!
+ * Ring Saw Structural Test Sections (Boards T1–T8) — with Full Interactive Mini-Assemblies!
  *
  * Each kit provides:
  *   - `mesh`: Flat Z=0, support-free, 100% watertight print-ready STL plate (~20–45 min print)
@@ -11,8 +11,10 @@
  *   T2 · Primary P5 Pull-Tensioner Tower Kit
  *   T3 · Main Drive Shaft & D-Flat Torque-Lock Kit
  *   T4 · Rear 775 Motor Flange & GT2 Tensioner Kit
- *   T5 · Blade Guidance, Pinch Bridge & 45° Kerf Kit
- *   T6 · Portal Base Saddle & Flush Drain Seal Kit
+ *   T5 · Blade Guidance, Pinch Bridge, Anti-Scratch Grid & 45° Kerf Kit
+ *   T6 · Portal Mortise Socket, Cross-Bolt & Dry-Hand Drain Seal Kit
+ *   T7 · Tool-Free 45° Bayonet Splash Shroud & Rear Catch-Curb Kit
+ *   T8 · Lowered Motor Cradle, 45° Interlocking Clamp Strap & Deck Track Kit
  */
 
 import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
@@ -32,7 +34,13 @@ import {
   addRevolveProfile,
   addKnurledKnob
 } from '../../../cad/primitives.js';
+import {
+  buildStencilTextLoops,
+  addEngravedStencilPockets
+} from '../../../cad/stencil-text.js';
 import { createPart } from '../../../cad/part-contract.js';
+import { buildMotorMount } from './motor-mount.js';
+import { buildPrintableDriveShaftMesh } from './blade-and-rollers.js';
 
 // Standard Three.js Euler XYZ transforms matching the main Ring Saw assembly
 const SIDE_PROFILE_POS = [Math.PI * 0.5, Math.PI * 0.5, 0];  // local (u, v, w) -> world (+w, +u, +v)
@@ -548,7 +556,7 @@ function buildTestSection1DoubleShear(params, kin) {
     printOrientationNote: `Structural test kit (flat on Z=0, zero supports, ~30 min). Bolt the Right Spine Stub & Left Bridge Stub together using the span tie-tube + 1× ${params.bearingName} + 1× 624ZZ + 3× M4×30 bolts to verify double-shear rigidity, printed Ø${params.bearingID}→M4 bushing concentricity, zero-bind pulley spin, and ±2 mm V-guide slot travel.`,
     meta: {
       boardGroup: 'structural',
-      boardNumber: 9,
+      boardNumber: 12,
       boardLabel: 'T1 · Double-Shear',
       boardSummary: `Spine & Left Bridge stubs + smooth Ø${(kin.idlerBeltPulleyR * 2).toFixed(0)} mm idler + bushing/spacers + 624ZZ V-guide + span tie-post`,
       calibratesDesc: 'Physically proves double-shear M4×30 clamping stiffness, zero-bind bearing spin, and V-guide radial adjustment.',
@@ -723,12 +731,13 @@ function buildTestSection2PrimaryTensioner(params, kin) {
     }));
   }
 
-  // 3. Tall Enclosed ABS Knurled M5 Top Tensioner Nut-Knob (05_tensioner_knob, zero supports!)
+  // 3. Tall Enclosed ABS Knurled M5 Top Tensioner Nut-Knob (v1.7.0 delayed-flare 05_tensioner_knob, zero supports!)
   {
-    const stemH = 3.5;
-    const bevelH = 6.7;
-    const gripH = 18.8;
-    const totalH = stemH + bevelH + gripH; // 29.0 mm
+    const zNutFloor = 3.5;
+    const zNutTop = 7.9;     // Straight Ø13.6 mm stem clears 06_full_splash_shroud +6.0 mm bayonet lift!
+    const bevelH = 6.7;      // Exact 45.0° flare from z = 7.9 .. 14.6 mm
+    const zBevelTop = zNutTop + bevelH;
+    const totalH = 30.0;
     const stemR = 6.8;
     const outerR = 13.5;
     const fluteDepth = 1.4;
@@ -746,16 +755,6 @@ function buildTestSection2PrimaryTensioner(params, kin) {
       }
       return ensureCCW2D(pts);
     };
-    const loftLoop = (m, p0, p1, z0, z1) => {
-      for (let i = 0; i < p0.length; i++) {
-        const nxt = (i + 1) % p0.length;
-        const v00 = m.addVertex(p0[i].x, p0[i].y, z0);
-        const v01 = m.addVertex(p0[nxt].x, p0[nxt].y, z0);
-        const v11 = m.addVertex(p1[nxt].x, p1[nxt].y, z1);
-        const v10 = m.addVertex(p1[i].x, p1[i].y, z1);
-        m.addQuadIdx(v00, v01, v11, v10);
-      }
-    };
     const mb = new ManifoldMeshBuilder();
     const stemRing = makeFlutedRing(stemR, 0);
     const gripRing = makeFlutedRing(outerR, fluteDepth);
@@ -763,25 +762,20 @@ function buildTestSection2PrimaryTensioner(params, kin) {
     const borePoly = makeCircle2D(0, 0, boreR, 28);
     const hexPoly = makeHex2D(0, 0, hexAF);
     const wellPoly = makeCircle2D(0, 0, wellR, 32);
-    const zNutFloor = stemH;
-    const zNutTop = zNutFloor + 4.4;
-    const zBevelTop = stemH + bevelH;
     const zChamfBot = totalH - 1.0;
-    const tNut = (zNutTop - zNutFloor) / bevelH;
-    const midBevelRing = makeFlutedRing(stemR + tNut * (outerR - stemR), tNut * fluteDepth);
 
     mb.addTriangulatedZ(stemRing, [borePoly], 0, false);
     mb.addWallLoop(stemRing, 0, zNutFloor, false);
     mb.addWallLoop(borePoly, 0, zNutFloor, true);
     mb.addTriangulatedZ(hexPoly, [borePoly], zNutFloor, true);
-    loftLoop(mb, stemRing, midBevelRing, zNutFloor, zNutTop);
+    mb.addWallLoop(stemRing, zNutFloor, zNutTop, false);
     mb.addWallLoop(hexPoly, zNutFloor, zNutTop, true);
     mb.addTriangulatedZ(wellPoly, [hexPoly], zNutTop, true);
-    loftLoop(mb, midBevelRing, gripRing, zNutTop, zBevelTop);
+    addLoftWallLoop(mb, stemRing, gripRing, zNutTop, zBevelTop, false);
     mb.addWallLoop(wellPoly, zNutTop, zBevelTop, true);
     mb.addWallLoop(gripRing, zBevelTop, zChamfBot, false);
     mb.addWallLoop(wellPoly, zBevelTop, zChamfBot, true);
-    loftLoop(mb, gripRing, topChamfRing, zChamfBot, totalH);
+    addLoftWallLoop(mb, gripRing, topChamfRing, zChamfBot, totalH, false);
     mb.addWallLoop(wellPoly, zChamfBot, totalH, true);
     mb.addTriangulatedZ(topChamfRing, [wellPoly], totalH, true);
     mb.ensureOutwardWinding();
@@ -790,13 +784,13 @@ function buildTestSection2PrimaryTensioner(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't2_tensioner_knob',
-      name: 'Tall Enclosed ABS Knurled M5 Pull-Tensioner Nut-Knob',
+      name: 'Tall Enclosed ABS Knurled M5 Pull-Tensioner Nut-Knob (Shroud-Clear Stem)',
       mesh: mb,
       color: 0xf59e0b,
       assemblyTransform: { position: [kin.leadCenterX, 0, zMid + zTop], rotation: [0, 0, 0] },
       explodedOffset: [0, 0, 34],
       animation: { axis: 'z', pivot: [0, 0, 0], speedMultiplier: 1.2 },
-      printOrientationNote: 'Prints right-side UP (45° base flare, zero supports!). Drop an M5 hex nut down the recessed sleeve onto the 3.5 mm thrust floor; M5 stud stays enclosed inside the knob.'
+      printOrientationNote: 'Exact v1.7.0 05_tensioner_knob: straight 7.9 mm stem clears 06_full_splash_shroud +6.0 mm bayonet lift, then 45° flares to 30.0 mm enclosed sleeve (zero supports!).'
     }));
   }
 
@@ -890,7 +884,7 @@ function buildTestSection2PrimaryTensioner(params, kin) {
     printOrientationNote: 'Structural test kit (flat on Z=0, zero supports, ~35 min). Drop an M5×50/65 hex bolt head into the sliding block T-pocket, press an M5 hex nut into the knurled knob, slide the block into the sandwiched tower, and crank tension to verify zero-bind linear slide & bridged leadscrew strength!',
     meta: {
       boardGroup: 'structural',
-      boardNumber: 10,
+      boardNumber: 13,
       boardLabel: 'T2 · P5 Tensioner',
       boardSummary: 'Truncated P5 spine tower + sliding tensioner block + knurled M5 knob + Left Bridge P5 slot strip',
       calibratesDesc: 'Tests the full Primary C-Belt pull-screw tensioner assembly, captive M5 bolt-head trap, and sliding clearance under load.',
@@ -1211,17 +1205,28 @@ function buildTestSection3DriveShaft(params, kin) {
       explodedOffset: [38, 0, 0]
     }));
 
+    // 3D-Printable Horizontal ABS-GF Red D-Flat Main Drive Shaft (exact 1:1 profile of 08e_main_drive_shaft.stl, printed flat on Z=0!)
     const shaftStartX = kin.leftBridgeDriveOuterX - 2.0;
-    const shaftEndX = kin.spineOuterX + kin.driveShaftCollarW + 3.0;
+    const shaftEndX = kin.spineOuterX + 1.0 + kin.driveShaftCollarW + 2.0;
+    const xRightColCenter = kin.spineOuterX + 1.0 + 3.65;
+    const builtShaft = buildPrintableDriveShaftMesh(
+      kin.printedDriveShaftR,
+      kin.shaftFlatDepth,
+      shaftEndX - shaftStartX,
+      [xRightColCenter - shaftStartX]
+    );
+    items.push(builtShaft.mesh);
+
     subParts.push(makeKitSubPart({
-      id: 't3_ref_dflat_shaft',
-      name: `Ref Ø${params.bearingID} mm D-Flat Stainless Drive Shaft`,
-      mesh: makeRefDFlatShaftMesh(params.bearingID, shaftEndX - shaftStartX, kin.shaftFlatDepth),
-      printable: false,
-      color: 0xe2e8f0,
-      assemblyTransform: { position: [shaftStartX, 0, zMid], rotation: [0, Math.PI * 0.5, 0] },
+      id: 't3_printed_drive_shaft',
+      name: `Printed Horizontal D-Flat Drive Shaft (Ø${(kin.printedDriveShaftR * 2).toFixed(2)} mm, 1:1)`,
+      mesh: builtShaft.mesh,
+      printable: true,
+      color: 0xdc2626,
+      assemblyTransform: { position: [shaftStartX, 0, zMid - builtShaft.flatDist], rotation: [0, 0, 0] },
       explodedOffset: [64, 0, 0],
-      animation: { axis: 'z', pivot: [0, 0, 0], speedMultiplier: -1.0 }
+      animation: { axis: 'x', pivot: [0, 0, builtShaft.flatDist], speedMultiplier: -1.0 },
+      printOrientationNote: 'Exact 1:1 horizontal profile of 08e_main_drive_shaft.stl (prints flat on its D-flat at Z=0 with 45° chamfers & molded M3 lock dimple — Split to Objects to test-print in ABS-GF Red @ 100% walls in ~6 min!).'
     }));
   }
 
@@ -1229,7 +1234,7 @@ function buildTestSection3DriveShaft(params, kin) {
 
   return createPart({
     id: 'test_section_drive_shaft_dflat',
-    name: `Test T3: 3-Bearing Drive Shaft & D-Flat Torque-Lock Kit (${params.bearingName})`,
+    name: `Test T3: 3-Bearing Printed Drive Shaft & D-Flat Torque-Lock Kit (${params.bearingName})`,
     category: 'test-sections',
     filename: 'test_03_drive_shaft_dflat_kit.stl',
     mesh: plateMb,
@@ -1240,19 +1245,20 @@ function buildTestSection3DriveShaft(params, kin) {
     metalness: 0.14,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: `Structural test kit (flat on Z=0, zero supports, ~35 min). Press 3× ${params.bearingName} bearings into the Spine & Bridge boss coupons, tie them with 2× M4×30 bolts + span tubes, slide your D-flat Ø${params.bearingID} mm shaft through the gear & collar, and torque-test the D-flat lock & axial stack!`,
+    printOrientationNote: `Structural test kit (flat on Z=0, ZERO supports, ~35 min — includes the 1:1 horizontally-printed D-flat drive shaft!). Press 3× ${params.bearingName} bearings into the Spine & Bridge boss coupons, tie them with 2× M4×30 bolts + span tubes, slide the printed horizontal Ø${(kin.printedDriveShaftR * 2).toFixed(2)} mm D-flat shaft through all 3 bearings, gear & M3 locking collar, snug the M3×8 screw into the molded D-flat dimple, and torque-test the full drive stack! (Tip: Split to Objects to print the shaft in ABS-GF Red @ 100% walls!)`,
     meta: {
       boardGroup: 'structural',
-      boardNumber: 11,
+      boardNumber: 14,
       boardLabel: 'T3 · Drive/D-Flat',
-      boardSummary: `Dual-bearing spine boss + outboard bridge collar + ${kin.driveBeltTeeth}T D-flat drive gear + spacer & collar`,
-      calibratesDesc: 'Proves 3-bearing main drive shaft concentricity, bearing pocket seating, and high-torque D-flat hub engagement.',
+      boardSummary: `Dual-bearing spine boss + outboard bridge collar + 1:1 horizontal printed D-flat shaft + ${kin.driveBeltTeeth}T gear + spacer & collar`,
+      calibratesDesc: 'Proves printed horizontal D-flat drive shaft sliding fit through 3 steel bearings, D-flat hub torque lock, and M3 dimple retention.',
       miniAssembly: subParts,
       relatedParts: [
+        { id: 'main_drive_shaft', label: '08e · Printed Main Drive Shaft', why: 'Horizontal ABS-GF D-flat shaft OD, 45° bed chamfers & M3 lock dimples' },
         { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: 'Dual back-to-back main drive bearing pockets' },
         { id: 'cframe_left_bridge', label: '03b · Left Axle Bridge', why: 'Raised outboard drive bearing support collar' },
         { id: 'primary_belt_drive_pulley', label: '07 · Primary Drive Pulley', why: 'D-flat shaft torque lock & integral +X hub' },
-        { id: 'drive_shaft_collar', label: '08c · Drive Shaft Collar', why: 'D-flat axial retention collar fit' }
+        { id: 'drive_shaft_collar', label: '08c · Drive Shaft Collar', why: 'M3 set-screw lock indexing into shaft D-flat dimple' }
       ]
     }
   });
@@ -1275,15 +1281,16 @@ function buildTestSection4MotorAndGt2(params, kin) {
   const tensionTravel = gt.motorSlotTravel;
 
   const gtRelY = gt.y - kin.motorY;
+  const gtRelZ = Math.max(0, Math.round(gt.zMin - kin.motorZ));
   const testGtTravel = Math.min(14.0, gt.maxTravelMm);
-  const gtZMin = -gt.blockBotH - 0.5;
-  const gtZMax = testGtTravel + gt.blockTopH + 0.5;
+  const gtZMin = gtRelZ - gt.blockBotH - 0.5;
+  const gtZMax = gtRelZ + testGtTravel + gt.blockTopH + 0.5;
   const gtNutBot = gtZMax + 2.8;
   const gtNutTop = gtNutBot + 4.6;
   const zTop = Math.max(gtNutTop + 4.2, params.motorOD * 0.5 + 8.5);
   const zBot = Math.min(gtZMin - 6.5, -(params.motorOD * 0.5 + 8.5));
   const zMid = -zBot + 3.0;
-  const zGtBlock = zMid + testGtTravel * 0.4;
+  const zGtBlock = zMid + gtRelZ + testGtTravel * 0.4;
 
   // 1. Compact Motor Bulkhead + GT2 Tensioner Spine Section
   {
@@ -1395,7 +1402,7 @@ function buildTestSection4MotorAndGt2(params, kin) {
       cutawayGroup: true,
       assemblyTransform: { position: [kin.spineOuterX, 0, zMid], rotation: SIDE_PROFILE_NEG },
       explodedOffset: [0, 0, 0],
-      printOrientationNote: 'Toggle X-Ray to inspect the 4.5 mm motor flange step, captive M5 nut pocket, and GT2 slide channel.'
+      printOrientationNote: `Toggle X-Ray to inspect the ${kin.motorFlangeT.toFixed(1)} mm motor flange step, captive M5 nut pocket, and GT2 slide channel.`
     }));
   }
 
@@ -1467,8 +1474,8 @@ function buildTestSection4MotorAndGt2(params, kin) {
     const stemH = 3.0;
     const mb = new ManifoldMeshBuilder();
     addKnurledKnob(mb, {
-      outerR: 11.5,
-      fluteDepth: 1.3,
+      outerR: kin.fullSplashShroud.gt2KnobOuterR,
+      fluteDepth: 1.2,
       flutes: 14,
       height: knobH,
       stemR: 5.8,
@@ -1649,16 +1656,16 @@ function buildTestSection4MotorAndGt2(params, kin) {
     metalness: 0.14,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: `Structural test kit (flat on Z=0, zero supports, ~40 min). Bolt your ${params.motorName} motor + ${params.motorPulleyTeeth}T pulley into the 4.5 mm recessed flange, drop an M5 hex nut into the open GT2 window, assemble the sliding GT2 tensioner + 624ZZ roller, and confirm motor shaft alignment & belt tensioner clearance!`,
+    printOrientationNote: `Structural test kit (flat on Z=0, zero supports, ~40 min). Bolt your ${params.motorName} motor + ${params.motorPulleyTeeth}T pulley into the ${kin.motorFlangeT.toFixed(1)} mm recessed flange, drop an M5 hex nut into the open GT2 window, assemble the sliding GT2 tensioner + 624ZZ roller, and confirm motor shaft alignment & belt tensioner clearance!`,
     meta: {
       boardGroup: 'structural',
-      boardNumber: 12,
+      boardNumber: 15,
       boardLabel: 'T4 · Motor/GT2',
       boardSummary: `${params.motorName} bulkhead flange (±${tensionTravel} mm slots) + GT2 captive-nut slot + block, knob, 624ZZ roller & spacer`,
       calibratesDesc: 'Verifies motor recess clearance, shaft reach to beltPlaneX, and smooth top-knob GT2 backside tensioner action.',
       miniAssembly: subParts,
       relatedParts: [
-        { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: 'Motor pocket, 4.5 mm flange & GT2 captive M5 nut bridge' },
+        { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: `Motor pocket, ${kin.motorFlangeT.toFixed(1)} mm flange & GT2 captive M5 nut bridge` },
         { id: 'gt2_tensioner_block', label: '12a · GT2 Tensioner Block', why: 'Sliding fit & M4 idler axle capture' },
         { id: 'gt2_tensioner_knob', label: '12b · GT2 Tensioner Knob', why: 'M5 push-down tensioning action' },
         { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: '624ZZ belt roller & stepped spacer alignment' }
@@ -1690,11 +1697,13 @@ function buildTestSection5BladeGuides(params, kin) {
   const yNMaxTop = pl.backYAtTop + tolY + dyShift;
   const yDeckCenter = kin.frontCutY + dyShift;
 
-  // 1. Mini Worktable Deck Slice with EXACT 45° Beveled Top-Drop Throat Pocket!
+  // 1. Mini Worktable Deck Slice with EXACT 45° Beveled Top-Drop Throat Pocket + Inverted Tight-Mesh Waffle Grill!
   {
     const tH = kin.tableThickness;
     const zBevelBot = tH - ti.bevelH;
-    const deckHW = Math.max(24.0, ti.outerHW + 10.0);
+    const ditchD = Math.min(1.8, Math.max(1.2, tH - zBevelBot - 0.35));
+    const zDitchFloor = tH - ditchD;
+    const deckHW = Math.max(36.0, ti.outerHW + 21.5);
     const ySpan = (ti.yMax - ti.yMin);
     const inY0 = -ySpan * 0.5;
     const inY1 = +ySpan * 0.5;
@@ -1707,34 +1716,79 @@ function buildTestSection5BladeGuides(params, kin) {
     const outHW = ti.outerHW;
     const c = 3.0;
 
-    const lowerOuter = ensureCCW2D([
-      { x: -deckHW + c, y: deckY0 }, { x: deckHW - c, y: deckY0 },
-      { x: deckHW, y: deckY0 + c }, { x: deckHW, y: deckY1 - c },
-      { x: deckHW - c, y: deckY1 }, { x: slotHW + 1.5, y: deckY1 },
-      { x: slotHW, y: deckY1 - 2.0 }, { x: slotHW, y: inY1 },
-      { x: inHW, y: inY1 }, { x: inHW, y: inY0 },
-      { x: -inHW, y: inY0 }, { x: -inHW, y: inY1 },
-      { x: -slotHW, y: inY1 }, { x: -slotHW, y: deckY1 - 2.0 },
-      { x: -slotHW - 1.5, y: deckY1 }, { x: -deckHW + c, y: deckY1 },
-      { x: -deckHW, y: deckY1 - c }, { x: -deckHW, y: deckY0 + c }
-    ]);
-    const topOuter = ensureCCW2D([
-      { x: -deckHW + c, y: deckY0 }, { x: deckHW - c, y: deckY0 },
-      { x: deckHW, y: deckY0 + c }, { x: deckHW, y: deckY1 - c },
-      { x: deckHW - c, y: deckY1 }, { x: slotHW + 1.5, y: deckY1 },
-      { x: slotHW, y: deckY1 - 2.0 }, { x: slotHW, y: outY1 },
-      { x: outHW, y: outY1 }, { x: outHW, y: outY0 },
-      { x: -outHW, y: outY0 }, { x: -outHW, y: outY1 },
-      { x: -slotHW, y: outY1 }, { x: -slotHW, y: deckY1 - 2.0 },
-      { x: -slotHW - 1.5, y: deckY1 }, { x: -deckHW + c, y: deckY1 },
-      { x: -deckHW, y: deckY1 - c }, { x: -deckHW, y: deckY0 + c }
-    ]);
+    const makeDeckOuter = (u) => {
+      const hw = inHW + u * (outHW - inHW);
+      const y0 = inY0 + u * (outY0 - inY0);
+      const y1 = inY1 + u * (outY1 - inY1);
+      return ensureCCW2D([
+        { x: -deckHW + c, y: deckY0 }, { x: deckHW - c, y: deckY0 },
+        { x: deckHW, y: deckY0 + c }, { x: deckHW, y: deckY1 - c },
+        { x: deckHW - c, y: deckY1 }, { x: slotHW + 1.5, y: deckY1 },
+        { x: slotHW, y: deckY1 - 2.0 }, { x: slotHW, y: y1 },
+        { x: hw, y: y1 }, { x: hw, y: y0 },
+        { x: -hw, y: y0 }, { x: -hw, y: y1 },
+        { x: -slotHW, y: y1 }, { x: -slotHW, y: deckY1 - 2.0 },
+        { x: -slotHW - 1.5, y: deckY1 }, { x: -deckHW + c, y: deckY1 },
+        { x: -deckHW, y: deckY1 - c }, { x: -deckHW, y: deckY0 + c }
+      ]);
+    };
+    const lowerOuter = makeDeckOuter(0);
+    const topOuter = makeDeckOuter(1);
+
+    // Inverted tight-mesh 7.6 mm waffle grill (1.4 mm smooth PEI top ribs, 1.8 mm ditches, open grate behind throat!)
+    const border = 3.6;
+    const ribTopW = 1.4;
+    const ribBev = 0.35;
+    const targetPitch = 7.6;
+    const xStartHalf = ribTopW * 0.5;
+    const xMaxGrid = deckHW - border;
+    const nColsHalf = Math.max(4, Math.round((xMaxGrid - xStartHalf + ribTopW) / targetPitch));
+    const cellW = (xMaxGrid - xStartHalf - (nColsHalf - 1) * ribTopW) / nColsHalf;
+    const yMinGrid = deckY0 + border;
+    const yMaxGrid = deckY1 - border;
+    const nRowsY = Math.max(5, Math.round((yMaxGrid - yMinGrid + ribTopW) / targetPitch));
+    const cellH = (yMaxGrid - yMinGrid - (nRowsY - 1) * ribTopW) / nRowsY;
+
+    const throughCells = [];
+    const closedCells = [];
+    for (let col = 0; col < nColsHalf; col++) {
+      const x0 = xStartHalf + col * (cellW + ribTopW);
+      const x1 = x0 + cellW;
+      for (let row = 0; row < nRowsY; row++) {
+        const y0 = yMinGrid + row * (cellH + ribTopW);
+        const y1 = y0 + cellH;
+        if (x0 < outHW + 2.4 && y1 > outY0 - 2.4 && y0 < outY1 + 2.4) continue;
+        if (x0 < slotHW + 2.6 && y1 > outY1) continue;
+        const bx1 = x1 - ribBev, by0 = y0 + ribBev;
+        const isThrough = bx1 <= innerSpanHalf - 3.5 && by0 >= outY1 + 1.5;
+        const topR = ensureCCW2D([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]);
+        const botR = ensureCCW2D([
+          { x: x0 + ribBev, y: y0 + ribBev }, { x: x1 - ribBev, y: y0 + ribBev },
+          { x: x1 - ribBev, y: y1 - ribBev }, { x: x0 + ribBev, y: y1 - ribBev }
+        ]);
+        const topL = ensureCCW2D([{ x: -x1, y: y0 }, { x: -x0, y: y0 }, { x: -x0, y: y1 }, { x: -x1, y: y1 }]);
+        const botL = ensureCCW2D([
+          { x: -x1 + ribBev, y: y0 + ribBev }, { x: -x0 - ribBev, y: y0 + ribBev },
+          { x: -x0 - ribBev, y: y1 - ribBev }, { x: -x1 + ribBev, y: y1 - ribBev }
+        ]);
+        (isThrough ? throughCells : closedCells).push({ top: topR, bot: botR }, { top: topL, bot: botL });
+      }
+    }
+    const allCells = [...throughCells, ...closedCells];
 
     const mb = new ManifoldMeshBuilder();
-    mb.addTriangulatedZ(lowerOuter, [], 0, false);
+    mb.addTriangulatedZ(lowerOuter, throughCells.map(cell => cell.bot), 0, false);
     mb.addWallLoop(lowerOuter, 0, zBevelBot, false);
     addLoftWallLoop(mb, lowerOuter, topOuter, zBevelBot, tH, false);
-    mb.addTriangulatedZ(topOuter, [], tH, true);
+    for (const cell of throughCells) {
+      mb.addWallLoop(cell.bot, 0, zDitchFloor, true);
+      addLoftWallLoop(mb, cell.bot, cell.top, zDitchFloor, tH, true);
+    }
+    for (const cell of closedCells) {
+      mb.addTriangulatedZ(cell.bot, [], zDitchFloor, true);
+      addLoftWallLoop(mb, cell.bot, cell.top, zDitchFloor, tH, true);
+    }
+    mb.addTriangulatedZ(topOuter, allCells.map(cell => cell.top), tH, true);
     mb.rotateY(Math.PI);
     mb.translate(0, 0, tH);
     mb.ensureOutwardWinding();
@@ -1742,13 +1796,13 @@ function buildTestSection5BladeGuides(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't5_mini_worktable_deck',
-      name: 'Mini Beveled Worktable Deck Slice',
+      name: 'Mini Tight-Mesh Waffle-Grill Worktable Slice (45° Pocket)',
       mesh: mb,
       color: 0x64748b,
       cutawayGroup: true,
       assemblyTransform: { position: [0, yDeckCenter, standH + tH], rotation: [0, Math.PI, 0] },
       explodedOffset: [0, 0, 38],
-      printOrientationNote: 'Mirrors 02_removable_worktable 45° beveled throat pocket.'
+      printOrientationNote: 'Mirrors v1.7.0 02_removable_worktable: inverted tight 7.6 mm waffle grill (1.4 mm smooth PEI top ribs, 1.8 mm ditches, open grate behind throat) & 45° beveled throat pocket!'
     }));
   }
 
@@ -2053,10 +2107,10 @@ function buildTestSection5BladeGuides(params, kin) {
     printOrientationNote: `Structural test kit (flat on Z=0, zero supports, ~30 min). Drop the 45° throat insert into the mini beveled deck, mount 2× 624ZZ bearings on the pinch bridge, drop it into the mini saddle stand, and sweep the 55° mock blade arc through to verify zero-drag lateral pinch centering & flush kerf alignment!`,
     meta: {
       boardGroup: 'structural',
-      boardNumber: 13,
+      boardNumber: 16,
       boardLabel: 'T5 · Blade Guides',
-      boardSummary: `Mini beveled worktable deck + 45° throat insert + twin-624ZZ pinch bridge + saddle stand + 55° blade arc`,
-      calibratesDesc: 'Proves the 45° top-drop throat insert lock, sump-rim pinch bridge seating, and blade-to-bearing pinch clearance.',
+      boardSummary: `Mini anti-scratch grid deck + 45° throat insert + twin-624ZZ pinch bridge + saddle stand + 55° blade arc`,
+      calibratesDesc: 'Proves the upside-down waffle-grid worktable surface, 45° top-drop throat insert lock, sump-rim pinch bridge seating, and blade pinch clearance.',
       miniAssembly: subParts,
       relatedParts: [
         { id: 'under_table_pinch_bridge', label: '14 · Under-Table Pinch Bridge', why: 'Fixed + slotted 624ZZ pinch bearing centering' },
@@ -2281,24 +2335,40 @@ function buildTestSection6PortalSaddle(params, kin) {
     }));
   }
 
-  // 3. Real Dual-Rib Self-Sealing TPU Drain Plug (Ø10.44 mm interference ribs!) + Ref Cross-Bolt & Top-Drop Captive Nut!
+  // 3. Real Dry-Hand Tall Dual-Rib Self-Sealing TPU Drain Plug (Ø10.44 mm ribs, <= 45° support-free!) + Ref Cross-Bolt & Nut!
   {
     const mb = new ManifoldMeshBuilder();
     const dp = kin.drainPort;
-    const rRib = dp.boreR + 0.22;
-    const rCore = dp.boreR - 0.35;
-    const rNose = dp.boreR - 0.65;
-    const capR = dp.capR;
-    const plugLen = Math.max(4.4, (kin.baseFloorZ - dp.chuteZTop) - 0.2);
-    const capH = 5.6;
-    const totalPlugH = capH + plugLen;
+    const rRib = dp.boreR + 0.22;   // Ø10.44 mm interference ribs
+    const rCore = dp.boreR - 0.35;  // Ø9.30 mm flex valley
+    const rNose = dp.boreR - 0.65;  // Tapered entry nose
+    const capR = Math.min(dp.capR, 6.2);
+    const gripCapR = 5.6;           // Ø11.2 mm ergonomic dry-hand pull cap
+    const stemR = 3.8;              // Rigid 100%-wall TPU pull stem
+    const zSeatStart = 14.0;        // Compact dry-hand test stem (+17 mm above bore seat!)
+    const zSealStart = zSeatStart + 3.0;
+    const plugLen = 5.6;
+    const totalPlugH = zSealStart + plugLen;
+    // Built upside-down flat on its dry-hand top grip cap at Z=0 (all flares <= 44°, 0.0 mm² > 45°!)
     addRevolveProfile(mb, [
-      { r: 0, z: 0 }, { r: capR - 0.6, z: 0 }, { r: capR + 0.5, z: 1.0 },
-      { r: capR + 0.5, z: 2.2 }, { r: capR - 0.9, z: 3.1 }, { r: capR - 0.9, z: 4.1 },
-      { r: capR, z: 4.8 }, { r: capR, z: capH - 0.2 }, { r: rCore, z: capH },
-      { r: rCore, z: capH + 0.5 }, { r: rRib, z: capH + 1.0 }, { r: rRib, z: capH + 1.65 },
-      { r: rCore, z: capH + 2.15 }, { r: rCore, z: capH + 2.65 }, { r: rRib, z: capH + 3.15 },
-      { r: rRib, z: capH + 3.75 }, { r: rNose, z: totalPlugH }, { r: 0, z: totalPlugH }
+      { r: 0, z: 0 },
+      { r: gripCapR - 0.5, z: 0 },
+      { r: gripCapR, z: 0.6 },
+      { r: gripCapR, z: 2.5 },
+      { r: stemR, z: 4.5 },             // 42.0° dry-hand pinch waist
+      { r: stemR, z: zSeatStart - 2.6 },
+      { r: capR, z: zSeatStart },       // 42.7° seating shoulder flare
+      { r: capR, z: zSealStart - 0.2 },
+      { r: rCore, z: zSealStart },
+      { r: rCore, z: zSealStart + 0.5 },
+      { r: rRib, z: zSealStart + 1.1 }, // 43.5° rib 1 ramp
+      { r: rRib, z: zSealStart + 1.8 },
+      { r: rCore, z: zSealStart + 2.4 },
+      { r: rCore, z: zSealStart + 2.9 },
+      { r: rRib, z: zSealStart + 3.5 }, // 43.5° rib 2 ramp
+      { r: rRib, z: zSealStart + 4.2 },
+      { r: rNose, z: totalPlugH },
+      { r: 0, z: totalPlugH }
     ], { segments: 36, closedLoop: false });
     mb.ensureOutwardWinding();
     mb.shiftToBedOrigin(true);
@@ -2306,12 +2376,12 @@ function buildTestSection6PortalSaddle(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't6_drain_plug',
-      name: 'Dual-Rib Self-Sealing TPU Drain Plug (Ø10.44 mm)',
+      name: 'Dry-Hand Dual-Rib Self-Sealing TPU Drain Plug (Ø10.44 mm)',
       mesh: mb,
       color: 0xf59e0b,
-      assemblyTransform: { position: [0, drainY, totalH + capH], rotation: [Math.PI, 0, 0] },
+      assemblyTransform: { position: [0, drainY, totalH + zSealStart], rotation: [Math.PI, 0, 0] },
       explodedOffset: [0, -10, 28],
-      printOrientationNote: 'Dual Ø10.44 mm interference ribs seal 100% watertight inside the Ø10.0 mm port with zero O-ring!'
+      printOrientationNote: 'Mirrors v1.4+ dry-hand pull-stem TPU drain plug (all flares <= 44°, ZERO supports!): dual Ø10.44 mm ribs seal watertight inside Ø10.0 mm bore!'
     }));
 
     const nutH = params.boltSize >= 5.5 ? 5.0 : (params.boltSize >= 4.5 ? 4.0 : 3.2);
@@ -2354,9 +2424,9 @@ function buildTestSection6PortalSaddle(params, kin) {
     printOrientationNote: 'Structural test kit (flat on Z=0, zero supports, ~30 min). Drop an M4 hex nut from above into the captive nut slot, slide both C-frame tenon stubs straight down into the twin mortise sockets, lock with 1× M4×60 horizontal cross-bolt from the right wall, and hand-flex to verify rock-solid zero-wobble integration — plus test the Ø10 mm flush drain plug seal!',
     meta: {
       boardGroup: 'structural',
-      boardNumber: 14,
+      boardNumber: 17,
       boardLabel: 'T6 · Mortise/Drain',
-      boardSummary: 'Monolithic slotted mortise base coupon + Spine & Bridge tenon stubs + Ø10 mm drain plug',
+      boardSummary: 'Monolithic slotted mortise base coupon + Spine & Bridge tenon stubs + dry-hand Ø10 mm TPU drain plug',
       calibratesDesc: 'Verifies the integral C-frame mortise-and-tenon fit, top-drop captive M4 hex-nut slot, bridged 4.6 mm horizontal cross-bolt channel, and flush drain plug seal.',
       miniAssembly: subParts,
       relatedParts: [
@@ -2369,8 +2439,463 @@ function buildTestSection6PortalSaddle(params, kin) {
   });
 }
 
+// =========================================================================
+// T7 · Tool-Free 45° Bayonet Splash Shroud & Rear Catch-Curb Snap-Lock Kit
+// =========================================================================
+function buildTestSection7BayonetShroud(params, kin) {
+  const items = [];
+  const subParts = [];
+  const sh = kin.fullSplashShroud;
+  const bn = sh.bayonet;
+  const dropZ = sh.dropZ;
+  const [b0, b1] = kin.splashGuardBolts;
+  const thick = kin.spineThick;
+
+  const bMidY = 0.5 * (b0.y + b1.y);
+  const bMidZ = 0.5 * (b0.z + b1.z);
+  const p0 = { y: b0.y - bMidY, z: b0.z - bMidZ };
+  const p1 = { y: b1.y - bMidY, z: b1.z - bMidZ };
+
+  const uMin = Math.min(p0.y, p1.y) - 10.5;
+  const uMax = Math.max(p0.y, p1.y) + 10.5;
+  const vMin = Math.min(p0.z, p1.z) - dropZ - 8.5;
+  const vMax = Math.max(p0.z, p1.z) + 9.5;
+  const zMid = -vMin + 6.0;
+  const stubW = uMax - uMin;
+  const stubH = vMax - vMin;
+  const stubCY = 0.5 * (uMin + uMax);
+  const stubCZ = 0.5 * (vMin + vMax);
+
+  // 1. Upper-Front Spine Dual-Bayonet Stub (exact 03_cframe_drive_spine thickness & 2× 45.0° mushroom pins!)
+  {
+    const mb = new ManifoldMeshBuilder();
+    // Built in SIDE_PROFILE_NEG local coords: u = -yRel, v = zRel, w = 0 (+X bed face) -> thick (-X spine face)
+    const outer = makeRoundedRect2D(-stubCY, stubCZ, stubW, stubH, 4.0, 5);
+    const pinDisks = [p0, p1].map(pt => makeCircle2D(-pt.y, pt.z, bn.neckR, 36));
+    mb.addTriangulatedZ(outer, [], 0, false);
+    mb.addWallLoop(outer, 0, thick, false);
+    mb.addTriangulatedZ(outer, pinDisks, thick, true);
+    for (const pt of [p0, p1]) {
+      addRevolveProfile(mb, [
+        { r: bn.neckR, z: thick },
+        { r: bn.neckR, z: thick + bn.neckH },
+        { r: bn.headR, z: thick + bn.neckH + bn.flareH },
+        { r: bn.headR, z: thick + bn.totalH - bn.tipChamf },
+        { r: bn.headR - bn.tipChamf, z: thick + bn.totalH },
+        { r: 0, z: thick + bn.totalH }
+      ], { segments: 36, cx: -pt.y, cy: pt.z, closedLoop: false });
+    }
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't7_spine_bayonet_stub',
+      name: 'Spine Dual-Bayonet Pin Stub (18 mm, 2× 45° Pins)',
+      mesh: mb,
+      color: 0xb91c1c,
+      cutawayGroup: true,
+      assemblyTransform: { position: [kin.spineOuterX, 0, zMid], rotation: SIDE_PROFILE_NEG },
+      explodedOffset: [16, 0, 0],
+      printOrientationNote: 'Exact 1:1 03_cframe_drive_spine pin pitch, angle, and 45.0° mushroom bayonet profile (ZERO supports!).'
+    }));
+  }
+
+  // 2. Mating Splash Shroud Dual-Keyhole Ear Coupon (exact 06_full_splash_shroud 45.0° dovetail keyholes + engraved "DN"!)
+  {
+    const wEar = Math.max(10.5, sh.sideWallT + bn.totalH + 2.8);
+    const wKeyFlareTop = wEar - bn.neckH;
+    const wKeyFlareBot = wKeyFlareTop - (bn.slotEntryR - bn.slotNeckR);
+    const wKeyFloor = Math.max(sh.sideWallT + 1.4, wEar - (bn.totalH + 0.65));
+
+    const makeKeyholePair = (cy, cz, drop, rEntry, rNeck, halfSegs = 16, transSegs = 4) => {
+      const fullPts = [];
+      const neckPts = [];
+      const cosM = Math.max(0, Math.min(0.9999, rNeck / Math.max(1e-4, rEntry)));
+      const aM = Math.acos(cosM);
+      for (let i = 0; i <= halfSegs; i++) {
+        const a = (i / halfSegs) * Math.PI;
+        fullPts.push({ x: cy + Math.cos(a) * rEntry, y: cz + Math.sin(a) * rEntry });
+        neckPts.push({ x: cy + Math.cos(a) * rNeck,  y: cz + Math.sin(a) * rNeck });
+      }
+      for (let i = 0; i < transSegs; i++) {
+        const a = (Math.PI - aM) + (i / transSegs) * aM;
+        const y = (cz - drop) + Math.sin(a) * rEntry;
+        fullPts.push({ x: cy - rEntry, y });
+        neckPts.push({ x: cy + Math.cos(a) * rEntry, y });
+      }
+      for (let i = 0; i <= halfSegs; i++) {
+        const a = Math.PI + (i / halfSegs) * Math.PI;
+        const pt = { x: cy + Math.cos(a) * rEntry, y: (cz - drop) + Math.sin(a) * rEntry };
+        fullPts.push(pt);
+        neckPts.push({ x: pt.x, y: pt.y });
+      }
+      for (let i = 1; i <= transSegs; i++) {
+        const a = (i / transSegs) * aM;
+        const y = (cz - drop) + Math.sin(a) * rEntry;
+        fullPts.push({ x: cy + rEntry, y });
+        neckPts.push({ x: cy + Math.cos(a) * rEntry, y });
+      }
+      return { full: ensureCCW2D(fullPts), neck: ensureCCW2D(neckPts) };
+    };
+
+    const earOuter = makeRoundedRect2D(stubCY, stubCZ, stubW, stubH, 4.0, 5);
+    const keyPairs = [p0, p1].map(pt => makeKeyholePair(pt.y, pt.z, dropZ, bn.slotEntryR, bn.slotNeckR, 16, 4));
+    const dnLoops = buildStencilTextLoops('DN', stubCY, stubCZ, 2.6, 3.8, 0.58, 0.50, 0, false);
+
+    const mb = new ManifoldMeshBuilder();
+    mb.addTriangulatedZ(earOuter, dnLoops, 0, false);
+    if (dnLoops.length > 0) addEngravedStencilPockets(mb, dnLoops, 0, 0.55, false);
+    mb.addWallLoop(earOuter, 0, wEar, false);
+    mb.addTriangulatedZ(earOuter, keyPairs.map(kp => kp.neck), wEar, true);
+    for (const kp of keyPairs) {
+      mb.addTriangulatedZ(kp.full, [], wKeyFloor, true);
+      mb.addWallLoop(kp.full, wKeyFloor, wKeyFlareBot, true);
+      addLoftWallLoop(mb, kp.full, kp.neck, wKeyFlareBot, wKeyFlareTop, true);
+      mb.addWallLoop(kp.neck, wKeyFlareTop, wEar, true);
+    }
+    mb.ensureOutwardWinding();
+    items.push(mb);
+
+    subParts.push(makeKitSubPart({
+      id: 't7_shroud_ear_coupon',
+      name: 'Shroud Dual-Keyhole Ear Coupon (45° Dovetail Lock)',
+      mesh: mb,
+      color: 0x334155,
+      assemblyTransform: { position: [kin.spineInnerX - 0.15 - wEar, 0, zMid], rotation: SIDE_PROFILE_POS },
+      explodedOffset: [-28, 0, 14],
+      printOrientationNote: 'Hold +6.0 mm high, push straight RIGHT (+X) onto both pins, and slide DOWN 6.0 mm to feel the 45° wedge-lock!'
+    }));
+  }
+
+  // 3. Rear-Deck 3.6 mm Catch Curb + Sloped Drain Ramp Coupon & Mating Shroud Rear Boot Lip!
+  {
+    const curb = kin.rearSumpDams.rearCurb;
+    const curbH = curb.height || 3.6;
+    const curbBev = curb.bevel || 0.5;
+    const deckH = 5.0;
+    const deckYOffset = 46.0;
+
+    // 3a. Sump Rear-Deck Curb & Drain Ramp Slice
+    const deckOuter = makeRoundedRect2D(0, 0, 32.0, 28.0, 2.5, 4);
+    const curbBot = ensureCCW2D([
+      { x: -12.0, y: 4.45 }, { x: 12.0, y: 4.45 },
+      { x: 12.0, y: 7.45 }, { x: -12.0, y: 7.45 }
+    ]);
+    const curbTop = ensureCCW2D([
+      { x: -12.0 + curbBev, y: 4.45 + curbBev }, { x: 12.0 - curbBev, y: 4.45 + curbBev },
+      { x: 12.0 - curbBev, y: 7.45 - curbBev }, { x: -12.0 + curbBev, y: 7.45 - curbBev }
+    ]);
+    const rampBot = ensureCCW2D([
+      { x: -7.5, y: -11.5 }, { x: 7.5, y: -11.5 },
+      { x: 7.5, y: 0.2 }, { x: -7.5, y: 0.2 }
+    ]);
+    const dMb = new ManifoldMeshBuilder();
+    dMb.addTriangulatedZ(deckOuter, [], 0, false);
+    dMb.addWallLoop(deckOuter, 0, deckH, false);
+    addLoftWallLoop(dMb, curbBot, curbTop, deckH, deckH + curbH, false);
+    dMb.addTriangulatedZ(curbTop, [], deckH + curbH, true);
+    // Sloped sump-return ramp (0.8 mm front -> 5.5 mm rear, strictly inside shroud -X side cheek!)
+    const r0 = dMb.addVertex(-7.5, -11.5, deckH);
+    const r1 = dMb.addVertex(7.5, -11.5, deckH);
+    const r2 = dMb.addVertex(7.5, 0.2, deckH);
+    const r3 = dMb.addVertex(-7.5, 0.2, deckH);
+    const rt0 = dMb.addVertex(-7.0, -11.5, deckH + 0.8);
+    const rt1 = dMb.addVertex(7.0, -11.5, deckH + 0.8);
+    const rt2 = dMb.addVertex(7.0, -0.3, deckH + 5.5);
+    const rt3 = dMb.addVertex(-7.0, -0.3, deckH + 5.5);
+    dMb.addQuadIdx(r0, r1, rt1, rt0);
+    dMb.addQuadIdx(r1, r2, rt2, rt1);
+    dMb.addQuadIdx(r2, r3, rt3, rt2);
+    dMb.addQuadIdx(r3, r0, rt0, rt3);
+    dMb.addQuadIdx(rt0, rt1, rt2, rt3);
+    dMb.addTriangulatedZ(deckOuter, [curbBot, rampBot], deckH, true);
+    dMb.ensureOutwardWinding();
+    items.push(dMb);
+
+    subParts.push(makeKitSubPart({
+      id: 't7_rear_curb_deck_coupon',
+      name: `Rear-Deck ${curbH.toFixed(1)} mm Catch Curb & Drain Ramp Coupon`,
+      mesh: dMb,
+      color: 0xe2e8f0,
+      assemblyTransform: { position: [0, deckYOffset, 0], rotation: [0, 0, 0] },
+      explodedOffset: [0, 8, -10],
+      printOrientationNote: 'Mirrors 01_water_sump_base rear catch curb (3.6 mm) & forward-sloping sump-return drain ramp.'
+    }));
+
+    // 3b. Matching Shroud Rear Boot L-Lip Coupon (prints flat on -X side cheek, exact 0.45 mm curb gap & 0.5 mm deck gap!)
+    const bootW = 22.0;
+    const bootWallT = sh.wallT;
+    const bootSideT = sh.sideWallT;
+    const bootH = 14.0;
+    const bootSplitX = 4.0 - bootWallT;
+    // Include exact split vertices at bootSplitX on y=0 & y=bootH so bootFrontFace & bootRearWall share 100% manifold edges!
+    const bootSidePoly = ensureCCW2D([
+      { x: -5.0, y: 0 }, { x: bootSplitX, y: 0 }, { x: 4.0, y: 0 },
+      { x: 4.0, y: bootH }, { x: bootSplitX, y: bootH }, { x: -5.0, y: bootH }
+    ]);
+    const bootRearWall = ensureCCW2D([
+      { x: bootSplitX, y: 0 }, { x: 4.0, y: 0 }, { x: 4.0, y: bootH }, { x: bootSplitX, y: bootH }
+    ]);
+    const bootFrontFace = ensureCCW2D([
+      { x: -5.0, y: 0 }, { x: bootSplitX, y: 0 }, { x: bootSplitX, y: bootH }, { x: -5.0, y: bootH }
+    ]);
+    const bMb = new ManifoldMeshBuilder();
+    bMb.addTriangulatedZ(bootSidePoly, [], 0, false);
+    bMb.addWallLoop(bootSidePoly, 0, bootSideT, false);
+    bMb.addTriangulatedZ(bootFrontFace, [], bootSideT, true);
+    bMb.addWallLoop(bootRearWall, bootSideT, bootW, false);
+    bMb.addTriangulatedZ(bootRearWall, [], bootW, true);
+    bMb.ensureOutwardWinding();
+    items.push(bMb);
+
+    subParts.push(makeKitSubPart({
+      id: 't7_shroud_boot_coupon',
+      name: 'Shroud Rear Lower Boot Lip Coupon (0.45 mm Curb Fit)',
+      mesh: bMb,
+      color: 0x475569,
+      assemblyTransform: { position: [-bootW * 0.5, deckYOffset, deckH + 0.5], rotation: SIDE_PROFILE_POS },
+      explodedOffset: [-22, 8, 14],
+      printOrientationNote: 'Drops into the 3.6 mm rear catch curb with 0.45 mm gap and clears cleanly over it at +6.0 mm lift!'
+    }));
+  }
+
+  const plateMb = packTestKitPlate(items, 6.0, 148.0);
+
+  return createPart({
+    id: 'test_section_bayonet_shroud',
+    name: 'Test T7: Tool-Free 45° Bayonet Shroud & Rear Catch-Curb Kit',
+    category: 'test-sections',
+    filename: 'test_07_bayonet_shroud_lock_kit.stl',
+    mesh: plateMb,
+    printable: true,
+    qty: 1,
+    color: 0xf97316,
+    roughness: 0.36,
+    metalness: 0.14,
+    assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+    explodedOffset: [0, 0, 0],
+    printOrientationNote: `Structural test kit (flat on Z=0, ZERO supports — 0.0 mm² > 45°, ~25 min). Hold the dual-keyhole ear +${dropZ.toFixed(0)} mm high, push straight RIGHT onto the spine stub's 2 mushroom bayonet pins, and slide DOWN ${dropZ.toFixed(0)} mm to verify 1-hand wedge-lock engagement with zero tools — plus check the rear boot's 0.45 mm registration inside the 3.6 mm deck catch curb!`,
+    meta: {
+      boardGroup: 'structural',
+      boardNumber: 18,
+      boardLabel: 'T7 · Bayonet Lock',
+      boardSummary: `Dual 45° spine bayonet stub + mating dual-keyhole shroud ear (${dropZ.toFixed(0)} mm drop) + 3.6 mm rear curb & boot coupon`,
+      calibratesDesc: 'Physically verifies dual-pin bayonet alignment, 45° dovetail self-tightening feel, and rear catch-curb lift clearance before printing the full spine & shroud.',
+      miniAssembly: subParts,
+      relatedParts: [
+        { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: '2× integral 45° mushroom bayonet pins' },
+        { id: 'upper_splash_hood', label: '06 · Full Inside-C Splash Shroud', why: '2× decoupled 45° keyhole pockets & rear boot lip' },
+        { id: 'housing_sump_base', label: '01 · Waterproof Sump Base', why: '3.6 mm rear-deck catch curb & sloped sump-return drain ramp' }
+      ]
+    }
+  });
+}
+
+// =========================================================================
+// T8 · Lowered Motor Rear Cradle, 45° Interlocking Clamp Strap & Deck Track Kit
+// =========================================================================
+function buildTestSection8MotorCradle(params, kin) {
+  const items = [];
+  const subParts = [];
+  const mc = kin.motorCradle;
+  const mt = mc.track;
+  const deckH = 10.0;
+  const zMotorRel = kin.motorZ - kin.tableBottomZ;
+  const boltDY = mc.boltOffsetY;
+  const capW = mc.widthX;
+
+  // 1. Reuse exact 1:1 11_motor_rear_cradle & 11b_motor_clamp_strap meshes from buildMotorMount (zero drift!)
+  const motorParts = buildMotorMount(params, kin);
+  const realCradle = motorParts.find(p => p.id === 'motor_rear_cradle');
+  const realStrap = motorParts.find(p => p.id === 'motor_clamp_strap');
+
+  const cradleMb = new ManifoldMeshBuilder();
+  cradleMb.appendTransformed(realCradle.mesh, 0, 0, 0);
+  cradleMb.ensureOutwardWinding();
+  items.push(cradleMb);
+
+  subParts.push(makeKitSubPart({
+    id: 't8_motor_cradle',
+    name: `${params.motorName} Lowered Rear Support Cradle (1:1)`,
+    mesh: cradleMb,
+    color: 0xb91c1c,
+    assemblyTransform: { position: [0, 0, deckH], rotation: [0, 0, 0] },
+    explodedOffset: [0, 0, 18],
+    printOrientationNote: 'Exact 1:1 11_motor_rear_cradle.stl — prints upright flat on Z=0 with underside 45° V-track groove & captive M4 nut pockets.'
+  }));
+
+  const strapMb = new ManifoldMeshBuilder();
+  strapMb.appendTransformed(realStrap.mesh, 0, 0, 0);
+  strapMb.ensureOutwardWinding();
+  items.push(strapMb);
+
+  subParts.push(makeKitSubPart({
+    id: 't8_motor_clamp_strap',
+    name: `${params.motorName} 45° Interlocking Top Clamp Strap (1:1)`,
+    mesh: strapMb,
+    color: 0xdc2626,
+    assemblyTransform: { position: [-capW * 0.5, 0, deckH - kin.tableBottomZ], rotation: SIDE_PROFILE_POS },
+    explodedOffset: [0, 0, 52],
+    printOrientationNote: 'Exact 1:1 11b_motor_clamp_strap.stl — notched ear ends drop into cradle 45° X-centering teeth with zero drift.'
+  }));
+
+  // 2. Mini Dry Rear-Deck Slide-Track Coupon (exact 45° raised V-rail + 2× underside captive M4 deck-nut pockets!)
+  {
+    const halfW = mc.earHalfX + 4.5;
+    const deckHalfLen = Math.max(boltDY + 10.0, 36.0);
+    const deckOuter = makeRoundedRect2D(0, 0, halfW * 2, deckHalfLen * 2, 3.0, 4);
+    // Exact 1:1 raised 45° V-rail length matching 01_water_sump_base (clears cradle groove ends across ±3 mm travel!)
+    const railHalfLen = Math.min(deckHalfLen - 3.0, 0.5 * (mt.railMaxY - mt.railMinY));
+    const railMinY = -railHalfLen;
+    const railMaxY = +railHalfLen;
+    const railEndCh = mt.railHeight * 0.65;
+
+    const railBotPoly = ensureCCW2D([
+      { x: -mt.railBotHalfW, y: railMinY }, { x: +mt.railBotHalfW, y: railMinY },
+      { x: +mt.railBotHalfW, y: railMaxY }, { x: -mt.railBotHalfW, y: railMaxY }
+    ]);
+    const railTopPoly = ensureCCW2D([
+      { x: -mt.railTopHalfW, y: railMinY + railEndCh }, { x: +mt.railTopHalfW, y: railMinY + railEndCh },
+      { x: +mt.railTopHalfW, y: railMaxY - railEndCh }, { x: -mt.railTopHalfW, y: railMaxY - railEndCh }
+    ]);
+
+    const boltHoles = [
+      makeCircle2D(-mc.earOffsetX, 0, kin.boltHoleR, 24),
+      makeCircle2D(+mc.earOffsetX, 0, kin.boltHoleR, 24)
+    ];
+    const nutPockets = [
+      makeHex2D(-mc.earOffsetX, 0, kin.boltHexAF),
+      makeHex2D(+mc.earOffsetX, 0, kin.boltHexAF)
+    ];
+    const nutDepth = 4.0;
+
+    const dMb = new ManifoldMeshBuilder();
+    dMb.addTriangulatedZ(deckOuter, nutPockets, 0, false);
+    dMb.addWallLoop(deckOuter, 0, deckH, false);
+    nutPockets.forEach((np, i) => {
+      dMb.addWallLoop(np, 0, nutDepth, true);
+      dMb.addTriangulatedZ(np, [boltHoles[i]], nutDepth, false);
+      dMb.addWallLoop(boltHoles[i], nutDepth, deckH, true);
+    });
+    addLoftWallLoop(dMb, railBotPoly, railTopPoly, deckH, deckH + mt.railHeight, false);
+    dMb.addTriangulatedZ(railTopPoly, [], deckH + mt.railHeight, true);
+    dMb.addTriangulatedZ(deckOuter, [...boltHoles, railBotPoly], deckH, true);
+    dMb.ensureOutwardWinding();
+    items.push(dMb);
+
+    subParts.push(makeKitSubPart({
+      id: 't8_deck_track_coupon',
+      name: 'Rear-Deck 45° Anti-Skew V-Track Coupon (2× M4 Nut Pockets)',
+      mesh: dMb,
+      color: 0xe2e8f0,
+      cutawayGroup: true,
+      assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+      explodedOffset: [0, 0, -14],
+      printOrientationNote: 'Mirrors 01_water_sump_base raised 45° V-rail & underside M4 deck-nut pockets; slide the cradle ±3 mm along Y to test zero-skew travel!'
+    }));
+  }
+
+  // 3. Reference Hardware: Active Motor Tail + 2× Unified M4×20 Clamp Bolts/Nuts + 2× M4×20 Deck Bolts/Nuts!
+  {
+    const motorLen = 40.0;
+    const mMb = new ManifoldMeshBuilder();
+    addCylinder(mMb, 0, 0, -motorLen * 0.5, motorLen * 0.5, params.motorOD * 0.5, 36, 1.2, 1.2);
+    mMb.ensureOutwardWinding();
+    subParts.push(makeKitSubPart({
+      id: 't8_ref_motor_tail',
+      name: `Ref ${params.motorName} Tail Section (Ø${params.motorOD} mm)`,
+      mesh: mMb,
+      printable: false,
+      color: 0x94a3b8,
+      assemblyTransform: { position: [0, 0, deckH + zMotorRel], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [0, 0, 34]
+    }));
+
+    const clampBoltZTop = deckH + zMotorRel + 1.5 + 0.4 + 6.0 + 0.1;
+    const clampNutZ = deckH + Math.max(zMotorRel - params.motorOD * 0.5 + 4.5, zMotorRel + 1.5 - 12.0) + 0.15;
+    const boltM4 = makeRefHexBoltMesh(params.boltSize, 20.0, kin.boltHexAF - 0.3, params.boltSize * 0.72);
+    const nutM4 = makeRefHexNutMesh(params.boltSize, kin.boltHexAF - 0.3, params.boltSize * 0.8);
+
+    [-boltDY, +boltDY].forEach((by, idx) => {
+      const side = idx === 0 ? 'Front' : 'Rear';
+      subParts.push(makeKitSubPart({
+        id: `t8_ref_clamp_bolt_${idx}`,
+        name: `Ref ${side} M${Math.round(params.boltSize)}×20 Motor Clamp Bolt`,
+        mesh: boltM4,
+        printable: false,
+        color: 0xcbd5e1,
+        assemblyTransform: { position: [0, by, clampBoltZTop], rotation: [Math.PI, 0, 0] },
+        explodedOffset: [0, by * 0.25, 76]
+      }));
+      subParts.push(makeKitSubPart({
+        id: `t8_ref_clamp_nut_${idx}`,
+        name: `Ref ${side} Captive M${Math.round(params.boltSize)} Clamp Nut`,
+        mesh: nutM4,
+        printable: false,
+        color: 0x64748b,
+        // Rotated 30° around Z so hex flats align parallel to ±X anti-rotation pocket walls!
+        assemblyTransform: { position: [0, by, clampNutZ], rotation: [0, 0, Math.PI / 6] },
+        explodedOffset: [0, idx === 0 ? -24 : 24, 18]
+      }));
+    });
+
+    [-mc.earOffsetX, +mc.earOffsetX].forEach((bx, idx) => {
+      const side = idx === 0 ? 'Left' : 'Right';
+      subParts.push(makeKitSubPart({
+        id: `t8_ref_deck_bolt_${idx}`,
+        name: `Ref ${side} M${Math.round(params.boltSize)}×20 Deck Track Bolt`,
+        mesh: boltM4,
+        printable: false,
+        color: 0xa6cef2,
+        assemblyTransform: { position: [bx, 0, deckH + 5.8 + 0.1], rotation: [Math.PI, 0, 0] },
+        explodedOffset: [bx * 0.3, 0, 38]
+      }));
+      subParts.push(makeKitSubPart({
+        id: `t8_ref_deck_nut_${idx}`,
+        name: `Ref ${side} Underside M${Math.round(params.boltSize)} Deck Nut`,
+        mesh: nutM4,
+        printable: false,
+        color: 0x607b96,
+        assemblyTransform: { position: [bx, 0, 0.5], rotation: [0, 0, 0] },
+        explodedOffset: [bx * 0.3, 0, -32]
+      }));
+    });
+  }
+
+  const plateMb = packTestKitPlate(items, 6.0, 155.0);
+
+  return createPart({
+    id: 'test_section_motor_cradle_track',
+    name: `Test T8: Lowered ${params.motorName} Cradle, 45° Clamp Strap & Deck Track Kit`,
+    category: 'test-sections',
+    filename: 'test_08_motor_cradle_track_kit.stl',
+    mesh: plateMb,
+    printable: true,
+    qty: 1,
+    color: 0xef4444,
+    roughness: 0.36,
+    metalness: 0.14,
+    assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+    explodedOffset: [0, 0, 0],
+    printOrientationNote: `Structural test kit (flat on Z=0, ZERO supports, ~45 min — uses 1:1 reusable production 11_motor_rear_cradle & 11b_motor_clamp_strap!). Slide the cradle onto the 45° deck V-track coupon, load 2× M4 nuts into the cradle side pockets, drop your ${params.motorName} motor & top clamp strap into the 45° X-centering teeth, and tighten 4× unified M4×20 bolts to verify zero-skew sliding & rock-solid motor clamping!`,
+    meta: {
+      boardGroup: 'structural',
+      boardNumber: 19,
+      boardLabel: 'T8 · Motor Cradle',
+      boardSummary: `Reusable 1:1 ${params.motorName} rear cradle + 45° interlocking clamp strap + rear-deck V-track coupon (4× M4×20)`,
+      calibratesDesc: 'Proves the 45° deck V-track slide clearance, side-entry captive M4 nut bridge steps, 45° clamp-strap X-centering teeth, and motor OD compression fit.',
+      miniAssembly: subParts,
+      relatedParts: [
+        { id: 'motor_rear_cradle', label: '11 · Lowered Motor Rear Cradle', why: '1:1 V-groove track slide, ear gussets & side-entry M4 nut pockets' },
+        { id: 'motor_clamp_strap', label: '11b · Interlocking Top Clamp Strap', why: '1:1 45° trapezoidal X-centering interlock teeth & 0.4 mm clamp gap' },
+        { id: 'housing_sump_base', label: '01 · Waterproof Sump Base', why: 'Dry rear-deck raised 45° anti-skew V-track rail & deck nut pockets' }
+      ]
+    }
+  });
+}
+
 /**
- * Builds all 6 Ring Saw Structural Test Sections (each with flat print plate + interactive 3D mini-assembly).
+ * Builds all 8 Ring Saw Structural Test Sections (each with flat print plate + interactive 3D mini-assembly).
  */
 export function buildRingSawTestSections(params, kin) {
   return [
@@ -2379,6 +2904,8 @@ export function buildRingSawTestSections(params, kin) {
     buildTestSection3DriveShaft(params, kin),
     buildTestSection4MotorAndGt2(params, kin),
     buildTestSection5BladeGuides(params, kin),
-    buildTestSection6PortalSaddle(params, kin)
+    buildTestSection6PortalSaddle(params, kin),
+    buildTestSection7BayonetShroud(params, kin),
+    buildTestSection8MotorCradle(params, kin)
   ];
 }

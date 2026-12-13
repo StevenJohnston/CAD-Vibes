@@ -624,10 +624,10 @@ export function buildFasteners(params, kin) {
       ));
     });
 
-    // 7d. 2x Top Motor Clamp Strap Bolts + 2x Captive Hex Nuts inside upright 11_motor_rear_cradle (flats along X!)
+    // 7d. 2x Top Motor Clamp Strap Bolts (unified M4×20!) + 2x Captive Hex Nuts inside lowered 11_motor_rear_cradle
     const mc = kin.motorCradle;
     const zStrapTop = kin.motorZ + 1.5 + 0.4 + 6.0;
-    const zStrapNutBot = Math.max(zTop + 4.0, (kin.motorZ + 1.5) - 15.0);
+    const zStrapNutBot = Math.max(zTop + 15.6, (kin.motorZ + 1.5) - 12.0);
     const strapBoltLen = Math.ceil(((zStrapTop - zStrapNutBot) + 1.5) / 5) * 5;
     const strapBoltMesh = buildHexBoltMesh(bDia, strapBoltLen, { hexRot: 0 });
     const strapNutMesh = buildNutMesh(bDia, { nyloc: false, hexRot: Math.PI / 6 });
@@ -653,38 +653,9 @@ export function buildFasteners(params, kin) {
   }
 
   // =========================================================================
-  // 8. 2x Front Splash Guard Mounting Hex Bolts + 2x Captive Hex Nuts (Optional)
-  //    Seated in spine's outer +X captive hex pockets at wCore1 so short M4×20 bolts fit cleanly!
+  // 8. (ZERO Fasteners for 06_full_splash_shroud.stl — 100% tool-free slot-in
+  //    & slide-down 45° mushroom bayonet lock!)
   // =========================================================================
-  if (params.includeSplashHood) {
-    const bDia = params.boltSize;
-    const spec = getMetricSpec(bDia);
-    const xHeadSeat = kin.spineInnerX - kin.splashGuardWallT; // Outer -X face of reinforced splash guard mounting ear
-    const xNutSeat = kin.spineInnerX + kin.wCore1;
-    const shankLen = (xNutSeat + spec.nutH + 1.2) - xHeadSeat;
-    const boltMesh = buildHexBoltMesh(bDia, shankLen, { hexRot: Math.PI / 6 });
-    const nutMesh = buildNutMesh(bDia, { nyloc: false, hexRot: Math.PI / 6 });
-
-    kin.splashGuardBolts.forEach((b, idx) => {
-      parts.push(makeBoltPart(
-        `ref_splash_guard_bolt_${idx + 1}`,
-        `Splash Guard Mount Hex Bolt #${idx + 1} (M${Math.round(bDia)}×${Math.ceil(shankLen / 5) * 5})`,
-        boltMesh,
-        [xHeadSeat, b.y, b.z],
-        ROT_POS_X,
-        [-42, -46, 46]
-      ));
-
-      parts.push(makeNutPart(
-        `ref_splash_guard_nut_${idx + 1}`,
-        `Splash Guard Captive Hex Nut #${idx + 1} (M${Math.round(bDia)})`,
-        nutMesh,
-        [xNutSeat, b.y, b.z],
-        ROT_POS_X,
-        [56, -12, 34]
-      ));
-    });
-  }
 
   // =========================================================================
   // 9. 3x Bolted Belt Safety Cover Mounting Hex Bolts + 3x Flush Captive Hex Nuts (Optional)

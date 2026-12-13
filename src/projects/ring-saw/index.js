@@ -19,7 +19,7 @@ import { buildRingSawAssembly } from './assembly.js';
 
 export const ringSawProject = {
   id: 'ring-saw',
-  version: '1.4.0',
+  version: '1.7.0',
   name: 'Stained Glass Ring Saw',
   shortName: 'Ring Saw',
   subtitle: 'Parametric 3D-Printable Mechanical Assembly (Z-up mm)',

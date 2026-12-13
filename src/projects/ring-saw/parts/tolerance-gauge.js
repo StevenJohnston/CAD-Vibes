@@ -1,20 +1,22 @@
 /**
  * Modular Multi-Step 3D-Printer Tolerance Calibration Board Suite.
  *
- * Seven independent, standalone, support-free calibration boards (each exported as its own
+ * Eleven independent, standalone, support-free calibration boards (each exported as its own
  * watertight STL flat on Z=0). Every board provides multi-step tolerance sweeps (never single-size
  * test pieces) and is designed to be reusable across general mechanical 3D prints while mapping
  * directly to the Ring Saw parts it calibrates:
  *
- *   Board 1: Main Bearing & Shaft Bore Gauge (5-step outer-race pockets + 5-step shaft bores)
- *   Board 2: Metric Bolt & Hex-Nut Tolerance Matrix (M3–M6 × 5 stepped bore & hex-nut clearances)
- *   Board 3: Sliding Fit Channels & Peg-in-Hole Gauge (5 channels + 5 Ø8 bores + Dual Test Key)
- *   Board 4: Small Bearing (624ZZ) & Male Axle Bushing Pin Gauge (5 female pockets + 5 male posts)
- *   Board 5: Thin Walls & Precision Slot / Kerf Gauge (6 standing ribs + 6 through-slots)
- *   Board 6: Bridges, Overhangs & Horiz. Bore Droop Gauge (5 horiz. M4 bores + 3 bridges + 4 overhangs)
- *   Board 7: Belt (GT2), Thin-Wall V-Tire & Motor Shaft Gauge (5 shaft bores + 3 GT2 pulleys + 3 V-tires)
- *   Board 8: Printable Mock Diamond Ring Blade (dry-fit check before mounting real blade)
- *   Board 9: Bearing Snap-Fit Retention Lip Gauge (5× main bearing + 5× 624ZZ thin-rim snap cups)
+ *   Board  1: Main Bearing & Shaft Bore Gauge (5-step outer-race pockets + 5-step shaft bores)
+ *   Board  2: Metric Bolt & Hex-Nut Tolerance Matrix (M3–M6 × 5 stepped bore & hex-nut clearances)
+ *   Board  3: Sliding Fit Channels & Peg-in-Hole Gauge (5 channels + 5 Ø8 bores + Dual Test Key)
+ *   Board  4: Small Bearing (624ZZ) & Male Axle Bushing Pin Gauge (5 female pockets + 5 male posts)
+ *   Board  5: Precision Slot / Kerf Gauge (6 XY slots + 6 Z-axis bridged slots)
+ *   Board  6: Bridges, Overhangs & Horiz. Bore Droop Gauge (5 horiz. M4 bores + 3 bridges + 4 overhangs)
+ *   Board  7: Belt (GT2), Thin-Wall V-Tire & Motor Shaft Gauge (5 shaft bores + 3 45°-flange GT2 pulleys + 3 V-tires)
+ *   Board  8: Printable Mock Diamond Ring Blade (dry-fit check before mounting real blade)
+ *   Board  9: Bearing Snap-Fit Retention Lip Gauge (5× main bearing + 5× 624ZZ thin-rim snap cups)
+ *   Board 10: 45° Mushroom Bayonet & Self-Tightening Keyhole Fit Gauge (5 stepped keyholes + companion bayonet pin)
+ *   Board 11: Worktable Anti-Scratch Grid Bridging & TPU Drain Seal Gauge (3 grid channel widths + 4 Ø10 bores + TPU plug)
  */
 
 import { ManifoldMeshBuilder } from '../../../cad/mesh-builder.js';
@@ -23,6 +25,7 @@ import {
   makeCircle2D,
   makeHex2D,
   makeRect2D,
+  makeSlot2D,
   makeGt2PulleyRing2D
 } from '../../../cad/geom2d.js';
 import {
@@ -155,7 +158,8 @@ function buildBoard1MainBearing(params) {
         { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: 'Dual rear drive bearing housing pockets' },
         { id: 'belt_idler_p1', label: '09a–h · Smooth Belt Idler Pulleys', why: '8× main bearing press-fit pockets (P1–P8)' },
         { id: 'primary_belt_drive_pulley', label: '07 · Primary Drive Pulley', why: `Ø${bearingID} mm main drive-shaft bore fit` },
-        { id: 'driven_gt2_pulley', label: '08 · 60T Driven GT2 Pulley', why: `Ø${bearingID} mm driven pulley shaft bore fit` }
+        { id: 'driven_gt2_pulley', label: '08 · 60T Driven GT2 Pulley', why: `Ø${bearingID} mm driven pulley shaft bore fit` },
+        { id: 'main_drive_shaft', label: '08e · Printed Main Drive Shaft', why: `Horizontal ABS-GF shaft OD tuned to slide cleanly through ${params.bearingName} inner races` }
       ]
     }
   });
@@ -253,7 +257,7 @@ function buildBoard2MetricHardware() {
         { id: 'gt2_tensioner_knob', label: '12b · GT2 Tensioner Knob', why: 'Captive M5 hex bolt-head socket inside knob' },
         { id: 'under_table_pinch_bridge', label: '14 · Under-Table Pinch Bridge', why: 'M4 pinch-bearing bores & anti-spin hex traps' },
         { id: 'stabilizer_lock_knob', label: '15c · Stabilizer Lock Knob', why: 'M4 lock-knob captive hex pocket' },
-        { id: 'upper_splash_hood', label: '06 · Front Splash Guard', why: 'M4 through-bolt mounting holes' }
+        { id: 'motor_rear_cradle', label: '11 · Lowered Motor Rear Cradle', why: 'Side-entry captive M4 clamp-nut pockets & deck bolts' }
       ]
     }
   });
@@ -492,6 +496,7 @@ function buildBoard4MiniBearingsAndPins(params) {
       boardSummary: `5-step 624ZZ (Ø13 mm) sockets (+0.04 → +0.22 mm) + 5-step Ø${pinNomDia} mm standing male bushing pins (-0.04 → -0.22 mm)`,
       calibratesDesc: `Compares small-bore female bearing shrinkage (624ZZ) against outer-perimeter male expansion for printed Ø${pinNomDia}→M4 idler bushings.`,
       relatedParts: [
+        { id: 'main_drive_shaft', label: '08e · Printed Main Drive Shaft', why: `Printed Ø${pinNomDia} mm shaft outer-perimeter undersize for 3× ${params.bearingName} inner races` },
         { id: 'idler_bushing_1', label: '10a · Printed Idler Bushings', why: `Stepped Ø${pinNomDia}→M4 plastic barrels pressed into steel bearing inner races` },
         { id: 'vguide_roller_1', label: '17a–d · Plastic V-Groove Guides', why: '3× 624ZZ inner blade-guide bearing pockets' },
         { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: '624ZZ backside tensioner bearing pocket' },
@@ -710,7 +715,7 @@ function buildBoard6BridgesAndOverhangs() {
         { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: 'Bridged M5 leadscrew channels & captive nut windows' },
         { id: 'upper_tensioner_block', label: '04 · Primary Tensioner Block', why: 'Bridged side T-pocket roof for M5 bolt head' },
         { id: 'housing_sump_base', label: '01 · Waterproof Sump Base', why: 'Horizontal drain port & deck overhang geometry' },
-        { id: 'upper_splash_hood', label: '06 · Front Splash Guard', why: 'Curved support-free overhang contour' },
+        { id: 'upper_splash_hood', label: '06 · Full Inside-C Splash Shroud', why: '45° self-tightening bayonet keyhole pockets & curved visor' },
         { id: 'motor_rear_cradle', label: '11 · Rear Motor Cradle', why: 'Overhanging motor cradle saddle ribs' }
       ]
     }
@@ -718,7 +723,8 @@ function buildBoard6BridgesAndOverhangs() {
 }
 
 /**
- * Helper: Watertight 24T Gates 2GT test pulley with configurable inward tooth clearance & 1/2/3 top-flange index dimples.
+ * Helper: Support-free watertight 24T Gates 2GT test pulley with 45° self-supporting top flange,
+ * configurable inward tooth clearance, & 1/2/3 top-flange index dimples (0.0 mm² flat overhang!).
  */
 function buildSteppedGt2TestPulley(boreR, toothClearanceMm, toothDepthMm, dotCount) {
   const teeth = 24;
@@ -728,9 +734,14 @@ function buildSteppedGt2TestPulley(boreR, toothClearanceMm, toothDepthMm, dotCou
   const flangeThick = 1.6;
   const pitchR = (teeth * pitch) / (Math.PI * 2);
   const nominalOuterR = pitchR - 0.254;
+  const tipTrim = Math.max(-0.04, toothClearanceMm * 0.35);
+  const outerToothR = nominalOuterR - tipTrim;
   const flangeR = nominalOuterR + 2.0;
+  const topBevelH = Math.max(2.1, flangeR - outerToothR + 0.1); // Exact <= 45° flare matching production 07/08 pulleys!
+  const topRimH = 0.85;
 
   const flangePoly = makeCircle2D(0, 0, flangeR, 48);
+  const tipCircle = makeCircle2D(0, 0, outerToothR + 0.04, 48);
   const teethPoly = makeGt2PulleyRing2D(0, 0, teeth, pitch, {
     toothDepth,
     toothClearance: toothClearanceMm
@@ -752,16 +763,22 @@ function buildSteppedGt2TestPulley(boreR, toothClearanceMm, toothDepthMm, dotCou
   const z0 = 0;
   const z1 = flangeThick;
   const z2 = z1 + beltWidth;
-  const z3 = z2 + flangeThick - 0.65;
-  const z4 = z2 + flangeThick;
+  const z3 = z2 + topBevelH;
+  const z4 = z3 + topRimH;
 
   const mb = new ManifoldMeshBuilder();
-  addStackedZLayers(mb, [
-    { zLow: z0, zHigh: z1, outer: flangePoly, holes: [borePoly] },
-    { zLow: z1, zHigh: z2, outer: teethPoly, holes: [borePoly] },
-    { zLow: z2, zHigh: z3, outer: flangePoly, holes: [borePoly] },
-    { zLow: z3, zHigh: z4, outer: flangePoly, holes: [borePoly, ...dimplePolys] }
-  ]);
+  mb.addTriangulatedZ(flangePoly, [borePoly], z0, false);
+  mb.addWallLoop(flangePoly, z0, z1, false);
+  mb.addTriangulatedZ(flangePoly, [teethPoly], z1, true);
+  mb.addWallLoop(teethPoly, z1, z2, false);
+  mb.addTriangulatedZ(tipCircle, [teethPoly], z2, false);
+  addLoftRingWall(mb, tipCircle, flangePoly, z2, z3, false);
+  mb.addWallLoop(flangePoly, z3, z4, false);
+  mb.addWallLoop(borePoly, z0, z4, true);
+  mb.addTriangulatedZ(flangePoly, [borePoly, ...dimplePolys], z4, true);
+  if (dimplePolys.length > 0) {
+    addEngravedStencilPockets(mb, dimplePolys, z4, 0.55, true);
+  }
   mb.ensureOutwardWinding();
   return mb;
 }
@@ -986,7 +1003,7 @@ function buildBoard8MockBlade(params) {
         { id: 'upper_stabilizer_foot', label: '15b · Upper Stabilizer Foot', why: 'Upper 624ZZ stabilizer clearance & blade alignment' },
         { id: 'worktable_throat_insert', label: '16 · Worktable Throat Insert', why: 'Zero-clearance blade passage kerf slot' },
         { id: 'vguide_roller_1', label: '17a–d · Plastic V-Groove Guides', why: `Inner-rim guard-rail gap (tracks ${radialH.toFixed(2)} mm radial blade depth)` },
-        { id: 'upper_splash_hood', label: '06 · Front Splash Guard', why: 'Blade exit slot & upper shroud clearance' },
+        { id: 'upper_splash_hood', label: '06 · Full Inside-C Splash Shroud', why: 'Inner-C blade liner & upper shroud clearance' },
         { id: 'primary_belt_drive_pulley', label: '07 · Primary Drive Pulley', why: 'C-belt groove & blade concentric wrap check' }
       ]
     }
@@ -1157,9 +1174,333 @@ function buildBoard9BearingSnapFit(params) {
 }
 
 /**
+ * BOARD 10: 45° Mushroom Bayonet & Self-Tightening Keyhole Fit Gauge (with Companion Pin Handle).
+ * Calibrates the 3-axis tool-free slot-in / slide-down bayonet mount linking 03_cframe_drive_spine (ABS-GF Red)
+ * to 06_full_splash_shroud (ABS Black):
+ *   - Top Strip: 5 stepped 45.0° dovetail keyhole pockets (+0.12 / .18 / .25 / .32 / .42 mm radial clearance,
+ *     exact 6.0 mm drop stroke & 2.2 mm locking neck flange, 0.0 mm² > 45°!)
+ *   - Bottom Piece: Ergonomic test handle carrying a 1:1 45.0° mushroom bayonet pin (Ø6.0 mm neck -> Ø8.6 mm head)
+ */
+function buildBoard10BayonetKeyhole(params, kin = null) {
+  const bn = kin?.fullSplashShroud?.bayonet || {
+    neckR: 3.0,
+    headR: 4.3,
+    neckH: 2.2,
+    flareH: 1.3,
+    headH: 1.5,
+    tipChamf: 0.4,
+    totalH: 5.0
+  };
+  const dropZ = kin?.fullSplashShroud?.dropZ || 6.0;
+  const steps = [0.12, 0.18, 0.25, 0.32, 0.42];
+  const pitchX = 20.0;
+  const xs = steps.map((_, i) => (i - 2) * pitchX);
+
+  const boardH = 8.0;
+  const zFlareTop = boardH - bn.neckH;                       // 5.80 mm
+  const zFlareBot = zFlareTop - (bn.headR - bn.neckR);       // 4.50 mm (exact 45.0° for ALL 5 steps!)
+  const zFloor = Math.max(2.0, boardH - (bn.totalH + 0.65)); // 2.35 mm solid floor w/ +0.65 mm pin-tip relief
+
+  const makeKeyholePair = (cx, cyTop, drop, rEntry, rNeck, halfSegs = 16, transSegs = 4) => {
+    const fullPts = [];
+    const neckPts = [];
+    const cosM = Math.max(0, Math.min(0.9999, rNeck / Math.max(1e-4, rEntry)));
+    const aM = Math.acos(cosM);
+    for (let i = 0; i <= halfSegs; i++) {
+      const a = (i / halfSegs) * Math.PI;
+      fullPts.push({ x: cx + Math.cos(a) * rEntry, y: cyTop + Math.sin(a) * rEntry });
+      neckPts.push({ x: cx + Math.cos(a) * rNeck,  y: cyTop + Math.sin(a) * rNeck });
+    }
+    for (let i = 0; i < transSegs; i++) {
+      const a = (Math.PI - aM) + (i / transSegs) * aM;
+      const y = (cyTop - drop) + Math.sin(a) * rEntry;
+      fullPts.push({ x: cx - rEntry, y });
+      neckPts.push({ x: cx + Math.cos(a) * rEntry, y });
+    }
+    for (let i = 0; i <= halfSegs; i++) {
+      const a = Math.PI + (i / halfSegs) * Math.PI;
+      const pt = { x: cx + Math.cos(a) * rEntry, y: (cyTop - drop) + Math.sin(a) * rEntry };
+      fullPts.push(pt);
+      neckPts.push({ x: pt.x, y: pt.y });
+    }
+    for (let i = 1; i <= transSegs; i++) {
+      const a = (i / transSegs) * aM;
+      const y = (cyTop - drop) + Math.sin(a) * rEntry;
+      fullPts.push({ x: cx + rEntry, y });
+      neckPts.push({ x: cx + Math.cos(a) * rEntry, y });
+    }
+    return { full: ensureCCW2D(fullPts), neck: ensureCCW2D(neckPts) };
+  };
+
+  // 1. 5-Step 45° Self-Tightening Bayonet Keyhole Board
+  const stripOuter = makeChamferedBoardPoly(-56.0, 56.0, -17.5, 16.5, 4.5, 2.0);
+  const keyTopY = 5.5;
+  const labelY = -12.0;
+  const keyPairs = [];
+  const labelLoops = [];
+
+  for (let i = 0; i < steps.length; i++) {
+    const cx = xs[i];
+    const tol = steps[i];
+    keyPairs.push(makeKeyholePair(cx, keyTopY, dropZ, bn.headR + tol, bn.neckR + tol, 16, 4));
+    const tag = tol.toFixed(2).slice(1);
+    const loops = buildStencilTextLoops(tag, cx, labelY, 2.5, 3.6, 0.60, 0.52);
+    for (let k = 0; k < loops.length; k++) labelLoops.push(loops[k]);
+  }
+  const dnLoops = buildStencilTextLoops('DN', -50.2, 2.5, 2.0, 3.0, 0.52, 0.46);
+  for (let k = 0; k < dnLoops.length; k++) labelLoops.push(dnLoops[k]);
+
+  const mb = new ManifoldMeshBuilder();
+  const neckPolys = keyPairs.map(kp => kp.neck);
+  mb.addTriangulatedZ(stripOuter, [], 0, false);
+  mb.addWallLoop(stripOuter, 0, boardH, false);
+  mb.addTriangulatedZ(stripOuter, [...neckPolys, ...labelLoops], boardH, true);
+  addEngravedStencilPockets(mb, labelLoops, boardH, 0.65, true);
+  for (let i = 0; i < keyPairs.length; i++) {
+    const { full, neck } = keyPairs[i];
+    mb.addTriangulatedZ(full, [], zFloor, true);
+    mb.addWallLoop(full, zFloor, zFlareBot, true);
+    addLoftRingWall(mb, full, neck, zFlareBot, zFlareTop, true);
+    mb.addWallLoop(neck, zFlareTop, boardH, true);
+  }
+
+  // 2. Companion Ergonomic Test Handle with 1:1 45° Mushroom Bayonet Pin (matches 03_cframe_drive_spine!)
+  const hCY = -33.5;
+  const hBaseH = 5.2;
+  const pinCX = 10.5;
+  const handleOuter = makeChamferedBoardPoly(-22.0, 22.0, hCY - 8.5, hCY + 8.5, 2.5, 2.5);
+  const pinBaseDisk = makeCircle2D(pinCX, hCY, bn.neckR, 36);
+  const pinTagLoops = buildStencilTextLoops('PIN', -9.0, hCY, 2.6, 3.8, 0.60, 0.52);
+
+  const pinMb = new ManifoldMeshBuilder();
+  pinMb.addTriangulatedZ(handleOuter, [], 0, false);
+  pinMb.addWallLoop(handleOuter, 0, hBaseH, false);
+  pinMb.addTriangulatedZ(handleOuter, [pinBaseDisk, ...pinTagLoops], hBaseH, true);
+  addEngravedStencilPockets(pinMb, pinTagLoops, hBaseH, 0.65, true);
+  // Exact 45.0° mushroom bayonet profile rising from z = hBaseH
+  addRevolveProfile(pinMb, [
+    { r: bn.neckR, z: hBaseH },
+    { r: bn.neckR, z: hBaseH + bn.neckH },
+    { r: bn.headR, z: hBaseH + bn.neckH + bn.flareH },
+    { r: bn.headR, z: hBaseH + bn.totalH - bn.tipChamf },
+    { r: bn.headR - bn.tipChamf, z: hBaseH + bn.totalH },
+    { r: 0, z: hBaseH + bn.totalH }
+  ], { segments: 36, cx: pinCX, cy: hCY, closedLoop: false });
+  pinMb.ensureOutwardWinding();
+
+  mb.appendTransformed(pinMb, 0, 0, 0);
+  mb.ensureOutwardWinding();
+  mb.shiftToBedOrigin(true);
+
+  return createPart({
+    id: 'gauge_board_bayonet_keyhole',
+    name: 'Board 10: 45° Mushroom Bayonet & Self-Tightening Keyhole Fit Gauge',
+    category: 'calibration',
+    filename: 'calibration_10_bayonet_keyhole_fit.stl',
+    mesh: mb,
+    printable: true,
+    qty: 1,
+    color: 0xf97316,
+    roughness: 0.36,
+    metalness: 0.14,
+    assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+    explodedOffset: [0, 0, 0],
+    printOrientationNote: `Print flat on Z=0 (~15 min, ZERO supports — 0.0 mm² > 45°!). Push the companion 1:1 mushroom pin straight into each stepped keyhole (.12 / .18 / .25 / .32 / .42 mm radial clearance; default = ${params.slidingClearance.toFixed(2)} mm) and slide DOWN ${dropZ.toFixed(0)} mm to dial in rattle-free 1-hand wedge-lock feel. Tip: Split to Objects in your slicer to print the PIN handle in ABS-GF Red and keyhole board in ABS Black!`,
+    meta: {
+      boardNumber: 10,
+      boardLabel: '10 · Bayonet',
+      boardSummary: `5-step 45° dovetail keyholes (.12 → .42 mm radial, ${dropZ.toFixed(0)} mm drop) + 1:1 mushroom bayonet pin handle`,
+      calibratesDesc: 'Dials in Sliding Fit Clearance specifically for the 3-axis 45° tool-free slot-in / slide-down splash shroud bayonet lock.',
+      relatedParts: [
+        { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: '2× integral 45° mushroom bayonet pins (ABS-GF Red)' },
+        { id: 'upper_splash_hood', label: '06 · Full Inside-C Splash Shroud', why: '2× decoupled 45° self-tightening keyhole pockets (ABS Black)' }
+      ]
+    }
+  });
+}
+
+/**
+ * BOARD 11: Inverted Tight-Mesh Worktable Grill Bridging & TPU Drain Seal Gauge.
+ * Two quick-print calibration strips on one bed (~20 min, ZERO supports):
+ *   - Left Strip (flipped upside-down on Z=0 just like 02_removable_worktable.stl!): 3 stepped tight-mesh
+ *     anti-scratch waffle-grill zones (1.2 / 1.4 [production] / 1.8 mm top ribs at 6.8 / 7.6 / 8.4 mm pitch,
+ *     1.8 mm deep ditches + open through-grate cells in center zone) — verify PEI adhesion, 5.5 mm ditch
+ *     bridging, AND low-contact anti-scratch stained-glass glide!
+ *   - Right Strip: 4 stepped Ø10.0 mm drain bores (9.8 / 10.0 / 10.2 / 10.4 mm) + companion dry-hand dual-rib
+ *     TPU 95A test plug (Ø10.44 mm ribs, <= 45° support-free) to dial in watertight thumb-push drain sealing!
+ */
+function buildBoard11GridAndDrainSeal(params, kin = null) {
+  const mb = new ManifoldMeshBuilder();
+  const tH = Math.max(5.5, kin?.tableThickness || 6.0);
+  const ditchD = 1.8;
+  const zFloor = tH - ditchD;
+  const ribBev = 0.35; // 11.0° bevel -> 0.0 mm² > 45°!
+
+  // 1. Left Piece: Upside-Down Tight-Mesh Anti-Scratch Waffle-Grill Bridge & Glass-Glide Sample
+  {
+    const xMin = -47.0, xMax = 47.0, yMin = -25.0, yMax = 25.0;
+    const outer = makeChamferedBoardPoly(xMin, xMax, yMin, yMax, 4.0, 2.0);
+    const throughCells = [];
+    const closedCells = [];
+
+    // Three side-by-side tight-mesh grill zones (~32–36% glass contact / ~64–68% recessed ditches!):
+    //   Zone A (left):   1.2 mm top ribs / 6.8 mm pitch (finest contact feel, 4.9 mm ditch bridge)
+    //   Zone B (center): 1.4 mm top ribs / 7.6 mm pitch (PRODUCTION EXACT! Back 2 rows punch THROUGH as open grate!)
+    //   Zone C (right):  1.8 mm top ribs / 8.4 mm pitch (sturdier ribs, 5.9 mm ditch bridge stress test)
+    const addGrillZone = (zx0, zx1, ribW, pitch, openRearRows = false) => {
+      const y0 = -20.5, y1 = +20.5;
+      const nCols = Math.max(3, Math.round((zx1 - zx0 + ribW) / pitch));
+      const cellW = (zx1 - zx0 - (nCols - 1) * ribW) / nCols;
+      const nRows = Math.max(4, Math.round((y1 - y0 + ribW) / pitch));
+      const cellH = (y1 - y0 - (nRows - 1) * ribW) / nRows;
+      for (let c = 0; c < nCols; c++) {
+        const cx0 = zx0 + c * (cellW + ribW);
+        const cx1 = cx0 + cellW;
+        for (let r = 0; r < nRows; r++) {
+          const cy0 = y0 + r * (cellH + ribW);
+          const cy1 = cy0 + cellH;
+          const topPoly = ensureCCW2D([{ x: cx0, y: cy0 }, { x: cx1, y: cy0 }, { x: cx1, y: cy1 }, { x: cx0, y: cy1 }]);
+          const botPoly = ensureCCW2D([
+            { x: cx0 + ribBev, y: cy0 + ribBev }, { x: cx1 - ribBev, y: cy0 + ribBev },
+            { x: cx1 - ribBev, y: cy1 - ribBev }, { x: cx0 + ribBev, y: cy1 - ribBev }
+          ]);
+          const isThrough = openRearRows && cy0 > 0.5;
+          (isThrough ? throughCells : closedCells).push({ top: topPoly, bot: botPoly });
+        }
+      }
+    };
+
+    addGrillZone(-42.5, -16.5, 1.2, 6.8, false); // 1.2 mm ribs / 6.8 mm pitch
+    addGrillZone(-13.5, +13.5, 1.4, 7.6, true);  // 1.4 mm ribs / 7.6 mm pitch (production + open rear grate!)
+    addGrillZone(+16.5, +42.5, 1.8, 8.4, false); // 1.8 mm ribs / 8.4 mm pitch
+
+    // Underside (z = 0 before flip -> top on print bed!) engraved zone tags strictly clear of open rear grate cells!
+    const zLabels = [
+      ...buildStencilTextLoops('1.2', -29.5, -10.5, 2.5, 3.8, 0.60, 0.52, 0, false),
+      ...buildStencilTextLoops('1.4',   0.0, -10.5, 2.5, 3.8, 0.60, 0.52, 0, false),
+      ...buildStencilTextLoops('1.8', +29.5, -10.5, 2.5, 3.8, 0.60, 0.52, 0, false)
+    ];
+
+    const allCells = [...throughCells, ...closedCells];
+    const gMb = new ManifoldMeshBuilder();
+    gMb.addTriangulatedZ(outer, [...throughCells.map(c => c.bot), ...zLabels], 0, false);
+    addEngravedStencilPockets(gMb, zLabels, 0, 0.65, false);
+    gMb.addWallLoop(outer, 0, tH, false);
+    for (const c of throughCells) {
+      gMb.addWallLoop(c.bot, 0, zFloor, true);
+      addLoftRingWall(gMb, c.bot, c.top, zFloor, tH, true);
+    }
+    for (const c of closedCells) {
+      gMb.addTriangulatedZ(c.bot, [], zFloor, true);
+      addLoftRingWall(gMb, c.bot, c.top, zFloor, tH, true);
+    }
+    gMb.addTriangulatedZ(outer, allCells.map(c => c.top), tH, true);
+    gMb.ensureOutwardWinding();
+    // Flip upside down exactly like 02_removable_worktable.stl (continuous grill ribs flat on Z=0 PEI!)
+    gMb.rotateY(Math.PI);
+    gMb.translate(0, 0, tH);
+    mb.appendTransformed(gMb, -42.5, 0, 0);
+  }
+
+  // 2. Right-Top Piece: 4-Step Ø10.0 mm Sump Drain Bore Gauge (9.8 / 10.0 / 10.2 / 10.4 mm)
+  {
+    const boreDias = [9.8, 10.0, 10.2, 10.4];
+    const pitchX = 16.5;
+    const xs = boreDias.map((_, i) => (i - 1.5) * pitchX);
+    const bH = 9.0;
+    const outer = makeChamferedBoardPoly(-34.5, 34.5, -12.5, 12.5, 3.5, 2.0);
+    const bores = [];
+    const labels = [];
+    for (let i = 0; i < boreDias.length; i++) {
+      const cx = xs[i];
+      bores.push(makeCircle2D(cx, 3.2, boreDias[i] * 0.5, 36));
+      const tag = boreDias[i].toFixed(1);
+      const loops = buildStencilTextLoops(tag, cx, -7.2, 2.1, 3.2, 0.52, 0.45);
+      for (let k = 0; k < loops.length; k++) labels.push(loops[k]);
+    }
+    const bMb = new ManifoldMeshBuilder();
+    addStackedZLayers(bMb, [
+      { zLow: 0, zHigh: bH - 0.65, outer, holes: bores },
+      { zLow: bH - 0.65, zHigh: bH, outer, holes: [...bores, ...labels] }
+    ]);
+    bMb.ensureOutwardWinding();
+    mb.appendTransformed(bMb, 46.5, 11.5, 0);
+  }
+
+  // 3. Right-Bottom Piece: Companion Dry-Hand Dual-Rib TPU 95A Test Plug (exact Ø10.44 mm ribs, <= 45°!)
+  {
+    const dp = kin?.drainPort || { boreR: 5.0, capR: 6.2 };
+    const rRib = dp.boreR + 0.22;  // Ø10.44 mm interference ribs
+    const rCore = dp.boreR - 0.35; // Ø9.30 mm flex valley
+    const rNose = dp.boreR - 0.65; // Tapered insertion nose
+    const gripCapR = 5.6;
+    const stemR = 3.8;
+    const capR = Math.min(dp.capR, 6.2);
+    const zSeatStart = 12.5;
+    const zSealStart = zSeatStart + 3.0;
+    const plugLen = 5.6;
+    const totalH = zSealStart + plugLen;
+
+    const pMb = new ManifoldMeshBuilder();
+    // All radial flares <= 44° -> 0.0 mm² > 45° support-free upside-down print on Z=0!
+    addRevolveProfile(pMb, [
+      { r: 0, z: 0 },
+      { r: gripCapR - 0.5, z: 0 },
+      { r: gripCapR, z: 0.6 },
+      { r: gripCapR, z: 2.5 },
+      { r: stemR, z: 4.5 },             // 42.0° dry-hand pinch waist
+      { r: stemR, z: zSeatStart - 2.6 },
+      { r: capR, z: zSeatStart },       // 42.7° seating shoulder flare
+      { r: capR, z: zSealStart - 0.2 },
+      { r: rCore, z: zSealStart },
+      { r: rCore, z: zSealStart + 0.5 },
+      { r: rRib, z: zSealStart + 1.1 }, // 43.5° rib 1 ramp
+      { r: rRib, z: zSealStart + 1.8 },
+      { r: rCore, z: zSealStart + 2.4 },
+      { r: rCore, z: zSealStart + 2.9 },
+      { r: rRib, z: zSealStart + 3.5 }, // 43.5° rib 2 ramp
+      { r: rRib, z: zSealStart + 4.2 },
+      { r: rNose, z: totalH },
+      { r: 0, z: totalH }
+    ], { segments: 36, closedLoop: false });
+    pMb.ensureOutwardWinding();
+    mb.appendTransformed(pMb, 46.5, -14.5, 0);
+  }
+
+  mb.ensureOutwardWinding();
+  mb.shiftToBedOrigin(true);
+
+  return createPart({
+    id: 'gauge_board_grid_and_drain_seal',
+    name: 'Board 11: Inverted Tight-Mesh Worktable Grill & TPU Drain Seal Gauge',
+    category: 'calibration',
+    filename: 'calibration_11_grid_bridge_and_tpu_seal.stl',
+    mesh: mb,
+    printable: true,
+    qty: 1,
+    color: 0x14b8a6,
+    roughness: 0.36,
+    metalness: 0.12,
+    assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+    explodedOffset: [0, 0, 0],
+    printOrientationNote: 'Print flat on Z=0 (~20 min, ZERO supports — 0.0 mm² > 45°!). Left plate prints upside-down on smooth PEI just like 02_removable_worktable.stl: compare 3 tight-mesh grill ribs/pitches (1.2 mm @ 6.8 mm / 1.4 mm @ 7.6 mm [production w/ open rear grate cells!] / 1.8 mm @ 8.4 mm), verify zero-sag ditch bridging, and glide a glass scrap across the low-contact ribs! Right side pairs 4 stepped Ø10 mm drain bores (9.8–10.4 mm) with the Ø10.44 mm dual-rib dry-hand TPU test plug.',
+    meta: {
+      boardNumber: 11,
+      boardLabel: '11 · Grill/Seal',
+      boardSummary: 'Upside-down tight-mesh waffle-grill sample (1.2 / 1.4 / 1.8 mm ribs + open grate) + 4-step Ø10 mm drain bores & TPU plug',
+      calibratesDesc: 'Verifies upside-down PETG tight-mesh grill adhesion & ditch bridging, low-contact anti-scratch glass glide, and watertight TPU 95A drain plug interference.',
+      relatedParts: [
+        { id: 'removable_worktable', label: '02 · Removable Worktable', why: 'Inverted tight 7.6 mm waffle grill (1.4 mm top ribs, 1.8 mm ditches & open sump grate)' },
+        { id: 'housing_sump_base', label: '01 · Waterproof Sump Base', why: 'Laser-round Ø10.0 mm vertical sump drain port' },
+        { id: 'sump_drain_plug', label: '13 · Dry-Hand Sump Drain Plug', why: 'Dual Ø10.44 mm TPU 95A watertight sealing ribs' }
+      ]
+    }
+  });
+}
+
+/**
  * Arranges calibration boards and structural test sections in a clean, non-overlapping
- * multi-row workbench gallery (4 calibration boards per row + 3 structural test kits per row)
- * using each board's exact bounding box.
+ * multi-row workbench gallery using each board's exact bounding box.
  */
 function layoutGaugeGallery(calibrationBoards, testSections = []) {
   const rows = [];
@@ -1241,7 +1582,9 @@ export function buildToleranceGauge(params, kin = null) {
     buildBoard6BridgesAndOverhangs(),
     buildBoard7DrivetrainGauge(params),
     buildBoard8MockBlade(params),
-    buildBoard9BearingSnapFit(params)
+    buildBoard9BearingSnapFit(params),
+    buildBoard10BayonetKeyhole(params, kin),
+    buildBoard11GridAndDrainSeal(params, kin)
   ];
   calibrationBoards.forEach(b => {
     b.meta = { ...b.meta, boardGroup: 'calibration' };
@@ -1257,7 +1600,7 @@ export function buildToleranceGauge(params, kin = null) {
     primaryPart: allBoards[0],
     steps,
     summary: testSections.length > 0
-      ? `${calibrationBoards.length} calibration gauges (incl. Snap-Fit Board 9) + ${testSections.length} structural test kits — pick any board or test section to inspect & download STL`
-      : `${calibrationBoards.length} calibration boards (incl. Bearing Snap-Fit Board 9 & 5.75" mock blade) — pick a board to inspect linked parts & download STL`
+      ? `${calibrationBoards.length} calibration gauges (incl. Bayonet Board 10 & Grid/Seal Board 11) + ${testSections.length} structural test kits — pick any board or test section to inspect & download STL`
+      : `${calibrationBoards.length} calibration boards (incl. Snap-Fit Board 9, Bayonet Board 10 & Grid/Seal Board 11) — pick a board to inspect linked parts & download STL`
   };
 }

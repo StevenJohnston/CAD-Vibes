@@ -275,18 +275,27 @@ function solvePrimaryCBeltLoop(outerSeq, p1, p6, bladeCenterZ, rpBlade, offSmoot
 /**
  * Generates exact closed 2D outer & inner contours (in Y-Z blade plane) and pitch-line length
  * for the Secondary GT2 Motor Timing Belt with a top-mounted backside idler tensioner (P_gt2).
- * Driven pulley (r1) sits at (y1, zC); motor pulley (r2) sits at (y2, zC); backside idler (rI) sits at (yI, zI).
+ * Driven pulley (r1) sits at (y1, z1); motor pulley (r2) sits at (y2, z2) at arbitrary elevation;
+ * backside idler (rI) sits at (yI, zI).
  */
-function solveSecondaryGT2BeltLoop(y1, y2, zC, r1, r2, yI, zI, rI, beltT = 1.4) {
-  const C = Math.max(1.0, y2 - y1);
+function solveSecondaryGT2BeltLoop(y1, z1, y2, z2, r1, r2, yI, zI, rI, beltT = 1.4) {
+  const dy12 = y2 - y1;
+  const dz12 = z2 - z1;
+  const C = Math.max(1.0, Math.hypot(dy12, dz12));
+  const phi = Math.atan2(dz12, dy12);
+  const cosPhi = Math.cos(phi);
+  const sinPhi = Math.sin(phi);
   const sinA = Math.max(-0.95, Math.min(0.95, (r1 - r2) / C));
   const cosA = Math.sqrt(Math.max(1e-6, 1 - sinA * sinA));
   const alpha = Math.asin(sinA);
   const rIeff = rI + beltT * 0.5;
 
-  const dxI = yI - y1;
-  const dzI = zI - zC;
-  const distToTopLine = (dxI * sinA + dzI * cosA) - r1;
+  const dxWorld = yI - y1;
+  const dzWorld = zI - z1;
+  // Rotate idler center into belt-axis local frame (P1 at (0,0), P2 at (C,0))
+  const uI = dxWorld * cosPhi + dzWorld * sinPhi;
+  const vI = -dxWorld * sinPhi + dzWorld * cosPhi;
+  const distToTopLine = (uI * sinA + vI * cosA) - r1;
   const penetrationMm = rIeff - distToTopLine;
 
   const lenBot = Math.sqrt(Math.max(1e-4, C * C - (r1 - r2) * (r1 - r2)));
@@ -309,23 +318,25 @@ function solveSecondaryGT2BeltLoop(y1, y2, zC, r1, r2, yI, zI, rI, beltT = 1.4) 
   };
 
   // Unengaged / straight top tangent fallback
-  const d1 = Math.hypot(dxI, dzI);
-  const d2 = Math.hypot(y2 - yI, zC - zI);
+  const d1 = Math.hypot(dxWorld, dzWorld);
+  const d2 = Math.hypot(y2 - yI, z2 - zI);
   const canEngage =
     penetrationMm > 0.08 &&
     d1 > r1 + rIeff + 0.15 &&
     d2 > r2 + rIeff + 0.15;
 
+  const beltAngleDeg = (phi * 180) / Math.PI;
+
   if (!canEngage) {
-    const a1Top = Math.PI * 0.5 - alpha;
-    const a1Bot = -Math.PI * 0.5 + alpha;
-    const a2Bot = -Math.PI * 0.5 + alpha;
-    const a2Top = Math.PI * 0.5 - alpha;
+    const a1Top = phi + Math.PI * 0.5 - alpha;
+    const a1Bot = phi - Math.PI * 0.5 + alpha;
+    const a2Bot = a1Bot;
+    const a2Top = a1Top;
 
     const buildStraight = (offset) => {
       const pts = [];
-      sampleArcCCW(pts, y1, zC, r1 + offset, a1Top, a1Bot, 24);
-      sampleArcCCW(pts, y2, zC, r2 + offset, a2Bot, a2Top, 24);
+      sampleArcCCW(pts, y1, z1, r1 + offset, a1Top, a1Bot, 24);
+      sampleArcCCW(pts, y2, z2, r2 + offset, a2Bot, a2Top, 24);
       return pts;
     };
 
@@ -339,21 +350,22 @@ function solveSecondaryGT2BeltLoop(y1, y2, zC, r1, r2, yI, zI, rI, beltT = 1.4) 
       lengthMm,
       engaged: false,
       penetrationMm: Math.max(0, penetrationMm),
-      motorWrapDeg
+      motorWrapDeg,
+      beltAngleDeg
     };
   }
 
   // Engaged: exact crossed tangents P_drive -> P_gt2 (above P_drive, below P_gt2) and P_gt2 -> Motor (below P_gt2, above Motor)
-  const a1Bot = -Math.PI * 0.5 + alpha;
-  const a2Bot = -Math.PI * 0.5 + alpha;
+  const a1Bot = phi - Math.PI * 0.5 + alpha;
+  const a2Bot = a1Bot;
 
-  const phi1 = Math.atan2(dzI, dxI);
+  const phi1 = Math.atan2(dzWorld, dxWorld);
   const beta1 = Math.acos(Math.max(-0.999, Math.min(0.999, (r1 + rIeff) / d1)));
   const a1Top = phi1 + beta1;
   const aI_left = a1Top + Math.PI;
   const seg1I = Math.sqrt(Math.max(1e-4, d1 * d1 - (r1 + rIeff) * (r1 + rIeff)));
 
-  const phi2 = Math.atan2(zC - zI, y2 - yI);
+  const phi2 = Math.atan2(z2 - zI, y2 - yI);
   const beta2 = Math.acos(Math.max(-0.999, Math.min(0.999, (r2 + rIeff) / d2)));
   const aI_right = phi2 - beta2;
   const a2Top = aI_right + Math.PI;
@@ -361,13 +373,13 @@ function solveSecondaryGT2BeltLoop(y1, y2, zC, r1, r2, yI, zI, rI, beltT = 1.4) 
 
   // Parallel offset property: (r1 + off) + (rIeff - off) === r1 + rIeff (constant tangent angles for outer & inner!)
   // Walk CCW around the enclosed belt loop:
-  //   1. Driven pulley (y1, zC): CCW from a1Top around left to a1Bot
-  //   2. Bottom straight tangent -> Motor pulley (y2, zC): CCW from a2Bot around right to a2Top
+  //   1. Driven pulley (y1, z1): CCW from a1Top around left to a1Bot
+  //   2. Bottom straight tangent -> Motor pulley (y2, z2): CCW from a2Bot around right to a2Top
   //   3. Upper-right tangent -> Backside idler (yI, zI): CW under idler from aI_right back to aI_left!
   const buildDeflected = (offset) => {
     const pts = [];
-    sampleArcCCW(pts, y1, zC, r1 + offset, a1Top, a1Bot, 24);
-    sampleArcCCW(pts, y2, zC, r2 + offset, a2Bot, a2Top, 22);
+    sampleArcCCW(pts, y1, z1, r1 + offset, a1Top, a1Bot, 24);
+    sampleArcCCW(pts, y2, z2, r2 + offset, a2Bot, a2Top, 22);
     sampleArcCW(pts, yI, zI, rIeff - offset, aI_right, aI_left, 14);
     return pts;
   };
@@ -386,7 +398,8 @@ function solveSecondaryGT2BeltLoop(y1, y2, zC, r1, r2, yI, zI, rI, beltT = 1.4) 
     lengthMm,
     engaged: true,
     penetrationMm,
-    motorWrapDeg: (wrap2 * 180) / Math.PI
+    motorWrapDeg: (wrap2 * 180) / Math.PI,
+    beltAngleDeg
   };
 }
 
@@ -613,6 +626,8 @@ export function computeSawKinematics(rawParams) {
   const bearingPocketR = p.bearingOD * 0.5 + p.bearingFitClearance;
   const shaftClearanceR = p.bearingID * 0.5 + p.boltClearance;
   const shaftSnugR = p.bearingID * 0.5 + p.bearingFitClearance * 0.85;
+  const driveShaftUndersize = Math.min(0.14, Math.max(0.08, p.bearingFitClearance * 0.85 + 0.05));
+  const printedDriveShaftR = Math.max(1.2, p.bearingID * 0.5 - driveShaftUndersize); // Tuned (~Ø7.83 mm for 608-2RS) for silky hand-push fit through 3× steel bearing inner races + ~0.12 mm snug D-bore pulley fit!
   const boltHoleR = p.boltSize * 0.5 + p.boltClearance;
   const hexMap = { 3: 5.5, 4: 7.0, 5: 8.0, 6: 10.0 };
   const boltHexAF = (hexMap[Math.round(p.boltSize)] || 7.0) + 0.35;
@@ -1062,6 +1077,50 @@ export function computeSawKinematics(rawParams) {
   const gt2BlockTopH = 7.5;
   const motorSlotTravel = 3.0;                                  // ±3.0 mm coarse motor slide (12 mm coarse + ~15 mm fine GT2 range!)
 
+  // Lowered high-rigidity dry motor elevation: sits snugly on the dry rear chassis deck (+11.5 mm
+  // solid cradle base above Z = tableBottomZ, still +60+ mm above waterline!) to cut cradle height ~43%,
+  // drop center of gravity, stiffen the motor mount, and keep the secondary GT2 belt compact (~-18° angle)!
+  const motorZ = Math.min(pDrive.z, Number((tableBottomZ + p.motorOD * 0.5 + 11.5).toFixed(2)));
+  const dzMot = motorZ - pDrive.z;
+  const motorRecessR = p.motorOD * 0.5 + 1.2;
+
+  // Pre-compute rear sump & cradle-overlap geometry so exact 2D belt selection also guarantees
+  // ample left-bridge tenon length AND rear wet-belt splash baffle clearance across ALL motor presets!
+  const wallT = p.wallThickness;
+  const nutHMap = { 3: 2.4, 4: 3.2, 5: 4.0, 6: 5.0 };
+  const boltNutH = nutHMap[Math.round(p.boltSize)] || 3.2;
+  const boltHexCircumR = boltHexAF / Math.sqrt(3);
+  const fullBayWallT = Math.max(5.5, wallT + 1.5);
+  const vaultNutHalfY = boltHexAF * 0.5 + 0.15;
+  const vaultCornerPadX = boltHexCircumR + 1.0;
+  const rearDeckOuterMarginX = Math.max(vaultCornerPadX + fullBayWallT + 0.2, 10.8);
+
+  const motorCradleWidthX = 16.0;
+  const motorCradleEarOffsetX = motorCradleWidthX * 0.5 + 4.5;
+  const rawMotorCradleCenterX = motorMountFaceX - p.motorLength + 12.5;
+  const maxMotorCradleCenterX = spineInnerX - p.slidingClearance - motorCradleEarOffsetX - vaultCornerPadX - 2.8;
+  const clampedMotorCradleCenterX = Math.min(rawMotorCradleCenterX, maxMotorCradleCenterX);
+  const minDeckBoltX = clampedMotorCradleCenterX - motorCradleEarOffsetX;
+  const motorCradleBoltOffsetY = p.motorOD * 0.5 + 6.8;
+  const cradleLipOutYEst = motorCradleBoltOffsetY + (boltHexAF * 0.5 + 0.15) + 0.5 + 1.3 + p.slidingClearance + 2.4;
+  const cradleEarHalfYEst = motorSlotTravel + 7.2;
+
+  let beltRearAtDeckY = p3.y + idlerBeltFlangeR + 4.0;
+  if (primaryBelt.botRearExitSeg) {
+    const seg = primaryBelt.botRearExitSeg;
+    const tDeck = Math.max(0, Math.min(1, (tableBottomZ - seg.bz) / Math.max(1e-4, seg.az - seg.bz)));
+    beltRearAtDeckY = Math.max(beltRearAtDeckY, seg.by + tDeck * (seg.ay - seg.by));
+  } else {
+    const tClimb = (tableBottomZ - p3.z) / Math.max(1, p8.z - p3.z);
+    beltRearAtDeckY = p3.y + tClimb * (p8.y - p3.y) + idlerBeltFlangeR;
+  }
+  const sumpInnerMaxY = Math.ceil(Math.max(p3.y + idlerBeltFlangeR + 4.5, beltRearAtDeckY + 4.5));
+  const sumpRearWallOuterY = sumpInnerMaxY + Math.max(5.5, wallT + 1.5);
+  const spineSlotMinY = sumpRearWallOuterY + 5.0; // >= 10.5 mm waterproof solid wall from wet sump!
+  const leftSlotMinY = spineSlotMinY;
+  const cradleBodyOverlapsLeftBridgeX = (clampedMotorCradleCenterX + motorCradleWidthX * 0.5) > (leftBridgeOuterX - 1.5);
+  const cradleEarOverlapsLeftBridgeX = (clampedMotorCradleCenterX + motorCradleEarOffsetX + 4.5) > (leftBridgeOuterX - 1.5);
+
   // Place GT2 vertical tensioner slot STRICTLY clear of P_drive bearing pocket, 60T driven pulley flange,
   // AND the spinning flanges of rear smooth omega-wrap idlers (P7 & P8) across the FULL 0..22 mm stroke!
   const minGt2TensY = Math.ceil(Math.max(
@@ -1071,52 +1130,105 @@ export function computeSawKinematics(rawParams) {
     Math.max(p7.y, p8.y) + idlerHexCircumR + 8.5 + gt2SlotW * 0.5,
     Math.max(p7.y, p8.y) + idlerBeltFlangeR + gt2FlangeHalfW + 2.2
   ));
-  const minGt2RelY = minGt2TensY - pDrive.y;
 
-  // Place 775 DC motor cleanly behind P_drive, rear omega-wrap idlers (P7, P8), AND GT2 tensioner slot/idler
-  // (keeping >= 3.5 mm solid spine wall between gt2Slot and the -X recessed motor body pocket!)
-  const minMotorClearDist = Math.max(
+  // Helper: computes exact angled-belt GT2 tangent heights & travel window for candidate (motorYCand, gt2TensYCand)
+  const evalAngledGt2Envelope = (motorYCand, gt2TensYCand) => {
+    const dyC = motorYCand - pDrive.y;
+    const cDist = Math.hypot(dyC, dzMot);
+    const phiC = Math.atan2(dzMot, dyC);
+    const cosPhiC = Math.cos(phiC);
+    const sinPhiC = Math.sin(phiC);
+    const sinAC = Math.max(-0.95, Math.min(0.95, (drivenPulleyPitchR - motorPulleyPitchR) / Math.max(1, cDist)));
+    const cosAC = Math.sqrt(Math.max(1e-6, 1 - sinAC * sinAC));
+    const nyTop = sinAC * cosPhiC - cosAC * sinPhiC;
+    const nzTop = cosAC * cosPhiC + sinAC * sinPhiC;
+    const nyBot = sinAC * cosPhiC + cosAC * sinPhiC;
+    const nzBot = sinAC * sinPhiC - cosAC * cosPhiC;
+    const relY = gt2TensYCand - pDrive.y;
+    const topLineZ = pDrive.z + (drivenPulleyPitchR - relY * nyTop) / Math.max(0.35, nzTop);
+    const botLineZ = pDrive.z + (drivenPulleyPitchR - relY * nyBot) / Math.min(-0.35, nzBot);
+    const zMaxC = Math.ceil(topLineZ + (0.7 + gt2IdlerR + 1.5) / Math.max(0.4, nzTop));
+    const zMinC = Math.max(
+      tableBottomZ + gt2BlockBotH + 6.5,
+      Math.ceil(botLineZ + (0.7 + 3.0 + gt2IdlerFlangeR) / Math.max(0.4, Math.abs(nzBot)))
+    );
+    return {
+      cDist,
+      topLineZ,
+      botLineZ,
+      zMax: zMaxC,
+      zMin: zMinC,
+      slotZMin: zMinC - gt2BlockBotH - 0.5,
+      slotZMax: zMaxC + gt2BlockTopH + 0.5
+    };
+  };
+
+  // Choose the most compact standard GT2 belt whose exact 2D angled layout satisfies ALL clearances:
+  //   1. Driven-to-motor pulley & primary-belt radial clearance
+  //   2. >= 3.8 mm solid ABS-GF spine web between gt2Slot and lowered motorBodyRecess (exact 2D corner distance!)
+  //   3. >= 2.5 mm radial clearance between 12c GT2 idler at lowest stroke and 20T motor pinion flange
+  //   4. >= 14 mm clearance from P8 flange + room for the drop-in wet-belt rear splash baffle & left-bridge tenon!
+  const minCenterRadial = Math.max(
     drivenPulleyFlangeR + motorPulleyPitchR + 18.0,
     driveBeltPulleyR + primaryBeltT + p.motorOD * 0.5 + 15.0,
-    minGt2RelY + gt2SlotW * 0.5 + 3.5 + motorSlotTravel + p.motorOD * 0.5 + 1.2,
-    minGt2RelY + gt2IdlerFlangeR + 2.5 + motorSlotTravel + motorPulleyFlangeR
+    Math.abs(dzMot) + 28.0
   );
-
-  // Choose nominal standard GT2 belt seated ~3.0 mm snugger than straight center distance so the backside idler
-  // engages near mid-stroke (boosting 20T pinion wrap to ~195+ deg + giving wide +/- belt tolerance!)
   let motorBeltLengthMm = STANDARD_GT2_BELTS_MM[STANDARD_GT2_BELTS_MM.length - 1];
-  let motorBeltCenterDist = minMotorClearDist + 1.5;
-  for (let i = 0; i < STANDARD_GT2_BELTS_MM.length; i++) {
+  let motorBeltCenterDist = Math.max(minCenterRadial + 2.0, 96.0);
+  let motorY = pDrive.y + Math.sqrt(Math.max(100, motorBeltCenterDist * motorBeltCenterDist - dzMot * dzMot));
+  let gt2TensY = minGt2TensY;
+  let gt2Env = evalAngledGt2Envelope(motorY, gt2TensY);
+
+  let foundBelt = false;
+  for (let i = 0; i < STANDARD_GT2_BELTS_MM.length && !foundBelt; i++) {
     const L = STANDARD_GT2_BELTS_MM[i];
     const Cstraight = solveBeltCenterDistance(L, motorPulleyPitchR * 2, drivenPulleyPitchR * 2);
-    if (Cstraight - 3.0 >= minMotorClearDist) {
+    // Prefer ~2.8 mm snugger than straight center distance (ideal mid-stroke idler engagement!),
+    // relaxing gently down to 1.8 mm if it keeps the compact belt size with full >= 3.8 mm spine web!
+    for (const snug of [2.8, 2.3, 1.8]) {
+      const Ccand = Cstraight - snug;
+      if (Ccand < minCenterRadial) continue;
+      const dyCand = Math.sqrt(Math.max(0, Ccand * Ccand - dzMot * dzMot));
+      const mYCand = pDrive.y + dyCand;
+      const mYMin = mYCand - motorSlotTravel;
+
+      // Exact P8-to-motor corridor check (space for drop-in rear splash baffle + cooling air gap)
+      if (Math.hypot(mYMin - p8.y, motorZ - p8.z) < motorRecessR + idlerBeltFlangeR + 14.0) continue;
+      if (mYMin - p.motorOD * 0.5 < leftSlotMinY + 24.0) continue;
+      // Ensure left-bridge tenon stays >= 13.0 mm long even on compact BLDC-3536 motors where cradle overlaps -X
+      if (cradleBodyOverlapsLeftBridgeX) {
+        const leftMaxCand = Math.floor(mYCand - cradleLipOutYEst - motorSlotTravel - 4.5);
+        if (leftMaxCand < leftSlotMinY + 13.0) continue;
+      }
+
+      const envCand = evalAngledGt2Envelope(mYCand, minGt2TensY);
+      if (envCand.zMax - envCand.zMin < 10.0) continue;
+
+      // Exact 2D distance from motorRecess center at -motorSlotTravel to gt2Slot rectangle [minGt2TensY ± slotW/2] × [slotZMin .. slotZMax]
+      const slotRightY = minGt2TensY + gt2SlotW * 0.5;
+      const nearSlotZ = Math.max(envCand.slotZMin, Math.min(envCand.slotZMax, motorZ));
+      const distToSlot = Math.hypot(Math.max(0, mYMin - slotRightY), motorZ - nearSlotZ);
+      if (distToSlot < motorRecessR + 3.8) continue;
+
+      // Exact 2D distance from motor pinion at -motorSlotTravel to 12c idler at lowest stroke (zMin)
+      const distToIdler = Math.hypot(mYMin - minGt2TensY, motorZ - envCand.zMin);
+      if (distToIdler < motorPulleyFlangeR + gt2IdlerFlangeR + 2.5) continue;
+
       motorBeltLengthMm = L;
-      motorBeltCenterDist = Math.max(minMotorClearDist + 0.8, Cstraight - 3.0);
+      motorBeltCenterDist = Ccand;
+      motorY = mYCand;
+      gt2TensY = minGt2TensY;
+      gt2Env = envCand;
+      foundBelt = true;
       break;
     }
   }
 
-  const motorY = pDrive.y + motorBeltCenterDist;
-  const motorZ = pDrive.z; // High & dry at the back (~178 mm, +115+ mm above waterline & worktable!)
-
-  // Center GT2 tensioner strictly clear of BOTH the 20T pinion (+X) AND the recessed motor body pocket (-X)!
-  const maxGt2TensY = Math.floor(Math.min(
-    motorY - (motorSlotTravel + motorPulleyFlangeR + gt2IdlerFlangeR + 3.0),
-    motorY - (motorSlotTravel + p.motorOD * 0.5 + 1.2 + gt2SlotW * 0.5 + 3.5)
-  ));
-  const gt2TensY = Math.max(minGt2TensY, maxGt2TensY);
-  const gt2TensRelY = gt2TensY - pDrive.y;
-
-  // Exact vertical travel envelope for GT2 backside idler (clears bottom straight belt by >= 3.0 mm!)
-  const gt2SinA = Math.max(-0.95, Math.min(0.95, (drivenPulleyPitchR - motorPulleyPitchR) / motorBeltCenterDist));
-  const gt2CosA = Math.sqrt(Math.max(1e-6, 1 - gt2SinA * gt2SinA));
-  const gt2TopLineZ = motorZ + (drivenPulleyPitchR - gt2TensRelY * gt2SinA) / gt2CosA;
-  const gt2BotLineZ = motorZ + (gt2TensRelY * gt2SinA - drivenPulleyPitchR) / gt2CosA;
-  const gt2ZMax = Math.ceil(gt2TopLineZ + 0.7 + gt2IdlerR + 1.5);
-  const gt2ZMin = Math.max(
-    tableBottomZ + gt2BlockBotH + 6.5,
-    Math.ceil(gt2BotLineZ + 0.7 + 3.0 + gt2IdlerFlangeR)
-  );
+  // Re-evaluate final GT2 vertical envelope and check if gt2TensY can stay centered comfortably clear of both pulleys
+  const gt2TopLineZ = gt2Env.topLineZ;
+  const gt2BotLineZ = gt2Env.botLineZ;
+  const gt2ZMax = gt2Env.zMax;
+  const gt2ZMin = gt2Env.zMin;
   const gt2MaxTravel = Math.max(8.0, gt2ZMax - gt2ZMin);
   const gt2TravelPos = Math.max(0.0, Math.min(gt2MaxTravel, p.gt2TensionerPosMm));
   const gt2IdlerZ = gt2ZMax - gt2TravelPos;
@@ -1125,21 +1237,21 @@ export function computeSawKinematics(rawParams) {
   const gt2NutZBot = gt2SlotZMax + 2.8;
   const gt2NutZTop = gt2NutZBot + 4.6; // Captive M5 hex nut pocket in spine top bridge above GT2 slot!
 
-  // Solve active, knob-only min/max, and combined (motor-slot + knob) min/max GT2 belt lengths!
+  // Solve active, knob-only min/max, and combined (motor-slot + knob) min/max GT2 belt lengths on angled axis!
   const secondaryBelt = solveSecondaryGT2BeltLoop(
-    pDrive.y, motorY, motorZ, drivenPulleyPitchR, motorPulleyPitchR, gt2TensY, gt2IdlerZ, gt2IdlerR, 1.4
+    pDrive.y, pDrive.z, motorY, motorZ, drivenPulleyPitchR, motorPulleyPitchR, gt2TensY, gt2IdlerZ, gt2IdlerR, 1.4
   );
   const gt2KnobMinSol = solveSecondaryGT2BeltLoop(
-    pDrive.y, motorY, motorZ, drivenPulleyPitchR, motorPulleyPitchR, gt2TensY, gt2ZMax, gt2IdlerR, 1.4
+    pDrive.y, pDrive.z, motorY, motorZ, drivenPulleyPitchR, motorPulleyPitchR, gt2TensY, gt2ZMax, gt2IdlerR, 1.4
   );
   const gt2KnobMaxSol = solveSecondaryGT2BeltLoop(
-    pDrive.y, motorY, motorZ, drivenPulleyPitchR, motorPulleyPitchR, gt2TensY, gt2ZMin, gt2IdlerR, 1.4
+    pDrive.y, pDrive.z, motorY, motorZ, drivenPulleyPitchR, motorPulleyPitchR, gt2TensY, gt2ZMin, gt2IdlerR, 1.4
   );
   const gt2TotalMinSol = solveSecondaryGT2BeltLoop(
-    pDrive.y, motorY - motorSlotTravel, motorZ, drivenPulleyPitchR, motorPulleyPitchR, gt2TensY, gt2ZMax, gt2IdlerR, 1.4
+    pDrive.y, pDrive.z, motorY - motorSlotTravel, motorZ, drivenPulleyPitchR, motorPulleyPitchR, gt2TensY, gt2ZMax, gt2IdlerR, 1.4
   );
   const gt2TotalMaxSol = solveSecondaryGT2BeltLoop(
-    pDrive.y, motorY + motorSlotTravel, motorZ, drivenPulleyPitchR, motorPulleyPitchR, gt2TensY, gt2ZMin, gt2IdlerR, 1.4
+    pDrive.y, pDrive.z, motorY + motorSlotTravel, motorZ, drivenPulleyPitchR, motorPulleyPitchR, gt2TensY, gt2ZMin, gt2IdlerR, 1.4
   );
 
   const gt2IdlerLeftFaceX = beltPlaneX + gt2IdlerBeltCenterZ - gt2IdlerW;
@@ -1185,24 +1297,8 @@ export function computeSawKinematics(rawParams) {
     engaged: secondaryBelt.engaged
   };
 
-  // 8. Monolithic 100% Support-Free Waterproof Water Sump (Stepped Compact Front Tub + 48° Corbelled Wings)
-  //    & Integrated Rear Mortise Chassis (48° Pyramid Lightening Cavity + Rear-Entry Captive Motor Cradle Nut Slots!)
-  const wallT = p.wallThickness;
-  const nutHMap = { 3: 2.4, 4: 3.2, 5: 4.0, 6: 5.0 };
-  const boltNutH = nutHMap[Math.round(p.boltSize)] || 3.2;
-  const boltHexCircumR = boltHexAF / Math.sqrt(3);
-  const fullBayWallT = Math.max(5.5, wallT + 1.5);   // Sturdy perimeter wall around 48° vaulted underside motor-bolt access bay
-  const vaultNutHalfY = boltHexAF * 0.5 + 0.15;      // 7.65 mm wide bridged anti-rotation M4 hex-nut vault ceiling (zero supports!)
-  const vaultCornerPadX = boltHexCircumR + 1.0;      // Clears M4 hex nut corners cleanly inside vaulted chimney
-  const rearDeckOuterMarginX = Math.max(vaultCornerPadX + fullBayWallT + 0.2, 10.8); // >= 5.5 mm solid rear-left outer wall!
-
-  const motorCradleWidthX = 16.0;                    // Extra 2 mm width gives rock-solid 3.45 mm left cheek past centered M4 nuts!
-  const motorCradleEarOffsetX = motorCradleWidthX * 0.5 + 4.5; // ±12.5 mm from cradle center
-  const rawMotorCradleCenterX = motorMountFaceX - p.motorLength + 12.5;
-  const maxMotorCradleCenterX = spineInnerX - p.slidingClearance - motorCradleEarOffsetX - vaultCornerPadX - 2.8;
-  const clampedMotorCradleCenterX = Math.min(rawMotorCradleCenterX, maxMotorCradleCenterX);
-  const minDeckBoltX = clampedMotorCradleCenterX - motorCradleEarOffsetX;
-
+  // 8. Monolithic 100% Support-Free Waterproof Water Sump (Stepped Compact Front Tub + 45° Corbelled Wings)
+  //    & Integrated Rear Mortise Chassis (Dual-Chamber 43° Lightening Vault + Raised Sump Drip Dams + Baffle Slot!)
   // Compact symmetric front wet sump tub (saves ~550 g PETG vs carrying the full rear motor width forward!)
   const sumpInnerMinX = -Math.max(29.0, Math.abs(leftBridgeOuterX) + 14.5);
   const sumpInnerMaxX = spineOuterX + 3.5; // Lower jaw of C-Frame dips cleanly inside seamless wet tub!
@@ -1223,24 +1319,22 @@ export function computeSawKinematics(rawParams) {
   ));
   const sumpOuterMinY = sumpInnerMinY - wallT;
 
-  // Rear inner wet sump wall clears the climbing outer belt between P3 and P8 (lower-rear omega wrap) at Z = tableBottomZ!
-  let beltRearAtDeckY = p3.y + idlerBeltFlangeR + 4.0;
-  if (primaryBelt.botRearExitSeg) {
-    const seg = primaryBelt.botRearExitSeg;
-    const tDeck = Math.max(0, Math.min(1, (tableBottomZ - seg.bz) / Math.max(1e-4, seg.az - seg.bz)));
-    beltRearAtDeckY = Math.max(beltRearAtDeckY, seg.by + tDeck * (seg.ay - seg.by));
-  } else {
-    const tClimb = (tableBottomZ - p3.z) / Math.max(1, p8.z - p3.z);
-    beltRearAtDeckY = p3.y + tClimb * (p8.y - p3.y) + idlerBeltFlangeR;
-  }
-  const sumpInnerMaxY = Math.ceil(Math.max(p3.y + idlerBeltFlangeR + 4.5, beltRearAtDeckY + 4.5));
-  const sumpRearWallOuterY = sumpInnerMaxY + Math.max(5.5, wallT + 1.5);
+  // Ensure rear chassis extends far enough behind lowered motor to maintain >= 4.8 mm solid spine web
+  // around the lower-rear belt-cover mounting bolt (which clamps at tableBottomZ + 7.5 mm)!
+  const minClearCoverR = motorRecessR + boltHexCircumR + 4.8;
+  const coverRearBotZMin = tableBottomZ + 7.5;
+  const maxDzCovBot = Math.max(0, motorZ - coverRearBotZMin);
+  const minDyCovBot = Math.sqrt(Math.max(0, minClearCoverR * minClearCoverR - maxDzCovBot * maxDzCovBot));
+  const desiredCoverRearY = Math.max(motorY + motorSlotTravel + 18.5, motorY + motorSlotTravel + Math.ceil(minDyCovBot) + 0.5);
 
-  const motorRecessMaxY = motorY + motorSlotTravel + (p.motorOD * 0.5 + 1.2);
+  const motorRecessMaxY = motorY + motorSlotTravel + motorRecessR;
+  const cradleBaseMaxY = motorY + motorCradleBoltOffsetY + (boltHexAF * 0.5 + 0.15) + 0.5;
   const rearChassisOuterY = Math.ceil(Math.max(
     motorY + p.motorOD * 0.5 + 7.5,
     motorRecessMaxY + 3.0,
-    motorY + boltHexCircumR + 13.0
+    motorY + boltHexCircumR + 13.0,
+    desiredCoverRearY + 6.5,
+    cradleBaseMaxY + 1.2 // Guarantees 100% flush rear-deck seating under lowered 11_motor_rear_cradle!
   ));
 
   // Top-seated laser-round Ø10.0 mm vertical drain port feeding a bridged horizontal side-exit chute + 6 mm anti-wick pour spout out -X!
@@ -1304,10 +1398,15 @@ export function computeSawKinematics(rawParams) {
   };
 
   // 10. C-Frame Spine Upper Arch, Motor Pod Roof, Deep Monolithic Base Mortise Integration & Motor Cradle Anchors
-  const cframeTopZ = Math.ceil(primarySlotZMax + 8.0);
+  // Guarantee >= 6.0 mm clear above P5 belt at max 36 mm stroke so 06_full_splash_shroud's enclosed roof clears BOTH P5 and 05_tensioner_knob!
+  const cframeTopZ = Math.ceil(Math.max(
+    primarySlotZMax + 8.0,
+    p5Max.z + idlerBeltFlangeR + primaryBeltT + 6.0
+  ));
   const zMotorTop = Math.ceil(Math.max(
     gt2NutZTop + 4.2,
     gt2ZMax + gt2IdlerFlangeR + 5.8,
+    pDrive.z + drivenPulleyFlangeR + 10.5, // Clears 60T driven pulley + front-top belt cover boss cleanly!
     motorZ + p.motorOD * 0.5 + 14.0
   ));
   const cframeRearY = rearChassisOuterY - 1.5;
@@ -1319,7 +1418,7 @@ export function computeSawKinematics(rawParams) {
     Math.max(p7.y, p8.y) + Math.max(15.5, idlerBeltPulleyR + 2.0)
   );
 
-  // Slotted Rear 775 Motor Cradle + Bolted Top Clamp Strap anchored onto the stepped rear-left deck!
+  // Slotted Rear Motor Cradle + Bolted Top Clamp Strap anchored onto the dry rear-left deck!
   const motorCradleCenterX = Math.max(
     rearChassisLeftX + motorCradleEarOffsetX + rearDeckOuterMarginX,
     clampedMotorCradleCenterX
@@ -1328,11 +1427,9 @@ export function computeSawKinematics(rawParams) {
     { x: motorCradleCenterX - motorCradleEarOffsetX, y: motorY },
     { x: motorCradleCenterX + motorCradleEarOffsetX, y: motorY }
   ];
-  // Clear of 11b_motor_clamp_strap's outer arch so M4 hex bolt heads & 7 mm sockets seat 100% flat with zero clash!
-  const motorCradleBoltOffsetY = p.motorOD * 0.5 + 6.8;
   // INVERTED Support-Free 45° Raised Linear V-Rail on 01_water_sump_base's rear deck mating into a recessed 45° V-groove
   // on the flat underside of upright-printed 11_motor_rear_cradle.stl! Thickens & stiffens the rear deck AND eliminates
-  // the 3,194 mm² side-print overhang on 11_motor_rear_cradle (100% support-free!).
+  // any floating overhang on 11_motor_rear_cradle (100% support-free!).
   const cradleTrackHalfY = Math.max(motorSlotTravel + 7.2 + 1.8, Math.min(12.5, motorCradleBoltOffsetY - 6.0));
   const cradleRailH = 2.6;
   const cradleGrooveD = 2.9; // +0.3 mm vertical clearance so cradle sits dead-flat on Z = tableBottomZ!
@@ -1343,7 +1440,6 @@ export function computeSawKinematics(rawParams) {
     cradleRailBotHalfW + p.slidingClearance
   );
   const cradleGrooveTopHalfW = Math.max(1.8, cradleGrooveBotHalfW - cradleGrooveD);
-  const cradleLipOutYEst = motorCradleBoltOffsetY + (boltHexAF * 0.5 + 0.15) + 0.5 + 1.3 + p.slidingClearance + 2.4;
   const motorCradle = {
     centerX: motorCradleCenterX,
     widthX: motorCradleWidthX,
@@ -1409,28 +1505,171 @@ export function computeSawKinematics(rawParams) {
   const fullBayMaxY = rearChassisOuterY - fullBayWallT;
 
   const rearDeckMinY = sumpRearWallOuterY + 1.5;
-  const spineSlotMinY = sumpRearWallOuterY + 5.0; // >= 10.5 mm waterproof solid wall from wet sump!
   const spineSlotMaxY = cframeRearY - 5.5;        // >= 7.0 mm solid rear wall + 5.5 mm spine deck shoulder!
-  const leftSlotMinY = spineSlotMinY;
-  // Left bridge tenon & rear foot sit strictly ahead of motor cradle & deck bolts (even on compact BLDC-3536 motors!)
-  const cradleOverlapsLeftBridgeX = (motorCradleCenterX + motorCradle.earHalfX) > (leftBridgeOuterX - 2.0);
-  const maxLeftFootForCradleY = cradleOverlapsLeftBridgeX
+  // Left bridge tenon & rear foot stay compact (~13 mm tenon) strictly ahead of motor cradle, deck bolts,
+  // AND the rear lower overlap skirt of 06_full_splash_shroud.stl so the shroud slides straight LEFT (-X) tool-free!
+  const motorFrontAtMinSlideY = motorY - motorSlotTravel - p.motorOD * 0.5;
+  const maxLeftFootForCradleY = cradleBodyOverlapsLeftBridgeX
     ? Math.floor(motorY - cradleLipOutYEst - motorSlotTravel - 2.5)
-    : Math.floor(motorY - boltHexCircumR - 10.0);
-  const leftSlotMaxY = Math.min(
-    Math.floor(motorY - boltHexCircumR - 14.0),
-    maxLeftFootForCradleY - 2.0,
-    Math.max(Math.ceil(yBridgeRear + 8.0), spineSlotMinY + 26.0)
+    : (cradleEarOverlapsLeftBridgeX
+        ? Math.floor(motorY - cradleEarHalfYEst - motorSlotTravel - 2.5)
+        : Math.floor(motorY - boltHexCircumR - 10.0));
+  const cradleBodyHalfYEst = Math.max(motorCradleBoltOffsetY + boltHexAF * 0.5 + 0.65, motorCradleBoltOffsetY + chHW + 1.5);
+  const maxLeftFootForShroudY = Math.floor(Math.min(
+    motorFrontAtMinSlideY - 8.0,
+    motorY - cradleBodyHalfYEst - 1.2 - 2.8 - 1.5, // Keeps 06_full_splash_shroud boot >= 1.5 mm ahead of 11_motor_rear_cradle during -X pull-off!
+    leftSlotMinY + 14.5
+  ));
+  const leftSlotMaxY = Math.max(
+    leftSlotMinY + 10.5,
+    Math.min(
+      Math.floor(motorY - boltHexCircumR - 14.0),
+      maxLeftFootForCradleY - 2.0,
+      maxLeftFootForShroudY - 1.5,
+      Math.max(Math.ceil(yBridgeRear + 8.0), spineSlotMinY + 13.0)
+    )
   );
-  const yLeftFootRear = Math.min(maxLeftFootForCradleY, leftSlotMaxY + 4.0);
+  const yLeftFootRear = Math.min(maxLeftFootForCradleY, Math.max(leftSlotMaxY + 1.0, Math.min(maxLeftFootForShroudY, leftSlotMaxY + 1.5)));
+
+  // Layer 1 Splash Defense: Full-Width 4.0 mm Raised Waterproof Sump-Rim Drip Dams (Left Wing & Right Rim)
+  // + Integral Forward-Sloping Rear Sump-Return Drain Ramp in the center wet-belt channel (0° overhang!)
+  // Catches 100% of water draining off the inside rear wall of 06_full_splash_shroud.stl and funnels it straight back into the wet sump!
+  const damYMin = sumpInnerMaxY + 0.9;
+  const damYMax = sumpRearWallOuterY - 0.6;
+  const yStep1Ref = sumpRearWallOuterY;
+  const yStep0Ref = Math.max(tableWings.maxY + 6.0, yStep1Ref - Math.max(8.0, sumpLeftOuterX - rearChassisLeftX));
+  let xOuterLeftAtDam = sumpLeftOuterX;
+  if (rearChassisLeftX < sumpLeftOuterX - 0.5 && yStep1Ref > yStep0Ref + 0.5) {
+    if (damYMin >= yStep1Ref) xOuterLeftAtDam = rearChassisLeftX;
+    else if (damYMin > yStep0Ref) {
+      xOuterLeftAtDam = sumpLeftOuterX + ((damYMin - yStep0Ref) / (yStep1Ref - yStep0Ref)) * (rearChassisLeftX - sumpLeftOuterX);
+    }
+  }
+  const leftDamX0 = xOuterLeftAtDam + 2.5;
+  const leftDamX1 = leftBridgeOuterX - 0.8;
+  const rightDamX0 = spineOuterX + 0.8;
+  const rightDamX1 = sumpRightOuterX - 1.5;
+  const rampX0 = leftBridgeInnerX + 0.8;
+  const rampX1 = spineInnerX - 0.8;
+  const rampYMin = sumpInnerMaxY + 0.9;
+  const rampYMax = Math.max(damYMax + 2.0, yLeftFootRear - 0.5);
+  const rampFrontH = 2.0; // Crisp sump-edge drip lip
+  const rampRearH = Math.max(4.5, Math.min(11.5, (p8.z - idlerBeltFlangeR - 4.8) - tableBottomZ));
+  const rearSumpDams = {
+    height: 4.0,
+    bevel: 0.6,
+    yMin: damYMin,
+    yMax: damYMax,
+    leftX0: leftDamX0,
+    leftX1: leftDamX1,
+    hasLeftDam: (leftDamX1 - leftDamX0) >= 6.0 && (damYMax - damYMin) >= 2.2,
+    rightX0: rightDamX0,
+    rightX1: rightDamX1,
+    hasRightDam: (rightDamX1 - rightDamX0) >= 4.0 && (damYMax - damYMin) >= 2.2,
+    ramp: {
+      enabled: (rampX1 - rampX0) >= 5.0 && (rampYMax - rampYMin) >= 6.0,
+      x0: rampX0,
+      x1: rampX1,
+      y0: rampYMin,
+      y1: rampYMax,
+      frontH: rampFrontH,
+      rearH: rampRearH,
+      zTopRear: tableBottomZ + rampRearH
+    }
+  };
+
+  // Layer 2 Splash Defense: 100% Tool-Free Slot-In & Slide-Down Full-Inside-C 270° Wet-Belt Splash Shroud
+  // (06_full_splash_shroud.stl — ZERO bolts, ZERO knobs, ZERO tools!)
+  // Push straight RIGHT (+X) onto 2 integral 45° mushroom bayonet pins on 03_cframe_drive_spine.stl, then slide DOWN (-Z, 6.0 mm)
+  // to wedge-lock flush against the spine while the rear lower boot drops behind the sloped drain ramp into a raised deck catch curb!
+  const gt2KnobOuterR = 9.8; // Sleek Ø19.6 mm knurled GT2 knob keeping X >= +5.45 mm strictly clear of shroud rear wall!
+  const idlerNylocHRef = idlerBoltDia >= 7.5 ? 8.0 : (idlerBoltDia >= 6.5 ? 7.0 : (idlerBoltDia >= 5.5 ? 6.0 : (idlerBoltDia >= 3.5 ? 5.0 : 4.0)));
+  const doubleShearLenRef = Math.ceil(((axleHeadSeatX - axleNutSeatX) + idlerNylocHRef + 1.5) / 5) * 5;
+  const xBoltTipMin = axleHeadSeatX - doubleShearLenRef;
+  const shroudSideWallT = 2.6;
+  const shroudWallT = 2.8;
+  const shroudInnerLeftX = Math.min(leftBridgeOuterX - 3.6, xBoltTipMin - 1.2);
+  const shroudOuterLeftX = shroudInnerLeftX - shroudSideWallT;
+  const shroudRoofRightX = spineInnerX - 0.15;
+  const shroudRearRightX = Math.min(spineInnerX - gt2FlangeT - 0.8, leadCenterX - gt2KnobOuterR - 0.6);
+  const shroudSplitRearY = Math.min(gt2TensY - gt2KnobOuterR - 1.8, gt2TensY - gt2FlangeHalfW - 1.8);
+  const rBossIdlerRef2 = Math.max(15.5, idlerBeltPulleyR + 2.5, idlerSocketR + 4.8);
+  const zDriveTopRef = Math.max(pDrive.z + driveBossRRef + 2.5, p7.z + rBossIdlerRef2);
+  const p7BridgeCornerR = Math.hypot((yBridgeRear - 10.0) - p7.y, (zDriveTopRef + 2.0 - 10.0) - p7.z) + 10.0 + 1.8;
+  const shroudP7InR = Math.max(idlerBeltFlangeR + primaryBeltT + 2.6, yBridgeRear - p7.y + 2.4, p7BridgeCornerR);
+  const shroudRearInY = p7.y + shroudP7InR;
+  const shroudRearOutY = shroudRearInY + shroudWallT;
+  const shroudBootInY = Math.max(shroudRearInY, yLeftFootRear + 1.2);
+  const shroudBootOutY = shroudBootInY + shroudWallT;
+  const shroudBootStepZ = Math.max(tableBottomZ + rampRearH + 2.2, tableBottomZ + 14.0);
+  const shroudBootBotZ = tableBottomZ + 0.5;
+  const shroudP5InZ = Math.min(cframeTopZ - shroudWallT - 0.6, p5Max.z + idlerBeltFlangeR + primaryBeltT + 2.4);
+  const shroudP5OutZ = shroudP5InZ + shroudWallT;
+  const shroudDropZ = 6.0; // Crisp 6.0 mm slide-down bayonet lock stroke!
+  const bayonetNeckR = 3.0;
+  const bayonetHeadR = 4.3; // Exact 45° 1.3 mm mushroom hook flare (ZERO supports!)
+  const bayonetNeckH = 2.2;
+  const bayonetFlareH = bayonetHeadR - bayonetNeckR; // 1.3 mm -> exact 45.0°!
+  const bayonetHeadH = 1.5;
+  const bayonetTipChamf = 0.4;
+  const bayonetTotalH = bayonetNeckH + bayonetFlareH + bayonetHeadH; // 5.0 mm protrusion from spineInnerX!
+  const rearCurbYMin = shroudBootOutY + 0.45;
+  const rearCurbYMax = rearCurbYMin + 3.0;
+  const rearCurbX0 = leftBridgeInnerX + 1.0;
+  const rearCurbX1 = shroudRearRightX;
+  const rearCurbH = 3.6; // Locks shroud rear boot in Y while clearing by +2.9 mm at +6.0 mm lift!
+  rearSumpDams.rearCurb = {
+    enabled: (rearCurbX1 - rearCurbX0) >= 6.0 && (rearCurbYMax < motorFrontAtMinSlideY - 2.5),
+    x0: rearCurbX0,
+    x1: rearCurbX1,
+    y0: rearCurbYMin,
+    y1: rearCurbYMax,
+    height: rearCurbH,
+    bevel: 0.5
+  };
+  const fullSplashShroud = {
+    sideWallT: shroudSideWallT,
+    wallT: shroudWallT,
+    outerLeftX: shroudOuterLeftX,
+    innerLeftX: shroudInnerLeftX,
+    roofRightX: shroudRoofRightX,
+    rearRightX: shroudRearRightX,
+    splitRearY: shroudSplitRearY,
+    p7InR: shroudP7InR,
+    rearInY: shroudRearInY,
+    rearOutY: shroudRearOutY,
+    bootInY: shroudBootInY,
+    bootOutY: shroudBootOutY,
+    bootStepZ: shroudBootStepZ,
+    bootBotZ: shroudBootBotZ,
+    p5InZ: shroudP5InZ,
+    p5OutZ: shroudP5OutZ,
+    gt2KnobOuterR,
+    dropZ: shroudDropZ,
+    bayonet: {
+      neckR: bayonetNeckR,
+      headR: bayonetHeadR,
+      neckH: bayonetNeckH,
+      flareH: bayonetFlareH,
+      headH: bayonetHeadH,
+      tipChamf: bayonetTipChamf,
+      totalH: bayonetTotalH,
+      slotNeckR: bayonetNeckR + tol,
+      slotEntryR: bayonetHeadR + tol
+    }
+  };
 
   // 3x Horizontal M4 Mortise Cross-Bolts (entering from exterior right wall X = sumpRightOuterX into top-drop captive nuts!)
   const b0y = Math.round(0.5 * (leftSlotMinY + leftSlotMaxY));
-  const b1y = Math.round(Math.min(
-    motorY - 12.0,
-    Math.max(leftSlotMaxY + 10.0, 0.5 * (leftSlotMaxY + spineSlotMaxY) - 10.0)
-  ));
+  const b1MinY = Math.max(
+    leftSlotMaxY + 10.0,
+    Math.ceil(Math.max(rampYMax, rearSumpDams.rearCurb.enabled ? rearCurbYMax : rampYMax) + nutSlotW * 0.5 + 3.0)
+  );
   const b2y = Math.round(Math.min(spineSlotMaxY - nutSlotW * 0.5 - 3.5, rearChassisOuterY - 13.0));
+  const b1y = Math.round(Math.min(
+    b2y - 16.0,
+    Math.max(b1MinY, Math.min(motorY - 12.0, 0.5 * (leftSlotMaxY + spineSlotMaxY) - 10.0))
+  ));
 
   const mortiseCrossBolts = [
     {
@@ -1530,8 +1769,8 @@ export function computeSawKinematics(rawParams) {
   const stabShoulderDepth = 3.65; // +0.40 mm clearance over 3.25 mm T-head shoulder!
   const stabClampOuterX = spineOuterX + 4.0 + stabShoulderDepth + (stabStemWidth + 0.5);
 
-  // Splash guard mounting bolts on upper-front C-frame arch — placed STRICTLY ABOVE the P6->P5 max-tension
-  // primary C-belt span (even at full 36 mm tensioner lift!) and tracking p6.theta parametrically!
+  // Integral 45° mushroom bayonet pins on upper-front C-frame arch — placed STRICTLY ABOVE the P6->P5 max-tension
+  // primary C-belt span (even with 6.0 mm slide-down keyhole entry clearance below each pin!)
   const alphaP6P5Max = beltTangentNormal(p6, p5Max).n;
   const rBeltOuterMax = idlerBeltPulleyR + primaryBeltT;
   const zBeltTopMaxAtY = (y) =>
@@ -1543,8 +1782,9 @@ export function computeSawKinematics(rawParams) {
   const visorStartZ = bladeCenterZ + Math.sin(visorStartAngle) * rVisorInner;
   const sgY0 = p6.y + 8.0;
   const sgY1 = p6.y + 24.0;
-  const sgZ0 = Math.max(zBeltTopMaxAtY(sgY0) + 12.0, visorStartZ + 8.0);
-  const sgZ1 = Math.max(zBeltTopMaxAtY(sgY1) + 12.0, sgZ0 + 8.0);
+  const sgPinAboveBelt = Math.ceil((shroudDropZ + bayonetHeadR + tol + 2.5) / 0.78) + 2.0; // Guarantees keyhole entry + ear wall stay >= 2.5 mm clear of P6->P5 belt!
+  const sgZ0 = Math.max(zBeltTopMaxAtY(sgY0) + sgPinAboveBelt, visorStartZ + 12.0);
+  const sgZ1 = Math.max(zBeltTopMaxAtY(sgY1) + sgPinAboveBelt, sgZ0 + 8.0);
   const splashGuardWallT = 4.6; // Reinforced mounting cheek housing 2× 45° locating sockets & unifying bolts to M4×20!
   const sgSpigotWall = Math.min(1.5, Math.max(1.0, 4.6 - boltHoleR - tol));
   const sgSpigotR = boltHoleR + sgSpigotWall;
@@ -1567,17 +1807,15 @@ export function computeSawKinematics(rawParams) {
     { y: sgY1, z: sgZ1 }
   ];
 
-  // 3-point Belt Safety Cover mounting bolts (Rear-Top, Rear-Bottom above/below motor recess, + Front-Top ahead of 60T pulley!)
-  // Every boss sits solidly inside cframe_drive_spine with >= 3.8 mm solid ABS-GF web around motorBodyRecess!
-  const motorRecessR = p.motorOD * 0.5 + 1.2;
-  const minClearCoverR = motorRecessR + boltHexCircumR + 4.8;
-  const coverRearBoltY = Math.min(cframeRearY - 4.8, motorY + motorSlotTravel + 18.5);
-  const coverRearTopZ = Math.min(zMotorTop - 6.0, motorZ + p.motorOD * 0.5 + 6.8);
+  // 3-point Belt Safety Cover mounting bolts (Rear-Top, Rear-Bottom above/below lowered motor recess, + Front-Top ahead of 60T pulley!)
+  // Every boss sits solidly inside cframe_drive_spine with >= 4.5 mm solid ABS-GF web around motorBodyRecess AND clears the 60T pulley!
+  const coverRearBoltY = Math.min(cframeRearY - 4.8, desiredCoverRearY);
+  const coverRearTopZ = Math.min(zMotorTop - 13.5, Math.max(motorZ + p.motorOD * 0.5 + 10.0, pDrive.z + 10.0));
   const dyCovMot = Math.max(0, coverRearBoltY - (motorY + motorSlotTravel));
   const minCovMotDz = Math.sqrt(Math.max(0, minClearCoverR * minClearCoverR - dyCovMot * dyCovMot));
-  const coverRearBotZ = Math.max(tableBottomZ + 7.5, Math.min(motorZ - minCovMotDz, motorZ - p.motorOD * 0.5 - 3.5));
-  const coverFrontTopY = pDrive.y - 14.0;
-  const coverFrontTopZ = Math.min(zMotorTop - 6.0, pDrive.z + drivenPulleyFlangeR + 8.5);
+  const coverRearBotZ = Math.max(coverRearBotZMin, Math.min(motorZ - minCovMotDz, motorZ - p.motorOD * 0.5 - 3.5));
+  const coverFrontTopY = pDrive.y - 18.0;
+  const coverFrontTopZ = Math.min(zMotorTop - 5.5, pDrive.z + drivenPulleyFlangeR + 8.5);
   const beltCoverBolts = [
     { y: coverRearBoltY, z: coverRearTopZ },
     { y: coverRearBoltY, z: coverRearBotZ },
@@ -1646,7 +1884,7 @@ export function computeSawKinematics(rawParams) {
   const visorTipClearH = Math.max(0, (bladeCenterZ + Math.sin(visorEndAngle) * rVisorInner) - tableTopZ);
   const usableThroatHeightMm = p.includeSplashHood ? Math.min(p6ClearH, visorTipClearH) : p6ClearH;
   const usableThroatDepthMm = Math.max(0, rearCutY - frontCutY - 6.0); // FULL open ring interior!
-  const motorAboveWaterMm = motorZ - waterLevelZ;
+  const motorAboveWaterMm = motorZ - p.motorOD * 0.5 - waterLevelZ;
   const unsupportedBladeSpanMm = p.includeUpperStabilizer
     ? Math.max(0, (pinchHigh.z - pinchBearingR) - (pinchLow.z + pinchBearingR))
     : Math.max(0, (p6.z - p6.rFlange) - (pinchLow.z + pinchBearingR));
@@ -1690,10 +1928,10 @@ export function computeSawKinematics(rawParams) {
     secondaryBelt, gt2Tensioner,
     wallT, sumpInnerMinX, sumpInnerMaxX, sumpLeftOuterX, rearChassisLeftX, sumpRightOuterX,
     sumpInnerMinY, sumpOuterMinY, sumpInnerMaxY, sumpRearWallOuterY, rearChassisOuterY,
-    drainPort, sumpCradle, tableWings, rearAccessBay,
+    drainPort, sumpCradle, tableWings, rearAccessBay, rearSumpDams, fullSplashShroud,
     cframeTopZ, zMotorTop, cframeRearY, rearDeckMinY, yBridgeRear,
     cframeMortise, motorCradle, stabStemWidth, stabShoulderDepth, stabClampOuterX,
-    bearingPocketR, shaftClearanceR, shaftSnugR, boltHoleR, boltHexAF,
+    bearingPocketR, shaftClearanceR, shaftSnugR, driveShaftUndersize, printedDriveShaftR, boltHoleR, boltHexAF,
     mainBearingSnapLip, miniBearingSnapLip, vGuideSnapLip,
     idlerPocketDepth, idlerBearingRightOffset,
     vGuidePocketDepth, vGuideBearingRightOffset,
@@ -1770,8 +2008,6 @@ function buildSawHardwareBom(params, kin, parts, validation) {
   const m4DoubleShearLenMm = Math.ceil((doubleShearGripMm + 5.0 + 1.5) / 5) * 5;
   const pinchBoltExactMm = (kin.pinchLow.axisToFront + kin.pinchBearingW * 0.5 + 5.0 + 1.5) - 3.4;
   const pinchBoltLenMm = Math.ceil(pinchBoltExactMm / 5) * 5;
-  const splashBoltExactMm = (kin.spineInnerX + kin.wCore1 + 3.2 + 1.0) - (kin.spineInnerX - kin.splashGuardWallT);
-  const splashBoltLenMm = Math.ceil(splashBoltExactMm / 5) * 5;
   const stabKnobTotalH = 14.0; // Tall 11.0 mm knob + 3.0 mm stem seats M4×45 flush inside spineInnerX!
   const stabLockBoltExactMm = (kin.stabClampOuterX + stabKnobTotalH - 4.0) - Math.max(kin.spineInnerX + 0.15, kin.spineInnerX + kin.wCore0 - 3.2 - 0.8);
   const stabLockBoltLenMm = Math.ceil(stabLockBoltExactMm / 5) * 5;
@@ -1782,7 +2018,7 @@ function buildSawHardwareBom(params, kin, parts, validation) {
   const crossFrontLenMm = Math.ceil(((kin.sumpRightOuterX - (kin.cframeMortise.leftNutX1 - nutH)) + 2.5) / 5) * 5;
   const crossRearLenMm = Math.ceil(((kin.sumpRightOuterX - (kin.cframeMortise.spineNutX1 - nutH)) + 2.5) / 5) * 5;
   const cradleDeckLenMm = Math.ceil(((kin.tableBottomZ + 5.8 - (kin.rearAccessBay.zDeckNutTop - nutH)) + 2.0) / 5) * 5;
-  const strapBoltLenMm = Math.ceil((((kin.motorZ + 1.5 + 0.4 + 6.0) - Math.max(kin.tableBottomZ + 4.0, (kin.motorZ + 1.5) - 15.0)) + 1.5) / 5) * 5;
+  const strapBoltLenMm = Math.ceil((((kin.motorZ + 1.5 + 0.4 + 6.0) - Math.max(kin.tableBottomZ + 15.6, (kin.motorZ + 1.5) - 12.0)) + 1.5) / 5) * 5;
   const pinchQty = params.includeUpperStabilizer ? 4 : 2;
   const total624Qty = pinchQty + kin.vGuideStations.length + 1; // +4× Flanged V-Guides G1–G4 + 1× Secondary GT2 Tensioner Idler (9× total — fits inside 10× on-hand stock!)
   const m = kin.metrics;
@@ -1796,8 +2032,7 @@ function buildSawHardwareBom(params, kin, parts, validation) {
     { qty: 1, item: `GT2-${kin.motorBeltLengthMm}mm Closed-Loop Secondary Timing Belt (${params.beltWidth} mm wide; fits ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)} mm via GT2 top knob + ±${kin.gt2Tensioner.motorSlotTravel} mm motor slots!)` },
     { qty: 11, item: `${params.bearingName} Bearings (2× right spine + 1× left bridge outboard P_drive + 6× dry idlers P1/P4–P8 + 2× submerged sump idlers P2/P3 — use Stainless 440C / Hybrid Ceramic 2RS or marine-grease packed for P2 & P3!)` },
     { qty: total624Qty, item: `624ZZ Bearings (4 × 13 × 5 mm, On-Hand Kit — ${pinchQty}× front pinch guides + ${kin.vGuideStations.length}× inside V-guides G1–G4 [all raised +7.7 mm above static waterline!] + 1× Secondary GT2 Tensioner Idler)` },
-    { qty: 1, item: `Ø${params.bearingID} × ${shaftLenMm} mm Stainless Steel Main Drive Shaft w/ ${kin.shaftFlatDepth.toFixed(1)} mm filed D-Flat (captured at BOTH ends by twin M3 set-screw D-bore locking collars 08c — zero axial walk, zero CA glue!)` },
-    { qty: 2, item: `M3 × 8 mm Socket Set Screws (or Hex Bolts) + 2× M3 Hex Nuts (Positive radial D-flat locks in twin 08c_drive_shaft_collar.stl locking collars)` },
+    { qty: 2, item: `M3 × 8 mm Socket Set Screws (or Hex Bolts) + 2× M3 Hex Nuts (Positive radial D-flat locks in twin 08c/08d locking collars indexing straight into molded dimples on printed 08e_main_drive_shaft.stl)` },
     {
       qty: 8,
       item: kin.useIdlerBushing
@@ -1805,13 +2040,7 @@ function buildSawHardwareBom(params, kin, parts, validation) {
         : `M${Math.round(idlerDia)} × ${idlerBoltLenMm} mm Stainless Hex Bolts + Nyloc Nuts (All 8× Double-Shear Smooth Belt Idlers P1–P8 spanning right spine to left bridge!)`
     },
     { qty: kin.vGuideStations.length + kin.beltGuideRailBolts.length, item: `M4 × ${m4DoubleShearLenMm} mm Stainless Hex Bolts + M4 Nyloc Nuts (Double-Shear: ${kin.vGuideStations.length}× Inner V-Guide Rollers G1–G4 + ${kin.beltGuideRailBolts.length}× Slurry-Flushing Curved U-Channel Belt Guide Rail Mounts)` },
-    ...(pinchBoltLenMm === splashBoltLenMm
-      ? [{ qty: pinchQty + (params.includeSplashHood ? 2 : 0), item: `M4 × ${pinchBoltLenMm} mm Stainless Hex Bolts + ${pinchQty}× M4 Nyloc Nuts${params.includeSplashHood ? ' + 2× M4 Hex Nuts' : ''} (${pinchQty}× Pinch-Bearing Axles${params.includeSplashHood ? ' + 2× Front Splash Guard Captive-Nut Mounts' : ''})` }]
-      : [
-          { qty: pinchQty, item: `M4 × ${pinchBoltLenMm} mm Stainless Hex Bolts + ${pinchQty}× M4 Nyloc Nuts (${pinchQty}× Front Pinch-Bearing Axles)` },
-          ...(params.includeSplashHood ? [{ qty: 2, item: `M4 × ${splashBoltLenMm} mm Stainless Hex Bolts + 2× M4 Hex Nuts (2× Front Splash Guard Captive-Nut Mounts)` }] : [])
-        ]
-    ),
+    { qty: pinchQty, item: `M4 × ${pinchBoltLenMm} mm Stainless Hex Bolts + ${pinchQty}× M4 Nyloc Nuts (${pinchQty}× Front Pinch-Bearing Axles; 06_full_splash_shroud uses ZERO bolts — 100% tool-free 45° slot-in/slide-down bayonet mount!)` },
     { qty: 1, item: `M4 × ${Math.max(35, Math.ceil(gt2TensAxleLenMm / 5) * 5)} mm Stainless Hex Bolt + M4 Nyloc Nut (Secondary GT2 Tensioner Idler 624ZZ Axle)` },
     { qty: 1, item: `M5 × 60 mm Hex Bolt + M5 Hex Nut + M5 Washer (Primary C-Belt 36 mm Pull Tensioner at P5 — head trapped in 04_upper_tensioner_block, nut recessed deep inside tall enclosed ABS 05_tensioner_knob)` },
     { qty: 1, item: `M5 × ${gt2LeadBoltLenMm} mm Hex Bolt + M5 Hex Nut (Secondary GT2 Belt Push-Down Tensioner — bolt head in 12b_gt2_tensioner_knob, captive nut in rear spine top bridge)` },
@@ -1915,8 +2144,8 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     `  Diamond Ring Blade:       Ø${params.bladeOD.toFixed(1)} × ${params.bladeThickness.toFixed(1)} mm (100% open interior — rides on C-drive belt!)`,
     `  Lateral Blade Centering:  4-Layer Lock — ${pinchQty}× radially aligned 624ZZ pinch bearings (${kin.pinchLow.tiltDeg.toFixed(1)}° lower / ${Math.abs(kin.pinchHigh.tiltDeg).toFixed(1)}° upper tangent-tracking, ${m.unsupportedBladeSpanMm.toFixed(0)} mm free span) + ${kin.vGuideStations.length}× support-free TPU V-groove guard rollers (${params.vGuideRadialGap.toFixed(2)} mm gap) + dual curved low-friction U-channel belt guide rails (${Math.round(kin.beltGuideRails.lower.spanDeg + kin.beltGuideRails.upper.spanDeg)}° continuous containment) + zero-clearance insert`,
     `  Primary C-Drive Belt:     Flipped GT2-1140mm (${kin.primaryBeltPitch} mm pitch, blade slit on TOOTHED exterior!) — fits ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)} mm (now ${Math.round(m.primaryBeltLengthMm)} mm); ${m.primaryDriveWrapDeg.toFixed(0)}° CCW wrap (~${m.primaryDriveEngagedTeeth}/${m.primaryDriveTeeth}T engaged on exterior P_drive!) + 8× smooth flanged interior idlers (P1–P8)`,
-    `  Secondary Motor GT2:      ${params.motorPulleyTeeth}T -> ${params.drivenPulleyTeeth}T (${kin.gearRatio.toFixed(2)}:1), GT2-${kin.motorBeltLengthMm}mm nominal — fits ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)} mm (${Math.round(m.gt2BeltKnobMinMm)}–${Math.round(m.gt2BeltKnobMaxMm)} mm tool-free knob + ±${kin.gt2Tensioner.motorSlotTravel} mm motor slots; ${m.gt2MotorWrapDeg.toFixed(0)}° pinion wrap)`,
-    `  Motor Dry Elevation:      +${m.motorAboveWaterMm.toFixed(1)} mm ABOVE water level (zero wet-wall shaft penetrations!)`,
+    `  Secondary Motor GT2:      ${params.motorPulleyTeeth}T -> ${params.drivenPulleyTeeth}T (${kin.gearRatio.toFixed(2)}:1, ${kin.secondaryBelt.beltAngleDeg.toFixed(1)}° lowered drive), GT2-${kin.motorBeltLengthMm}mm nominal — fits ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)} mm (${Math.round(m.gt2BeltKnobMinMm)}–${Math.round(m.gt2BeltKnobMaxMm)} mm tool-free knob + ±${kin.gt2Tensioner.motorSlotTravel} mm motor slots; ${m.gt2MotorWrapDeg.toFixed(0)}° pinion wrap)`,
+    `  Motor Dry Elevation:      +${m.motorAboveWaterMm.toFixed(1)} mm motor-bottom ABOVE water level + full 360° wet-zone splash containment (zero-bolt slot-in/slide-down Full-Inside-C shroud 06 + sloped rear sump-return ramp + full-width 4 mm sump curbs + anti-scratch waffle-grid worktable!)`,
     `  Usable Cutting Throat:    ${m.usableThroatDepthMm.toFixed(0)} mm open ring depth × ${m.usableThroatHeightMm.toFixed(0)} mm vertical height above table`,
     `  Est. Blade Speed:         ~${Math.round(m.bladeRpm)} RPM (~${m.bladeSurfaceMps.toFixed(1)} m/s @ ${m.motorLoadRpm} RPM motor)`,
     `  Printer Build Volume:     ${params.bedWidth} × ${params.bedDepth} × ${params.bedHeight} mm (${packedPlates.plateCount} print plate${packedPlates.plateCount === 1 ? '' : 's'} — ${packedPlates.allFit ? 'ALL PLATES FIT BED' : 'CHECK OVERFLOW'})`,
@@ -1958,15 +2187,15 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     '       a) Primary C-Belt Tensioner (P5): Drop an M5×60 hex bolt head into the side T-pocket of 04_upper_tensioner_block.stl (stud pointing UP), slide the block into the upper arch slot from the +X side guiding the stud through the top bridge, add an M5 washer, press an M5 hex nut into the tall enclosed ABS 05_tensioner_knob.stl, and spin the knob onto the stud (turn CW to pull P5 UP — stud stays 100% hidden inside the grip across normal tension!).',
     `       b) Secondary GT2 Belt Tensioner: Drop an M5 hex nut into the deep nut pocket above the rear GT2 slot from the -X side, press an M5×${gt2LeadBoltLenMm} hex bolt head into 12b_gt2_tensioner_knob.stl and thread it down from the top, slide 12a_gt2_tensioner_block.stl in from the -X side, and mount 12d_gt2_idler_spacer.stl + 12c_gt2_tensioner_idler.stl (with 624ZZ) on the +X belt side with an M4 hex bolt + Nyloc nut (turn top knob CW to press idler DOWN into the GT2 belt!).`,
     '  3. Mount the 775 DC motor + 20T aluminum GT2 pulley onto the high-and-dry rear flange of 03_cframe_drive_spine.stl using 2× low-profile M4×10 button-head screws in the ±3 mm coarse adjustment slots. (Wire DC polarity so the front diamond blade span cuts DOWNWARD into the worktable!)',
-    '  4. File a shallow 0.8–0.9 mm D-flat along the main drive shaft, install it through the 3 bearings (2× spine + 1× snap-fit outboard on 03b), and mount 07_primary_belt_drive_pulley.stl + 07b_drive_pulley_left_spacer.stl on the blade side, 08b_driven_pulley_spacer.stl + 08_driven_gt2_pulley.stl on the dry right side, and lock BOTH ends of the shaft with the twin 08c_drive_shaft_collar.stl collars (M3 hex nut + M3×8 set screw pressing squarely onto the D-flat — zero axial walk, zero CA glue!). Slip the GT2 secondary belt over 20T -> 60T -> under 12c idler, slide the motor coarsely if needed, then turn 12b_gt2_tensioner_knob.stl clockwise until taut.',
+    '  4. Slide the horizontally-printed ABS-GF 08e_main_drive_shaft.stl (flat D-face downward, zero filing needed!) through the 3 bearings (2× spine + 1× snap-fit outboard on 03b), stacking 07_primary_belt_drive_pulley.stl + 07b_drive_pulley_left_spacer.stl on the blade side and 08b_driven_pulley_spacer.stl + 08_driven_gt2_pulley.stl on the dry right side. Lock BOTH ends with the twin 08c/08d locking collars (M3 hex nut + M3×8 set screw indexing directly into the molded D-flat lock dimples — zero axial walk, zero CA glue!). Slip the GT2 secondary belt over 20T -> 60T -> under 12c idler, slide the motor coarsely if needed, then turn 12b_gt2_tensioner_knob.stl clockwise until taut.',
     kin.useIdlerBushing
       ? `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X captive hex pockets of 03_cframe_drive_spine.stl and stack all 8 smooth belt idlers (P1–P4, P5 on 04_upper_tensioner_block.stl, P6, and rear omega-wrap idlers P7 & P8) with stepped Ø${params.bearingID}→M${Math.round(idlerDia)} bushings (10a_*) + left spacers (10b_*), drive left spacer (07b), 4× support-free V-guide rollers (17a..d + 18a..h spacers), and the two main L-channel belt guide rails (19a, 19c) from the open -X side.`
       : `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X captive hex pockets of 03_cframe_drive_spine.stl and stack all 8 smooth belt idlers (P1–P8) with right/left inner-race spacers, drive left spacer (07b), 4× support-free V-guide rollers (17a..d + 18a..h), and the two main L-channel belt guide rails (19a, 19c) from the open -X side.`,
     '  6. Back off 05_tensioner_knob.stl so P5 drops down, press 19a and 19c onto 03_cframe_drive_spine\'s 4 curved arc registration keys so they stay locked in place, slip the FLIPPED 1140 mm GT2 primary belt (toothed+slitted face OUTWARD toward blade & P_drive; smooth back INWARD on all 8 smooth idlers!) onto its single-pass path inside the curved L-channel belt guide rails (inner blade arc P1 -> 19a rail -> P4 -> 19c rail -> P6; outer return P6 -> P5 -> P7 -> around exterior toothed P_drive ~205° CCW omega wrap -> P8 -> P3 -> P2 -> P1), nest the diamond ring blade into the center slit, and snap the two left cheek caps (19b, 19d) onto the continuous curved step-lap tongues of 19a and 19c.',
-    '  7. Slide 03b_cframe_left_bridge.stl onto the protruding M4×30 bolts and drive shaft from -X, zip all Nyloc nuts tight using a standard 7 mm socket in the Ø14 mm socket pockets (all +X bolt heads are held captive automatically!), and tension the C-belt via 05_tensioner_knob.stl. Drop 3× standard M4 hex nuts straight DOWN from the top deck into the 3 captive anti-rotation nut drop slots in 01_water_sump_base.stl, then drop the entire assembled C-frame straight DOWN into the 34 mm deep rear mortise slots (with its bottom belly simultaneously seating into the 7.5 mm sump floor cradle rails under P2!). Insert the 3× horizontal M4 cross-bolts from the right exterior wall of the base straight through the monolithic base walls and C-frame tenons into the captive nuts and tighten. Drop 11_motor_rear_cradle.stl straight down onto the raised 45° rear-deck V-rail (printed flat upright with zero supports + integrated rear cable zip-tie anchor!), drop 2× M4×20 bolts down from the top, start 2× M4 hex/Nyloc nuts onto the protruding shanks from the open 48° vaulted underside bay (the 7.65 mm vaulted ceiling automatically locks the nuts anti-rotation as you tighten from above!), slide 2× M4 hex nuts into the cradle\'s side-load pockets, and clamp 11b_motor_clamp_strap.stl with 2× M4×25 bolts!',
+    '  7. Slide 03b_cframe_left_bridge.stl onto the protruding M4×30 bolts and drive shaft from -X, zip all Nyloc nuts tight using a standard 7 mm socket in the Ø14 mm socket pockets (all +X bolt heads are held captive automatically!), and tension the C-belt via 05_tensioner_knob.stl. Drop 3× standard M4 hex nuts straight DOWN from the top deck into the 3 captive anti-rotation nut drop slots in 01_water_sump_base.stl, then drop the entire assembled C-frame straight DOWN into the 34 mm deep rear mortise slots (with its bottom belly simultaneously seating into the 7.5 mm sump floor cradle rails under P2!). Insert the 3× horizontal M4 cross-bolts from the right exterior wall of the base straight through the monolithic base walls and C-frame tenons into the captive nuts and tighten. Drop 11_motor_rear_cradle.stl straight down onto the raised 45° rear-deck V-rail (low-CG upright print, zero supports!), drop 2× M4×20 bolts down from the top, start 2× M4 hex/Nyloc nuts onto the protruding shanks from the open 43° vaulted underside bay (the 7.65 mm vaulted ceiling automatically locks the nuts anti-rotation as you tighten from above!), slide 2× M4 hex nuts into the cradle\'s outer-Y pockets, and clamp 11b_motor_clamp_strap.stl with 2× M4×20 bolts!',
     '  8. Mount 2× 624ZZ pinch bearings onto 14_under_table_pinch_bridge.stl, drop the bridge flush into the sump top-rim saddle notches, and slide the right slotted bearing to ~0.1 mm clearance from the blade face before tightening.',
-    '  9. Snap 06_front_splash_guard.stl onto the 2 raised alignment spigots on 03_cframe_drive_spine.stl and secure with two M4 bolts into the spine\'s captive +X hex-nut pockets (verify blade spins in the engraved DN arrow direction!); snap 12_upper_belt_cover.stl onto the spine\'s 3 matching 45° locating sockets and bolt cleanly via its 3 full-depth corner bosses (both tensioner knobs remain 100% accessible!); and install the reinforced adjustable upper stabilizer (15a + 15b + 15c).',
-    ' 10. Push the 4× snap-in TPU 20_anti_slip_foot.stl vibration-damping feet into the underside base sockets (or leave them out to bolt the base to a bench!), push the tall dry-hand TPU 13_sump_drain_plug.stl into the front-left Ø10.0 mm drain port (its flared handle stays +16 mm ABOVE the water for dry-hand draining out the anti-wick side pour spout!), drop 02_removable_worktable.stl onto the corbelled wings, drop 16_worktable_throat_insert.stl into the 45° beveled seat, fill to the molded interior sump water-level fill ledge, spin by hand to verify smooth zero-drag tracking, and test at low RPM!',
+    '  9. Attach 06_full_splash_shroud.stl with ZERO tools and ZERO bolts: hold it 6 mm high, push straight RIGHT (+X) over the 2 integral 45° mushroom bayonet pins on 03_cframe_drive_spine.stl, and slide straight DOWN (-Z) 6 mm until it self-tightens flush against the spine and its rear boot seats inside the rear-deck catch curb (covers the entire 270° outer wet belt AND full inside C-arch; lift 6 mm and pull straight LEFT in 1 second to rinse or swap blades!). Snap 12_upper_belt_cover.stl onto the spine\'s 3 matching 45° locating sockets and bolt cleanly via its 3 full-depth corner bosses (both tensioner knobs remain 100% accessible!); and install the reinforced adjustable upper stabilizer (15a + 15b + 15c).',
+    ' 10. Push the 4× snap-in TPU 20_anti_slip_foot.stl vibration-damping feet into the underside base sockets (or leave them out to bolt the base to a bench!), push the tall dry-hand TPU 13_sump_drain_plug.stl into the front-left Ø10.0 mm drain port (its flared handle stays +16 mm ABOVE the water for dry-hand draining out the anti-wick side pour spout!), drop the tight-mesh anti-scratch waffle-grill 02_removable_worktable.stl onto the corbelled wings (~33% contact ribs over 1.8 mm ditches + open sump-zone grate cells!), drop 16_worktable_throat_insert.stl into the 45° beveled seat, fill to the molded interior sump water-level fill ledge, spin by hand to verify smooth zero-drag tracking, and test at low RPM!',
     ''
   ];
 

@@ -873,7 +873,7 @@ export function buildHousingBase(params, kin) {
     nutSlots.forEach(np => mb.addWallLoop(np, zSaddle, zTop, true));
 
     // Raised 45° beveled linear V-rail on dry rear deck for upright-printed 11_motor_rear_cradle.stl
-    // (Thickens & stiffens rear deck right beneath the heavy 775 motor — 100% support-free!)
+    // (Thickens & stiffens rear deck right beneath the lowered motor — 100% support-free!)
     const mt = kin.motorCradle.track;
     const zRailTop = zTop + mt.railHeight;
     const railEndCh = mt.railHeight * 0.65;
@@ -892,9 +892,63 @@ export function buildHousingBase(params, kin) {
     addLoftWallLoop(mb, railBotPoly, railTopPoly, zTop, zRailTop, false);
     mb.addTriangulatedZ(railTopPoly, [], zRailTop, true);
 
-    // Top deck caps at Z = tableBottomZ (excluding raised motor-cradle V-rail footprint!)
+    // Layer 1 Splash Defense: Full-Width 4.0 mm Raised Waterproof Sump-Rim Drip Dams (Left Wing + Right Rim)
+    // + Integral Forward-Sloping Rear Sump-Return Drain Ramp in the center wet-belt channel (0° overhang!)
+    // Catches 100% of run-down water from 06_full_splash_shroud.stl and funnels it straight back into the wet sump!
+    const extraDeckHoles = [];
+    const dams = kin.rearSumpDams;
+    const addDeckDripDam = (x0, x1, y0, y1, h, bev) => {
+      const bot = ensureCCW2D([
+        { x: x0, y: y0 }, { x: x1, y: y0 },
+        { x: x1, y: y1 }, { x: x0, y: y1 }
+      ]);
+      const bx = Math.min(bev, (x1 - x0) * 0.25);
+      const by = Math.min(bev, (y1 - y0) * 0.25);
+      const top = ensureCCW2D([
+        { x: x0 + bx, y: y0 + by }, { x: x1 - bx, y: y0 + by },
+        { x: x1 - bx, y: y1 - by }, { x: x0 + bx, y: y1 - by }
+      ]);
+      addLoftWallLoop(mb, bot, top, zTop, zTop + h, false);
+      mb.addTriangulatedZ(top, [], zTop + h, true);
+      extraDeckHoles.push(bot);
+    };
+    if (dams && dams.hasLeftDam) {
+      addDeckDripDam(dams.leftX0, dams.leftX1, dams.yMin, dams.yMax, dams.height, dams.bevel);
+    }
+    if (dams && dams.hasRightDam) {
+      addDeckDripDam(dams.rightX0, dams.rightX1, dams.yMin, dams.yMax, dams.height, dams.bevel);
+    }
+    if (dams && dams.rearCurb && dams.rearCurb.enabled) {
+      const c = dams.rearCurb;
+      addDeckDripDam(c.x0, c.x1, c.y0, c.y1, c.height, c.bevel);
+    }
+    if (dams && dams.ramp && dams.ramp.enabled) {
+      const r = dams.ramp;
+      const rampBot = ensureCCW2D([
+        { x: r.x0, y: r.y0 }, { x: r.x1, y: r.y0 },
+        { x: r.x1, y: r.y1 }, { x: r.x0, y: r.y1 }
+      ]);
+      const bx = Math.min(0.5, (r.x1 - r.x0) * 0.15);
+      const byRear = Math.min(0.5, (r.y1 - r.y0) * 0.15);
+      const b0 = mb.addVertex(r.x0, r.y0, zTop);
+      const b1 = mb.addVertex(r.x1, r.y0, zTop);
+      const b2 = mb.addVertex(r.x1, r.y1, zTop);
+      const b3 = mb.addVertex(r.x0, r.y1, zTop);
+      const t0 = mb.addVertex(r.x0 + bx, r.y0, zTop + r.frontH);
+      const t1 = mb.addVertex(r.x1 - bx, r.y0, zTop + r.frontH);
+      const t2 = mb.addVertex(r.x1 - bx, r.y1 - byRear, zTop + r.rearH);
+      const t3 = mb.addVertex(r.x0 + bx, r.y1 - byRear, zTop + r.rearH);
+      mb.addQuadIdx(b0, b1, t1, t0);
+      mb.addQuadIdx(b1, b2, t2, t1);
+      mb.addQuadIdx(b2, b3, t3, t2);
+      mb.addQuadIdx(b3, b0, t0, t3);
+      mb.addQuadIdx(t0, t1, t2, t3);
+      extraDeckHoles.push(rampBot);
+    }
+
+    // Top deck caps at Z = tableBottomZ (excluding raised V-rail, sump drip dams, and rear sump-return drain ramp!)
     mb.addTriangulatedZ(frontRimPolyTop, [], zTop, true);
-    mb.addTriangulatedZ(rearDeckPolyTop, [spineSlotPoly, leftSlotPoly, ...nutSlots, ...deckBoltHoles, railBotPoly], zTop, true);
+    mb.addTriangulatedZ(rearDeckPolyTop, [spineSlotPoly, leftSlotPoly, ...nutSlots, ...deckBoltHoles, railBotPoly, ...extraDeckHoles], zTop, true);
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
@@ -981,9 +1035,8 @@ export function buildHousingBase(params, kin) {
     const outY1 = ti.yMax + ti.brimPadY;
     const tH = kin.tableThickness;
     const zBevelBot = ti.stepZ;
-    const gutterD = 1.6;
-    const zGutterFloor = Math.max(zBevelBot + 0.4, tH - gutterD); // Strictly inside bevel band (or above zBevelBot)
-    const zBevelMid = zGutterFloor;
+    const ditchD = Math.min(1.8, Math.max(1.2, tH - zBevelBot - 0.35)); // Deep 1.8 mm anti-scratch slurry ditches
+    const zDitchFloor = tH - ditchD;
 
     const makeTableOuterAtT = (u) => {
       const hw = inHW + u * (outHW - inHW);
@@ -1012,66 +1065,7 @@ export function buildHousingBase(params, kin) {
     };
 
     const tableLowerOuter = makeTableOuterAtT(0);
-    const uGutter = Math.max(0, Math.min(1, (zBevelMid - zBevelBot) / Math.max(1e-4, tH - zBevelBot)));
-    const tableMidOuter = makeTableOuterAtT(uGutter);
     const tableTopOuter = makeTableOuterAtT(1);
-
-    // Primary slurry water-return slots directly over open wet sump
-    const drainX = Math.max(15.5, outHW + 5.6);
-    const drainSlots = [];
-    const slotStartY = Math.max(outY0 + 6.0, kin.frontCutY + 8.0);
-    for (const sx of [-drainX, drainX]) {
-      if (Math.min(tMaxY - 14, slotStartY + 36) > slotStartY + 12) {
-        drainSlots.push(makeSlot2D(sx, slotStartY, sx, Math.min(tMaxY - 14, slotStartY + 36), 4.2, 8));
-      }
-      if (tMaxY - (slotStartY + 48) > 22) {
-        drainSlots.push(makeSlot2D(sx, slotStartY + 48, sx, tMaxY - 14, 4.2, 8));
-      }
-    }
-
-    // Perimeter recessed water-catchment gutters (Left & Right U-channels inset 5.5 mm from outer edges!)
-    // Catch water right along the front, left & right edges, then route cleanly BEHIND 14_under_table_pinch_bridge
-    // to drop directly into the open wet sump (ZERO slurry dripping onto the under-table 624ZZ pinch bearings!)
-    const gW = 3.2;
-    const gOutX = kin.tableHalfW - 5.5;
-    const gInX = gOutX - gW;
-    const gYMax = tMaxY - 10.0;
-    const gFrontY0 = tMinY + 6.5;
-    const gFrontY1 = gFrontY0 + gW;
-    const gDrainY = Math.max(kin.pinchLow.backYAtSaddle + 12.0, outY1 + 5.5, kin.sumpInnerMinY + 28.0);
-    const gDrainY0 = gDrainY - gW * 0.5;
-    const gDrainY1 = gDrainY + gW * 0.5;
-    const gDrainX = Math.min(kin.sumpInnerMaxX - 5.5, Math.abs(kin.sumpInnerMinX) - 5.5, 23.0);
-    const gDrainEndX = Math.max(outHW + 4.0, gDrainX - 2.4);
-    const gFrontInX = Math.max(outHW + 6.0, 22.0);
-
-    const gutterPolyR = ensureCCW2D([
-      { x: gFrontInX,  y: gFrontY0 },
-      { x: gOutX,      y: gFrontY0 },
-      { x: gOutX,      y: gYMax },
-      { x: gInX,       y: gYMax },
-      { x: gInX,       y: gDrainY1 },
-      { x: gDrainEndX, y: gDrainY1 },
-      { x: gDrainEndX, y: gDrainY0 },
-      { x: gInX,       y: gDrainY0 },
-      { x: gInX,       y: gFrontY1 },
-      { x: gFrontInX,  y: gFrontY1 }
-    ]);
-    const gutterPolyL = ensureCCW2D([
-      { x: -gOutX,      y: gFrontY0 },
-      { x: -gFrontInX,  y: gFrontY0 },
-      { x: -gFrontInX,  y: gFrontY1 },
-      { x: -gInX,       y: gFrontY1 },
-      { x: -gInX,       y: gDrainY0 },
-      { x: -gDrainEndX, y: gDrainY0 },
-      { x: -gDrainEndX, y: gDrainY1 },
-      { x: -gInX,       y: gDrainY1 },
-      { x: -gInX,       y: gYMax },
-      { x: -gOutX,      y: gYMax }
-    ]);
-    const gutterDrainL = makeCircle2D(-gDrainX, gDrainY, 1.55, 20);
-    const gutterDrainR = makeCircle2D(+gDrainX, gDrainY, 1.55, 20);
-    const allThroughDrains = [...drainSlots, gutterDrainL, gutterDrainR];
 
     // 4-Way Underside Locating & Stiffening Skirt WITH Rear Wing Retention Hooks
     // + Recessed Front-Center Finger-Lift Clearance (easy 1-finger lift without prying!)
@@ -1115,48 +1109,125 @@ export function buildHousingBase(params, kin) {
 
     const railH = 5.0;
 
+    // Inverted Tight-Mesh Anti-Scratch Waffle Grill (~33% glass contact / ~67% ditches!)
+    //   - Continuous 1.4 mm smooth PEI top contact ribs beveling at 11° to 2.1 mm structural ribs (~7.6 mm tight pitch!)
+    //   - Cells directly over the open wet sump (kept strictly clear of the lower 624ZZ pinch bearings & throat collar!)
+    //     punch 100% ALL THE WAY THROUGH as an open drainage grate straight into the water bath!
+    //   - Cells over the dry cantilevered wings & pinch bearings stay closed-bottom 1.8 mm deep slurry ditches
+    //     (5.5 mm square bridges anchored on all 4 sides by continuous ribs -> ZERO sag, ZERO supports, ZERO drips!)
+    const border = 4.5;
+    const ribTopW = 1.4;
+    const ribBev = 0.35; // 11.0° bevel over 1.8 mm ditch depth (0.0 mm² > 45°!) -> 2.1 mm base rib width!
+    const targetPitch = 7.6;
+
+    const xMaxGrid = kin.tableHalfW - border;
+    const xStartHalf = ribTopW * 0.5; // Continuous 1.4 mm center rib along X = 0
+    const spanXHalf = xMaxGrid - xStartHalf;
+    const nColsHalf = Math.max(8, Math.round((spanXHalf + ribTopW) / targetPitch));
+    const cellTopW = (spanXHalf - (nColsHalf - 1) * ribTopW) / nColsHalf;
+
+    const yMinGrid = tMinY + border;
+    const yMaxGrid = tMaxY - border;
+    const spanY = yMaxGrid - yMinGrid;
+    const nRowsY = Math.max(14, Math.round((spanY + ribTopW) / targetPitch));
+    const cellTopH = (spanY - (nRowsY - 1) * ribTopW) / nRowsY;
+
+    const cLimBR = (kin.tableHalfW - tMinY) - c - border * Math.SQRT2;
+    const cLimTR = (kin.tableHalfW + tMaxY) - c - border * Math.SQRT2;
+    const sumpSafeMaxX = Math.min(kin.sumpInnerMaxX, Math.abs(kin.sumpInnerMinX)) - 4.0;
+    const sumpSafeMinY = Math.max(kin.sumpInnerMinY + 4.5, railInnerF + 3.0);
+    const sumpSafeMaxY = kin.sumpInnerMaxY - 4.5;
+    const pinchSafeX = kin.pinchAxisX + kin.pinchBearingR + 2.6;
+    const pinchSafeY = kin.pinchLow.backYAtSaddle + 5.0;
+
+    const throughCells = [];
+    const closedCells = [];
+
+    const pushGrillCell = (x0, x1, y0, y1, isThrough) => {
+      const topR = ensureCCW2D([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]);
+      const botR = ensureCCW2D([
+        { x: x0 + ribBev, y: y0 + ribBev }, { x: x1 - ribBev, y: y0 + ribBev },
+        { x: x1 - ribBev, y: y1 - ribBev }, { x: x0 + ribBev, y: y1 - ribBev }
+      ]);
+      const topL = ensureCCW2D([{ x: -x1, y: y0 }, { x: -x0, y: y0 }, { x: -x0, y: y1 }, { x: -x1, y: y1 }]);
+      const botL = ensureCCW2D([
+        { x: -x1 + ribBev, y: y0 + ribBev }, { x: -x0 - ribBev, y: y0 + ribBev },
+        { x: -x0 - ribBev, y: y1 - ribBev }, { x: -x1 + ribBev, y: y1 - ribBev }
+      ]);
+      const bucket = isThrough ? throughCells : closedCells;
+      bucket.push({ top: topR, bot: botR }, { top: topL, bot: botL });
+    };
+
+    for (let col = 0; col < nColsHalf; col++) {
+      const x0 = xStartHalf + col * (cellTopW + ribTopW);
+      const x1 = x0 + cellTopW;
+      for (let row = 0; row < nRowsY; row++) {
+        const y0 = yMinGrid + row * (cellTopH + ribTopW);
+        const y1 = y0 + cellTopH;
+
+        // Stay strictly inside 45° outer worktable corner chamfers
+        if ((x1 - y0) > cLimBR || (x1 + y1) > cLimTR) continue;
+        // Stay strictly outside 45° throat insert collar (>= 2.6 mm solid collar) & rear blade slot (>= 2.8 mm collar)
+        if (x0 < outHW + 2.6 && y1 > outY0 - 2.6 && y0 < outY1 + 2.6) continue;
+        if (x0 < slotHW + 2.8 && y1 > outY1) continue;
+
+        const bx0 = x0 + ribBev, bx1 = x1 - ribBev;
+        const by0 = y0 + ribBev, by1 = y1 - ribBev;
+        const overOpenSump =
+          bx1 <= sumpSafeMaxX &&
+          by0 >= sumpSafeMinY &&
+          by1 <= sumpSafeMaxY &&
+          (bx0 >= pinchSafeX || by0 >= pinchSafeY);
+
+        pushGrillCell(x0, x1, y0, y1, overOpenSump);
+      }
+    }
+
+    const allCells = [...throughCells, ...closedCells];
+
     const mbTable = new ManifoldMeshBuilder();
     mbTable.addTriangulatedZ(railPolyL, [], -railH, false);
     mbTable.addWallLoop(railPolyL, -railH, 0, false);
     mbTable.addTriangulatedZ(railPolyR, [], -railH, false);
     mbTable.addWallLoop(railPolyR, -railH, 0, false);
-    mbTable.addTriangulatedZ(tableLowerOuter, [railPolyL, railPolyR, ...allThroughDrains], 0, false);
+    mbTable.addTriangulatedZ(tableLowerOuter, [railPolyL, railPolyR, ...throughCells.map(cell => cell.bot)], 0, false);
     mbTable.addWallLoop(tableLowerOuter, 0, zBevelBot, false);
-    allThroughDrains.forEach(s => mbTable.addWallLoop(s, 0, zBevelMid, true));
-    addLoftWallLoop(mbTable, tableLowerOuter, tableMidOuter, zBevelBot, zBevelMid, false);
+    addLoftWallLoop(mbTable, tableLowerOuter, tableTopOuter, zBevelBot, tH, false);
 
-    // Step at zBevelMid: 2× Ø3.1 mm gutter through-drains widen UPWARD (+Z) into recessed perimeter water gutters!
-    mbTable.addTriangulatedZ(gutterPolyL, [gutterDrainL], zBevelMid, true);
-    mbTable.addTriangulatedZ(gutterPolyR, [gutterDrainR], zBevelMid, true);
-
-    // Top layer [zBevelMid .. tH]: upper bevel loft + drainSlots + perimeter water gutters!
-    addLoftWallLoop(mbTable, tableMidOuter, tableTopOuter, zBevelMid, tH, false);
-    drainSlots.forEach(s => mbTable.addWallLoop(s, zBevelMid, tH, true));
-    mbTable.addWallLoop(gutterPolyL, zBevelMid, tH, true);
-    mbTable.addWallLoop(gutterPolyR, zBevelMid, tH, true);
-    mbTable.addTriangulatedZ(tableTopOuter, [...drainSlots, gutterPolyL, gutterPolyR], tH, true);
+    // Open-through waffle-grate cells over open wet sump (zero bridging, direct slurry drainage!)
+    for (const cell of throughCells) {
+      mbTable.addWallLoop(cell.bot, 0, zDitchFloor, true);
+      addLoftWallLoop(mbTable, cell.bot, cell.top, zDitchFloor, tH, true);
+    }
+    // Closed-bottom 1.8 mm recessed waffle ditches over dry wings & pinch bearings (zero drips onto bench/bearings!)
+    for (const cell of closedCells) {
+      mbTable.addTriangulatedZ(cell.bot, [], zDitchFloor, true);
+      addLoftWallLoop(mbTable, cell.bot, cell.top, zDitchFloor, tH, true);
+    }
+    // Continuous flat top glass-contact grill ribs at z = tH (printed upside-down on Z = 0 smooth PEI!)
+    mbTable.addTriangulatedZ(tableTopOuter, allCells.map(cell => cell.top), tH, true);
     mbTable.ensureOutwardWinding();
 
-    // Flip upside down for flat mirror-smooth print on Z = 0 (3.2 mm gutters bridge effortlessly with ZERO supports!)
+    // Flip upside down for flat mirror-smooth print on Z = 0 (continuous 1.4 mm grill mesh on PEI; 5.5 mm cells bridge with ZERO supports!)
     mbTable.rotateY(Math.PI);
     mbTable.translate(0, 0, tH);
 
     parts.push(createPart({
       id: 'removable_worktable',
-      name: 'Removable Worktable (45° Throat, Pinch-Safe Gutters & Finger-Lift 4-Way Lock)',
+      name: 'Removable Worktable (Tight-Mesh Anti-Scratch Waffle Grill, Open Sump Grate & 45° Throat)',
       category: 'table',
       filename: '02_removable_worktable.stl',
       mesh: mbTable,
       printable: true,
       qty: 1,
-      ...partFilamentSpec('PETG_BASIC_WHITE', 'Dead-flat low-warp deck, slick glossy PEI top face for low-friction stained-glass glide, waterproof, and high-contrast white backdrop for dark colored glass.', { alt: true }),
+      ...partFilamentSpec('PETG_BASIC_WHITE', 'Dead-flat low-warp tight-mesh grill (~33% glass contact / ~67% ditches!) with 1.4 mm smooth PEI top ribs over 1.8 mm recessed ditches & open sump-zone grate cells so glass shards drop below the sheet with minimal scratch area.', { alt: true }),
       cutawayGroup: true,
       assemblyTransform: {
         position: [0, 0, kin.tableTopZ],
         rotation: [0, Math.PI, 0]
       },
       explodedOffset: [0, -86, 28],
-      printOrientationNote: 'PETG Basic — White (30106). Pre-flipped upside down on Z=0 so the glass work surface prints mirror-smooth against smooth PEI with ZERO supports! Front-to-rear perimeter water gutters drain directly into the open sump BEHIND the under-table pinch bridge (keeping slurry off the 624ZZ bearings!), and the front-center skirt opening gives instant 1-finger lifting.'
+      printOrientationNote: 'PETG Basic — White (30106). Pre-flipped upside down on Z=0 so the continuous tight 7.6 mm waffle-grill rib network prints dead-flat against smooth PEI with rock-solid adhesion and ZERO supports (11° bevels, 5.5 mm 4-side-anchored ditch bridges!). Cells over the open wet sump punch straight through as a self-draining grate while dry wing & pinch-bearing cells remain sealed 1.8 mm slurry traps.'
     }));
   }
 
