@@ -10,6 +10,7 @@ import {
   MOTOR_PRESETS,
   PRINTER_PRESETS,
   BEARING_SNAP_PRESETS,
+  AC_ENTRY_PRESETS,
   validateParams,
   applyPreset,
   encodeParamsToString,
@@ -19,7 +20,7 @@ import { buildRingSawAssembly } from './assembly.js';
 
 export const ringSawProject = {
   id: 'ring-saw',
-  version: '1.7.0',
+  version: '1.8.0',
   name: 'Stained Glass Ring Saw',
   shortName: 'Ring Saw',
   subtitle: 'Parametric 3D-Printable Mechanical Assembly (Z-up mm)',
@@ -109,6 +110,35 @@ export const ringSawProject = {
       ]
     },
     {
+      title: 'Power Supply & PWM Speed Control',
+      titleColor: 'text-emerald-400',
+      presets: [
+        {
+          key: 'acEntry',
+          paramKey: 'acEntryStyle',
+          label: '110V AC Power Entry Style',
+          options: AC_ENTRY_PRESETS,
+          hint: 'Rear vertical drip-proof chimney for Henxlco 24V 10A PSU (B083QLZXPX) + dry right-side RioRand 30A PWM pod (B071NQ5G71) w/ 45° front speed dial.'
+        }
+      ],
+      toggles: [
+        {
+          key: 'includeElectronicsBay',
+          label: 'Dry PSU Backpack + Right-Side PWM Speed Control Bay',
+          spanFull: true,
+          highlight: 'emerald'
+        }
+      ],
+      sliders: [
+        { key: 'psuLength', label: '24V PSU Length (Vertical)', min: 170, max: 225, step: 0.5, unit: 'mm', decimals: 1 },
+        { key: 'psuWidth', label: '24V PSU Width (Terminals)', min: 95, max: 120, step: 0.5, unit: 'mm', decimals: 1 },
+        { key: 'psuHeight', label: '24V PSU Depth (Thickness)', min: 40, max: 58, step: 0.5, unit: 'mm', decimals: 1 },
+        { key: 'pwmLength', label: 'RioRand PWM Length', min: 76, max: 98, step: 0.2, unit: 'mm', decimals: 1 },
+        { key: 'pwmWidth', label: 'RioRand PWM Width', min: 50, max: 66, step: 0.2, unit: 'mm', decimals: 1 },
+        { key: 'pwmHeight', label: 'RioRand PWM Depth', min: 30, max: 42, step: 0.2, unit: 'mm', decimals: 1 }
+      ]
+    },
+    {
       title: '3D Print Fit Tolerances',
       titleColor: 'text-amber-400',
       showGaugeJump: true,
@@ -123,6 +153,7 @@ export const ringSawProject = {
       ],
       sliders: [
         { key: 'bearingFitClearance', label: 'Bearing Press-Fit (+radial)', min: 0.02, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
+        { key: 'shaftPinOffset', label: 'Shaft / Bushing Pin Offset (radial)', min: -0.22, max: 0.08, step: 0.01, unit: 'mm', decimals: 2 },
         { key: 'bearingSnapLip', label: 'Wheel Bearing Snap Lip (+radial)', min: 0.00, max: 0.45, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'tpuSnapLip', label: 'TPU V-Tire Snap Lip (+radial)', min: 0.00, max: 0.60, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'boltClearance', label: 'Bolt Clearance (+radial)', min: 0.10, max: 0.35, step: 0.02, unit: 'mm', decimals: 2 },

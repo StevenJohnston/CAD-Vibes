@@ -317,7 +317,7 @@ function buildTestSection1DoubleShear(params, kin) {
     const rBore = kin.idlerAxleClearanceR;
 
     if (kin.useIdlerBushing) {
-      const rBarrel = Math.max(rBore + 0.9, params.bearingID * 0.5 - Math.min(0.10, params.bearingFitClearance * 0.65));
+      const rBarrel = Math.max(rBore + 0.9, params.bearingID * 0.5 + params.shaftPinOffset);
       const rFlange = Math.max(rBarrel + 0.85, Math.min(params.bearingID * 0.5 + 2.0, params.bearingOD * 0.5 - 1.5));
       const rCapOut = Math.max(rBore + 1.3, Math.min(rFlange, kin.idlerPulleyBoreR - 0.45));
       const flangeH = Math.max(1.4, (kin.spineInnerX - 0.05) - bearingRightX);

@@ -226,6 +226,17 @@ export const BEARING_SNAP_PRESETS = {
   }
 };
 
+export const AC_ENTRY_PRESETS = {
+  'cord-clamp': {
+    label: '3-Prong AC Cord Strain Clamp (Printable — Zero Extra Parts)',
+    acEntryStyle: 'cord-clamp'
+  },
+  'iec-c14-switched': {
+    label: 'Switched Fused IEC C14 Inlet (27.5 × 47.5 mm Snap-In)',
+    acEntryStyle: 'iec-c14-switched'
+  }
+};
+
 export const DEFAULT_PARAMS = {
   bladePreset: 'taurus3',
   bearingPreset: '608-2RS',
@@ -279,6 +290,16 @@ export const DEFAULT_PARAMS = {
   includeBeltCover: true,
   includeUpperStabilizer: true,
 
+  // Integrated Dry Power Supply & PWM Speed Control Bay (Henxlco B083QLZXPX 24V 10A + RioRand B071NQ5G71 30A PWM)
+  includeElectronicsBay: true,
+  acEntryStyle: 'cord-clamp', // 'cord-clamp' (printable strain-relief saddle) | 'iec-c14-switched' (27.5×47.5 mm switched fused inlet)
+  psuLength: 200.0,           // Henxlco 24V 10A 240W PSU length (mounted vertically as a 200 mm convection chimney!)
+  psuWidth: 110.0,            // Henxlco PSU width (terminal edge width)
+  psuHeight: 50.0,            // Henxlco PSU thickness (slim front-to-back depth behind rear chassis!)
+  pwmLength: 86.4,            // RioRand 7-70V 30A PWM controller length (3.4 in)
+  pwmWidth: 58.4,             // RioRand PWM width (2.3 in — terminal + Run/Stop/Brake edge!)
+  pwmHeight: 35.6,            // RioRand PWM thickness (1.4 in — tucks flush inside 188 mm worktable width!)
+
   // Lateral Blade-Centering & Stabilization (4x 624ZZ Pinch Bearings + 3x Plastic V-Groove Tires over 624ZZ)
   stabilizerHeightMm: 16.0,   // Height of adjustable upper pinch stabilizer above worktable surface
   bladeGuideClearance: 0.10,  // Per-side lateral pinch bearing clearance from diamond blade face (mm)
@@ -286,6 +307,7 @@ export const DEFAULT_PARAMS = {
 
   // 3D Printer Tolerances & Build Volume (Bambu Lab H2S default)
   bearingFitClearance: 0.04,  // Per-side radial clearance for bearing seats (+0.08 mm diameter; verified on Board 1)
+  shaftPinOffset: 0.01,       // Per-side radial offset for printed male drive shaft & idler bushings (+0.01 mm radial = +0.02 mm Ø press-fit, e.g. Ø8.02 mm for 608-2RS; verified on Board 4)
   bearingSnapLip: 0.10,       // Radial snap-fit retention undercut on rigid ABS gears/wheels (mm; scaled for 624ZZ, verified on Board 9)
   tpuSnapLip: 0.38,           // Radial snap-fit retention undercut on flexible TPU 95A V-guide tires (mm)
   boltClearance: 0.20,        // Per-side radial clearance for bolt holes (+0.40 mm diameter)
@@ -350,11 +372,21 @@ export function validateParams(raw = {}) {
   p.includeSplashHood = Boolean(p.includeSplashHood);
   p.includeBeltCover = Boolean(p.includeBeltCover);
   p.includeUpperStabilizer = Boolean(p.includeUpperStabilizer);
+
+  p.includeElectronicsBay = Boolean(p.includeElectronicsBay);
+  p.acEntryStyle = ['cord-clamp', 'iec-c14-switched'].includes(p.acEntryStyle) ? p.acEntryStyle : 'cord-clamp';
+  p.psuLength = clamp(p.psuLength, 160, 230, DEFAULT_PARAMS.psuLength);
+  p.psuWidth = clamp(p.psuWidth, 90, 125, DEFAULT_PARAMS.psuWidth);
+  p.psuHeight = clamp(p.psuHeight, 36, 62, DEFAULT_PARAMS.psuHeight);
+  p.pwmLength = clamp(p.pwmLength, 72, 102, DEFAULT_PARAMS.pwmLength);
+  p.pwmWidth = clamp(p.pwmWidth, 46, 68, DEFAULT_PARAMS.pwmWidth);
+  p.pwmHeight = clamp(p.pwmHeight, 26, 44, DEFAULT_PARAMS.pwmHeight);
   p.stabilizerHeightMm = clamp(p.stabilizerHeightMm, 8.0, 32.0, DEFAULT_PARAMS.stabilizerHeightMm);
   p.bladeGuideClearance = clamp(p.bladeGuideClearance, 0.04, 0.30, DEFAULT_PARAMS.bladeGuideClearance);
   p.vGuideRadialGap = clamp(p.vGuideRadialGap, 0.0, 1.0, DEFAULT_PARAMS.vGuideRadialGap);
 
   p.bearingFitClearance = clamp(p.bearingFitClearance, 0.02, 0.35, DEFAULT_PARAMS.bearingFitClearance);
+  p.shaftPinOffset = clamp(p.shaftPinOffset, -0.25, 0.10, DEFAULT_PARAMS.shaftPinOffset);
   p.bearingSnapLip = clamp(p.bearingSnapLip, 0.00, 0.45, DEFAULT_PARAMS.bearingSnapLip);
   p.tpuSnapLip = clamp(p.tpuSnapLip, 0.00, 0.60, DEFAULT_PARAMS.tpuSnapLip);
   p.boltClearance = clamp(p.boltClearance, 0.05, 0.45, DEFAULT_PARAMS.boltClearance);
@@ -375,7 +407,8 @@ export function applyPreset(currentParams, presetGroup, presetKey) {
     bearing: BEARING_PRESETS,
     motor: MOTOR_PRESETS,
     printer: PRINTER_PRESETS,
-    bearingSnap: BEARING_SNAP_PRESETS
+    bearingSnap: BEARING_SNAP_PRESETS,
+    acEntry: AC_ENTRY_PRESETS
   };
   const group = maps[presetGroup];
   if (!group || !group[presetKey]) return validateParams(currentParams);
@@ -389,6 +422,7 @@ export function applyPreset(currentParams, presetGroup, presetKey) {
   if (presetGroup === 'motor') next.motorPreset = presetKey;
   if (presetGroup === 'printer') next.printerPreset = presetKey;
   if (presetGroup === 'bearingSnap') next.bearingSnapPreset = presetKey;
+  if (presetGroup === 'acEntry') next.acEntryStyle = presetKey;
   return validateParams(next);
 }
 

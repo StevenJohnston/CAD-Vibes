@@ -235,6 +235,8 @@ export function buildFasteners(params, kin) {
   const ROT_POS_X = [0, Math.PI * 0.5, 0];
   const ROT_NEG_X = [0, -Math.PI * 0.5, 0];
   const ROT_POS_Y = [-Math.PI * 0.5, 0, 0];
+  const ROT_NEG_Y = [Math.PI * 0.5, 0, 0];
+  const ROT_FACEPLATE_IN = [-Math.PI * 0.75, 0, 0]; // Points +Z_local inward perpendicular to 45° front control face (0, +cos45, -sin45)!
 
   // =========================================================================
   // 1. 8x Double-Shear Smooth Belt Idler Axle Hex Bolts + 8x Nyloc Nuts (P1–P8)
@@ -731,6 +733,183 @@ export function buildFasteners(params, kin) {
         [x, kin.pDrive.y, kin.pDrive.z - xNut1 + 0.25],
         ROT_POS_Z,
         [expX, 0, -10]
+      ));
+    });
+  }
+
+  // =========================================================================
+  // 11. Integrated Dry Electronics Bay Fasteners (Henxlco 24V PSU + RioRand 30A PWM)
+  // =========================================================================
+  if (kin.electronics && kin.electronics.enabled) {
+    const el = kin.electronics;
+    const psu = el.psu;
+    const pwm = el.pwm;
+    const tie = el.tieBracket;
+    const m4Nut = buildNutMesh(4.0, { nyloc: false, hexRot: Math.PI / 6 });
+    const m4_20 = buildHexBoltMesh(4.0, 20.0, { hexRot: Math.PI / 6 });
+    const m4_16 = buildHexBoltMesh(4.0, 16.0, { hexRot: Math.PI / 6 });
+    const m4_14 = buildHexBoltMesh(4.0, 14.0, { hexRot: Math.PI / 6 });
+    const m4_12 = buildHexBoltMesh(4.0, 12.0, { hexRot: Math.PI / 6 });
+    const m4_10 = buildHexBoltMesh(4.0, 10.0, { hexRot: Math.PI / 6 });
+
+    // 11a. 2× M4×20 Base Tie-Bracket Bolts pushed UP from underneath 01_water_sump_base rear foot sockets
+    //      into standard M4 hex nuts seating flat on top of 22d_dock_base_tie_bracket.stl!
+    tie.baseBolts.forEach((b, idx) => {
+      parts.push(makeBoltPart(
+        `ref_dock_base_bolt_${idx + 1}`,
+        `Dock-to-Sump Rear Foot Hex Bolt #${idx + 1} (M4×20)`,
+        m4_20,
+        [b.x, b.y, 1.8],
+        ROT_POS_Z,
+        [0, 20, -48]
+      ));
+      parts.push(makeNutPart(
+        `ref_dock_base_nut_${idx + 1}`,
+        `Dock-to-Sump Hex Nut #${idx + 1} (M4)`,
+        m4Nut,
+        [b.x, b.y, psu.chamberFloorZ + tie.thickZ],
+        ROT_POS_Z,
+        [0, 26, -12]
+      ));
+    });
+
+    // 11b. 2× M4×16 Floor-Lock Bolts clamping 22d_dock_base_tie_bracket onto 22a's Z=10.5 mm dry floor
+    tie.dockBolts.forEach((b, idx) => {
+      parts.push(makeBoltPart(
+        `ref_dock_floor_bolt_${idx + 1}`,
+        `PSU Dock Floor Tie Bolt #${idx + 1} (M4×16)`,
+        m4_16,
+        [b.x, b.y, psu.chamberFloorZ + tie.thickZ],
+        ROT_NEG_Z,
+        [0, 48, 12]
+      ));
+      parts.push(makeNutPart(
+        `ref_dock_floor_nut_${idx + 1}`,
+        `PSU Dock Floor Tie Nut #${idx + 1} (M4)`,
+        m4Nut,
+        [b.x, b.y, 2.2],
+        ROT_POS_Z,
+        [0, 48, -36]
+      ));
+    });
+
+    // 11c. 3-Point Triangulated M4×14 Interlock Bolts joining 23a_pwm_control_pod to 22a_psu_backpack_housing
+    el.joinLowerBoltsX.forEach((b, idx) => {
+      parts.push(makeBoltPart(
+        `ref_dock_join_x_bolt_${idx + 1}`,
+        `PSU-to-PWM Lower Joiner Bolt #${idx + 1} (M4×14)`,
+        m4_14,
+        [pwm.cavMinX, b.y, b.z],
+        ROT_NEG_X,
+        [38, 40, 0]
+      ));
+      parts.push(makeNutPart(
+        `ref_dock_join_x_nut_${idx + 1}`,
+        `PSU-to-PWM Lower Joiner Nut #${idx + 1} (M4)`,
+        m4Nut,
+        [psu.cavMaxX, b.y, b.z],
+        ROT_NEG_X,
+        [-6, 40, 0]
+      ));
+    });
+    parts.push(makeBoltPart(
+      'ref_dock_join_upper_bolt',
+      'PSU-to-PWM Upper Firewall Ear Bolt (M4×14)',
+      m4_14,
+      [el.joinUpperBoltY.x, psu.frontInnerY, el.joinUpperBoltY.z],
+      ROT_NEG_Y,
+      [34, 68, 0]
+    ));
+    parts.push(makeNutPart(
+      'ref_dock_join_upper_nut',
+      'PSU-to-PWM Upper Firewall Ear Nut (M4)',
+      m4Nut,
+      [el.joinUpperBoltY.x, psu.frontOuterY - 7.5, el.joinUpperBoltY.z],
+      ROT_POS_Y,
+      [34, 34, 0]
+    ));
+
+    // 11d. 6× M4×14 Bolts + Captive Hex Nuts for 22b_psu_rear_service_cover.stl
+    psu.coverBolts.forEach((b, idx) => {
+      parts.push(makeBoltPart(
+        `ref_psu_cover_bolt_${idx + 1}`,
+        `PSU Rear Cover Hex Bolt #${idx + 1} (M4×14)`,
+        m4_14,
+        [b.x, psu.coverOuterY, b.z],
+        ROT_NEG_Y,
+        [0, 128, 0]
+      ));
+      parts.push(makeNutPart(
+        `ref_psu_cover_nut_${idx + 1}`,
+        `PSU Rear Cover Captive Nut #${idx + 1} (M4)`,
+        m4Nut,
+        [b.x, psu.housingRearRimY - 5.2, b.z],
+        ROT_NEG_Y,
+        [0, 66, 0]
+      ));
+    });
+
+    // 11e. 2× M4×14 Bolts + Hex Nuts for 22c_ac_cord_strain_clamp.stl (cord-clamp mode only)
+    if (!el.isIecEntry) {
+      psu.acClampBolts.forEach((cb, idx) => {
+        parts.push(makeBoltPart(
+          `ref_ac_clamp_bolt_${idx + 1}`,
+          `AC Cord Strain Clamp Hex Bolt #${idx + 1} (M4×14)`,
+          m4_14,
+          [cb.x, psu.coverOuterY, cb.z],
+          ROT_NEG_Y,
+          [0, 128, -14]
+        ));
+        parts.push(makeNutPart(
+          `ref_ac_clamp_nut_${idx + 1}`,
+          `AC Cord Strain Clamp Hex Nut #${idx + 1} (M4)`,
+          m4Nut,
+          [cb.x, psu.housingRearRimY - 12.2, cb.z],
+          ROT_NEG_Y,
+          [0, 78, -14]
+        ));
+      });
+    }
+
+    // 11f. 4× M4×12 Bolts + Captive Hex Nuts for 23b_pwm_side_cover.stl
+    pwm.coverBolts.forEach((b, idx) => {
+      parts.push(makeBoltPart(
+        `ref_pwm_cover_bolt_${idx + 1}`,
+        `PWM Side Cover Hex Bolt #${idx + 1} (M4×12)`,
+        m4_12,
+        [pwm.outerMaxX, b.y, b.z],
+        ROT_NEG_X,
+        [124, 16, 0]
+      ));
+      parts.push(makeNutPart(
+        `ref_pwm_cover_nut_${idx + 1}`,
+        `PWM Side Cover Captive Nut #${idx + 1} (M4)`,
+        m4Nut,
+        [pwm.cavMaxX - 4.2, b.y, b.z],
+        ROT_NEG_X,
+        [74, 16, 0]
+      ));
+    });
+
+    // 11g. 2× M4×10 Bolts + Nuts for 45° yellow 23c_speed_dial_faceplate.stl
+    const plateT = 4.2;
+    const invS2 = Math.SQRT1_2;
+    pwm.faceplateBolts.forEach((fb, idx) => {
+      parts.push(makeBoltPart(
+        `ref_speed_faceplate_bolt_${idx + 1}`,
+        `Speed Dial Faceplate Bolt #${idx + 1} (M4×10)`,
+        m4_10,
+        [pwm.midX, fb.y - plateT * invS2, fb.z + plateT * invS2],
+        ROT_FACEPLATE_IN,
+        [64, -36, 46]
+      ));
+      parts.push(makeNutPart(
+        `ref_speed_faceplate_nut_${idx + 1}`,
+        `Speed Dial Faceplate Nut #${idx + 1} (M4)`,
+        m4Nut,
+        [pwm.midX, fb.y + 6.5 * invS2, fb.z - 6.5 * invS2],
+        ROT_FACEPLATE_IN,
+        [64, -8, 18]
       ));
     });
   }

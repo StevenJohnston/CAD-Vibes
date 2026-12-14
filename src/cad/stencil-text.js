@@ -73,7 +73,10 @@ export function buildStencilTextLoops(text, cx, cy, charW, charH, stroke, charGa
   for (let i = 0; i < str.length; i++) {
     const ch = str[i];
     const w = widths[i];
-    const slit = Math.min(Math.max(0.45, t * 0.85), Math.max(0.18, w - 2 * t - 0.14));
+    const slit = Math.min(
+      Math.max(0.45, t * 0.85),
+      Math.max(0.06, Math.min(w - 2 * t - 0.06, Math.max(0.18, w - 2 * t - 0.14)))
+    );
     const xGapL = 0.5 * (w - slit);
     const xGapR = 0.5 * (w + slit);
     const xMidL = 0.5 * (w - t);
@@ -118,7 +121,12 @@ export function buildStencilTextLoops(text, cx, cy, charW, charH, stroke, charGa
     } else if (ch === 'F') {
       pushPoly([[0, 0], [t, 0], [t, yM0], [w - t * 0.3, yM0], [w - t * 0.3, yM1], [t, yM1], [t, yT0], [w, yT0], [w, h], [0, h]]);
     } else if (ch === 'G') {
-      pushPoly([[0, 0], [w, 0], [w, yM1], [xMidL, yM1], [xMidL, yM0], [w - t, yM0], [w - t, yB1], [t, yB1], [t, yT0], [w, yT0], [w, h], [0, h]]);
+      const gInnerL = Math.max(t + 0.08, xMidL);
+      if (gInnerL < w - t - 0.04) {
+        pushPoly([[0, 0], [w, 0], [w, yM1], [gInnerL, yM1], [gInnerL, yM0], [w - t, yM0], [w - t, yB1], [t, yB1], [t, yT0], [w, yT0], [w, h], [0, h]]);
+      } else {
+        pushPoly([[0, 0], [w, 0], [w, yM1], [w - t, yM1], [w - t, yB1], [t, yB1], [t, yT0], [w, yT0], [w, h], [0, h]]);
+      }
     } else if (ch === 'H') {
       pushPoly([[0, 0], [t, 0], [t, yM0], [w - t, yM0], [w - t, 0], [w, 0], [w, h], [w - t, h], [w - t, yM1], [t, yM1], [t, h], [0, h]]);
     } else if (ch === 'I') {
@@ -131,7 +139,14 @@ export function buildStencilTextLoops(text, cx, cy, charW, charH, stroke, charGa
     } else if (ch === 'L') {
       pushPoly([[0, 0], [w, 0], [w, yB1], [t, yB1], [t, h], [0, h]]);
     } else if (ch === 'M') {
-      pushPoly([[0, 0], [t, 0], [t, yT0], [xMidL, yT0], [xMidL, yM0], [xMidR, yM0], [xMidR, yT0], [w - t, yT0], [w - t, 0], [w, 0], [w, h], [0, h]]);
+      const mMidHalf = Math.min(t * 0.5, (0.5 * w - t) * 0.55);
+      if (mMidHalf >= 0.05) {
+        const mL = 0.5 * w - mMidHalf;
+        const mR = 0.5 * w + mMidHalf;
+        pushPoly([[0, 0], [t, 0], [t, yT0], [mL, yT0], [mL, yM0], [mR, yM0], [mR, yT0], [w - t, yT0], [w - t, 0], [w, 0], [w, h], [0, h]]);
+      } else {
+        pushPoly([[0, 0], [t, 0], [t, yT0], [w - t, yT0], [w - t, 0], [w, 0], [w, h], [0, h]]);
+      }
     } else if (ch === 'N') {
       pushPoly([[0, 0], [t, 0], [t, yT0], [w - t, yT0], [w - t, 0], [w, 0], [w, h], [0, h]]);
     } else if (ch === 'P') {
@@ -149,9 +164,14 @@ export function buildStencilTextLoops(text, cx, cy, charW, charH, stroke, charGa
         pushPoly([[xGapR, 0], [w, 0], [w, h], [xGapR, h], [xGapR, yT0], [w - t, yT0], [w - t, yQIn], [xGapR, yQIn]]);
       }
     } else if (ch === 'R') {
+      const yRBowl = yM1 + Math.min(slit * 0.5, Math.max(0.08, (yT0 - yM1) * 0.45));
       pushPoly([[0, 0], [t, 0], [t, yT0], [xGapL, yT0], [xGapL, h], [0, h]]);
       pushPoly([[w - t, 0], [w, 0], [w, yM1], [xGapR, yM1], [xGapR, yM0], [w - t, yM0]]);
-      pushPoly([[xGapR, yM1 + slit * 0.5], [w, yM1 + slit * 0.5], [w, h], [xGapR, h], [xGapR, yT0], [w - t, yT0], [w - t, yM1 + slit * 0.5]]);
+      if (yRBowl < yT0 - 0.05) {
+        pushPoly([[w - t, yRBowl], [w, yRBowl], [w, h], [xGapR, h], [xGapR, yT0], [w - t, yT0]]);
+      } else {
+        pushPoly([[xGapR, yT0], [w, yT0], [w, h], [xGapR, h]]);
+      }
     } else if (ch === 'T') {
       pushPoly([[xMidL, 0], [xMidR, 0], [xMidR, yT0], [w, yT0], [w, h], [0, h], [0, yT0], [xMidL, yT0]]);
     } else if (ch === 'U') {
@@ -159,7 +179,14 @@ export function buildStencilTextLoops(text, cx, cy, charW, charH, stroke, charGa
     } else if (ch === 'V') {
       pushPoly([[xMidL, 0], [xMidR, 0], [w, h], [w - t, h], [0.5 * w, yB1], [t, h], [0, h]]);
     } else if (ch === 'W') {
-      pushPoly([[0, 0], [w, 0], [w, h], [w - t, h], [w - t, yB1], [xMidR, yB1], [xMidR, yM1], [xMidL, yM1], [xMidL, yB1], [t, yB1], [t, h], [0, h]]);
+      const wMidHalf = Math.min(t * 0.5, (0.5 * w - t) * 0.55);
+      if (wMidHalf >= 0.05) {
+        const wL = 0.5 * w - wMidHalf;
+        const wR = 0.5 * w + wMidHalf;
+        pushPoly([[0, 0], [w, 0], [w, h], [w - t, h], [w - t, yB1], [wR, yB1], [wR, yM1], [wL, yM1], [wL, yB1], [t, yB1], [t, h], [0, h]]);
+      } else {
+        pushPoly([[0, 0], [w, 0], [w, h], [w - t, h], [w - t, yB1], [t, yB1], [t, h], [0, h]]);
+      }
     } else if (ch === 'X') {
       pushPoly([[0, 0], [t, 0], [xMidL, yM0], [xMidR, yM0], [w - t, 0], [w, 0], [w, t], [xMidR + t * 0.25, 0.5 * h], [w, h - t], [w, h], [w - t, h], [xMidR, yM1], [xMidL, yM1], [t, h], [0, h], [0, h - t], [xMidL - t * 0.25, 0.5 * h], [0, t]]);
     } else if (ch === 'Y') {

@@ -26,6 +26,7 @@ import { buildMotorMount } from './parts/motor-mount.js';
 import { buildThroatArm } from './parts/throat-arm.js';
 import { buildBladeAndRollers } from './parts/blade-and-rollers.js';
 import { buildBladeGuides } from './parts/blade-guides.js';
+import { buildElectronicsBay } from './parts/electronics-bay.js';
 import { buildFasteners } from './parts/fasteners.js';
 import { buildToleranceGauge } from './parts/tolerance-gauge.js';
 import { validateAssemblyManifold, getPrintableParts } from '../../cad/part-contract.js';
@@ -624,10 +625,10 @@ export function computeSawKinematics(rawParams) {
 
   // 4a. Fastener & bearing fit radii (needed upfront for both tensioner carriages!)
   const bearingPocketR = p.bearingOD * 0.5 + p.bearingFitClearance;
-  const shaftClearanceR = p.bearingID * 0.5 + p.boltClearance;
-  const shaftSnugR = p.bearingID * 0.5 + p.bearingFitClearance * 0.85;
-  const driveShaftUndersize = Math.min(0.14, Math.max(0.08, p.bearingFitClearance * 0.85 + 0.05));
-  const printedDriveShaftR = Math.max(1.2, p.bearingID * 0.5 - driveShaftUndersize); // Tuned (~Ø7.83 mm for 608-2RS) for silky hand-push fit through 3× steel bearing inner races + ~0.12 mm snug D-bore pulley fit!
+  const driveShaftUndersize = -p.shaftPinOffset;
+  const printedDriveShaftR = Math.max(1.2, p.bearingID * 0.5 + p.shaftPinOffset); // Calibrated via Board 4 pins (+0.01 mm radial = +0.02 mm Ø press-fit -> Ø8.02 mm for 608-2RS!)
+  const shaftClearanceR = Math.max(p.bearingID * 0.5, printedDriveShaftR) + p.boltClearance;
+  const shaftSnugR = Math.max(p.bearingID * 0.5 + p.bearingFitClearance * 0.85, printedDriveShaftR + 0.12); // Preserves verified +0.12 mm radial (+0.24 mm Ø) snug D-bore gear/pulley/collar/spacer fit over the larger press-fit shaft!
   const boltHoleR = p.boltSize * 0.5 + p.boltClearance;
   const hexMap = { 3: 5.5, 4: 7.0, 5: 8.0, 6: 10.0 };
   const boltHexAF = (hexMap[Math.round(p.boltSize)] || 7.0) + 0.35;
@@ -1875,6 +1876,299 @@ export function computeSawKinematics(rawParams) {
     ]
   };
 
+  // 10b. Integrated Dry Power Supply & PWM Speed-Control Bay
+  //      - Rear Vertical Chimney Backpack (Henxlco B083QLZXPX 24V 10A 240W PSU: 200 × 110 × 50 mm):
+  //          * Solid metal backplate faces front (-Y) as double firewall; perforated mesh faces rear (+Y) behind
+  //            a vented finger-proof cover with 5.5 mm convection plenum & sloped overhanging top rain roof.
+  //          * Terminals face DOWN (-Z) into an elevated +10.5 mm (+3 mm TPU feet = 13.5 mm above bench!)
+  //            enclosed dry wiring chamber with a solid internal AC/DC isolation barrier separating 110V AC (left)
+  //            from 24V DC (right), and a left-side 110V/220V selector inspection window.
+  //          * Locks onto 01_water_sump_base's 2 EXISTING rear foot M4 holes via flat-printed ABS-GF tie bracket
+  //            22d (ZERO changes required to 01_water_sump_base.stl — PETG White stays < 1 kg!).
+  //      - Right-Side Ergonomic Dry PWM Control Pod (RioRand B071NQ5G71 7-70V 30A PWM: 86.4 × 58.4 × 35.6 mm):
+  //          * Tucks strictly inside the 188 mm worktable width (X = +49.5 .. +92.7 mm), cleanly behind the
+  //            worktable (Y >= 78 mm) and strictly below tableBottomZ & 12_upper_belt_cover!
+  //          * Houses the RioRand vertically (perforated heatsink face outward +X behind vented cover, 58.4 mm
+  //            terminal + Run/Stop/Brake face forward -Y with top-front fingertip switch notch), snap-in 30A
+  //            inline blade fuse caddy inside the lower dry chase, and a 45° front-angled safety-yellow Speed
+  //            Dial Faceplate mounting the detachable 15 cm B100K rotary potentiometer right at operator reach!
+  const footFrontLRef = Math.min(sumpLeftOuterX - 11.2, tableWings.leftX + 11.0);
+  const footRearLRef = Math.min(rearChassisLeftX - 10.0, footFrontLRef);
+  const footRRef = Math.max(sumpRightOuterX + 11.5, tableWings.rightX - 11.0);
+  const footY1Ref = rearChassisOuterY + 0.9;
+  const baseRearFootBolts = [
+    { x: footRearLRef + 6.2, y: footY1Ref - 13.5 },
+    { x: footRRef - 6.2,     y: footY1Ref - 13.5 }
+  ];
+
+  const isIecEntry = p.acEntryStyle === 'iec-c14-switched';
+  const psuWallT = 3.6;
+  const psuCoverT = 3.4;
+  const psuFrontRibH = 1.4;
+  const psuRearPlenumY = 5.5;
+  const psuCavW = p.psuWidth + 1.2;    // 111.2 mm (along X)
+  const psuCavD = p.psuHeight + 1.0;   // 51.0 mm  (along Y)
+  const psuCavH = p.psuLength + 1.5;   // 201.5 mm (along Z)
+
+  // Mate PSU Backpack right outer wall face-to-face against PWM Control Pod inner wall at X = footRRef + 1.0 (+49.5 mm)
+  const psuOuterMaxX = footRRef + 1.0;
+  const psuCavMaxX = psuOuterMaxX - psuWallT;
+  const psuCavMinX = psuCavMaxX - psuCavW;
+  const psuOuterMinX = psuCavMinX - psuWallT;
+
+  const cradleRearMaxY = motorY + gt2Tensioner.motorSlotTravel + motorCradle.lipOutY;
+
+  // Pre-compute Right-Side PWM Pod Y layout first so psuFrontOuterY ALWAYS guarantees >= 12.5 mm solid rear bulkhead!
+  const pwmWallT = 3.2;
+  const pwmCoverT = 3.2;
+  const pwmInnerWallX = psuOuterMaxX;        // +49.5 mm — flush mate with 22a right wall & 1.0 mm clear of sump footR!
+  const pwmCavMinX = pwmInnerWallX + pwmWallT;
+  const pwmCavW_X = p.pwmHeight + 1.2;       // 36.8 mm for RioRand 35.6 mm thickness
+  const pwmCavMaxX = pwmCavMinX + pwmCavW_X;
+  const pwmOuterMaxX = pwmCavMaxX + pwmCoverT; // +92.7 mm — strictly INSIDE tableHalfW (+94.0 mm)!
+  const pwmMidX = 0.5 * (pwmCavMinX + pwmCavMaxX);
+
+  const pwmCavLenY = p.pwmLength + 1.4;      // 87.8 mm along Y
+  const pwmCavH_Z = p.pwmWidth + 1.4;        // 59.8 mm along Z
+  const pwmWireFloorZ = baseFloorZ;          // 10.5 mm — coplanar dry DC wire floor with 22a!
+  const pwmSeatZ = Math.min(44.0, Math.max(24.0, tableBottomZ - pwmCavH_Z - 8.5));
+  const pwmCavTopZ = pwmSeatZ + pwmCavH_Z;
+  const pwmRoofTopZ = pwmCavTopZ + 4.7;      // Strictly >= 3.8 mm below tableBottomZ & >= 5.8 mm below belt cover on ALL presets!
+
+  const pwmFrontNoseY = Math.max(tableMaxY + 12.0, 67.0); // 12 mm behind worktable rear edge on ALL blade presets!
+  const pwmSlopeSpan = 48.0;                 // 45.0° front control slope -> 67.9 mm diagonal speed-dial faceplate!
+  const pwmSlopeBotZ = pwmRoofTopZ - pwmSlopeSpan;
+  const pwmSlopeTopY = pwmFrontNoseY + pwmSlopeSpan;
+  const pwmCavMinY = pwmSlopeTopY + 4.0;
+  const pwmCavMaxY = pwmCavMinY + pwmCavLenY;
+
+  const psuFrontOuterY = Math.ceil(Math.max(footY1Ref + 2.0, cradleRearMaxY + 2.5, pwmCavMaxY + 12.5));
+  const psuFrontInnerY = psuFrontOuterY + psuWallT;
+  const psuFrontFaceY = psuFrontInnerY + psuFrontRibH;
+  const psuRearFaceY = psuFrontFaceY + psuCavD;
+  const psuHousingRearRimY = psuRearFaceY + psuRearPlenumY;
+  const psuCoverOuterY = psuHousingRearRimY + psuCoverT;
+
+  const psuChamberFloorZ = baseFloorZ; // 10.5 mm (+ 3.0 mm TPU feet = 13.5 mm above bench puddles!)
+  const psuChamberH = isIecEntry ? 66.0 : 34.0; // Auto-expands to fit vertical 27.5×47.5 mm switched IEC C14 strictly above bottom corner bolts!
+  const psuSeatZ = psuChamberFloorZ + psuChamberH;
+  const psuCavTopZ = psuSeatZ + psuCavH;
+  const psuRoofOuterZ = psuCavTopZ + 9.5; // Houses top cover bolt bosses cleanly above PSU cavity + drip-shedding overhang!
+
+  // Internal solid AC / DC isolation wall (separates L/N/GND 110V AC on -X left from -V/+V 24V DC on +X right!)
+  const acDcBarrierT = 3.2;
+  const acDcBarrierX = psuCavMinX + 35.5;
+  const acChamberCenterX = 0.5 * (psuCavMinX + (acDcBarrierX - acDcBarrierT * 0.5));
+  const dcChamberCenterX = 0.5 * ((acDcBarrierX + acDcBarrierT * 0.5) + psuCavMaxX);
+
+  // 110V / 220V recessed selector switch verification window on left (-X) wall (verified L/N/GND side!)
+  const psuSwitchWinZMin = psuSeatZ + p.psuLength * 0.42;
+  const psuSwitchWinZMax = psuSwitchWinZMin + 24.0;
+  const psuSwitchWinYMin = psuFrontFaceY + 12.0;
+  const psuSwitchWinYMax = psuRearFaceY - 12.0;
+
+  // 6× Perimeter M4 Rear-Cover Bolts (2× bottom chamber corners, 2× mid-height side ears, 2× top roof corners — 100% clear of PSU!)
+  const psuEarOutX = 9.0;
+  const psuMidEarZ = psuSeatZ + psuCavH * 0.52;
+  const psuCoverBolts = [
+    { x: psuCavMinX + 5.5,       z: psuChamberFloorZ + 7.5,  role: 'bot-left' },
+    { x: psuCavMaxX - 5.5,       z: psuChamberFloorZ + 7.5,  role: 'bot-right' },
+    { x: psuOuterMinX - 4.8,     z: psuMidEarZ,              role: 'mid-left' },
+    { x: psuOuterMaxX + 4.8,     z: psuMidEarZ,              role: 'mid-right' },
+    { x: psuCavMinX + 6.0,       z: psuCavTopZ + 4.8,        role: 'top-left' },
+    { x: psuCavMaxX - 6.0,       z: psuCavTopZ + 4.8,        role: 'top-right' }
+  ];
+
+  // AC Cord Entry / Strain Relief (left AC chamber rear cover — strictly ABOVE bot-left cover bolt boss!)
+  const acCordCenterX = acChamberCenterX;
+  const acCordCenterZ = isIecEntry ? (psuChamberFloorZ + 38.5) : (psuChamberFloorZ + 22.0);
+  const acClampBoltOffsetX = 10.5;
+  const acClampBolts = [
+    { x: acCordCenterX - acClampBoltOffsetX, z: acCordCenterZ },
+    { x: acCordCenterX + acClampBoltOffsetX, z: acCordCenterZ }
+  ];
+  const iecCutoutW = 27.5;
+  const iecCutoutH = 47.5;
+
+  // Flat-printed ABS-GF Base Tie Bracket (22d) sitting dead-flat on Z = 10.5 mm (ZERO changes to 01_water_sump_base!)
+  const tieThickZ = 6.0;
+  const tieFrontY = baseRearFootBolts[0].y - 7.5;
+  const tieRearY = psuFrontInnerY + 18.0;
+  const tieDockBolts = [
+    { x: Math.max(psuCavMinX + 12.0, baseRearFootBolts[0].x + 6.0), y: psuFrontInnerY + 10.5 },
+    { x: Math.min(psuCavMaxX - 14.0, baseRearFootBolts[1].x - 6.0), y: psuFrontInnerY + 10.5 }
+  ];
+
+  // Lower rear lap-joint arm hugs 22a's right DC chamber wall [psuFrontOuterY .. pwmLapMaxY] for 2-bolt + dry wire tunnel lock!
+  const pwmLapMaxY = Math.min(psuHousingRearRimY - 4.0, Math.max(psuFrontInnerY + 44.0, pwmCavMaxY + 48.0));
+  const pwmLapTopZ = Math.min(psuSeatZ, pwmSeatZ);
+
+  // Enclosed 24V DC Pass-Through Wire Tunnel & 3-Point Triangulated Joiner Bolts between 22a & 23a
+  const dcTunnelMinY = psuFrontInnerY + 14.5;
+  const dcTunnelMaxY = Math.min(pwmLapMaxY - 14.5, dcTunnelMinY + 14.0);
+  const dcTunnelMinZ = psuChamberFloorZ + 12.5;
+  const dcTunnelMaxZ = Math.min(pwmLapTopZ - 4.5, dcTunnelMinZ + 12.0);
+  const joinLowerBoltsX = [
+    { y: psuFrontInnerY + 5.5, z: Math.min(pwmLapTopZ - 7.5, psuChamberFloorZ + 16.0) },
+    { y: pwmLapMaxY - 8.5,     z: Math.min(pwmLapTopZ - 7.5, psuChamberFloorZ + 16.0) }
+  ];
+  const joinUpperBoltY = {
+    x: pwmInnerWallX + 8.0,
+    z: Math.min(pwmRoofTopZ - 14.0, pwmSeatZ + pwmCavH_Z * 0.72)
+  };
+
+  // 45° Front-Angled Speed-Dial Faceplate (23c) & B100K Remote Potentiometer Bore (Ø7.5 mm)
+  const dialCenterY = pwmFrontNoseY + pwmSlopeSpan * 0.5;
+  const dialCenterZ = pwmSlopeBotZ + pwmSlopeSpan * 0.5;
+  const potHoleR = 3.75; // Ø7.5 mm clean fit for M7×0.75 B100K rotary pot threaded bushing
+  const faceplateBoltOffsetS = 24.0; // ±24 mm along 45° diagonal from center pot bore (strictly clears Ø20 mm knob!)
+  const invSqrt2 = Math.SQRT1_2;
+  const faceplateBolts = [
+    {
+      y: dialCenterY - faceplateBoltOffsetS * invSqrt2,
+      z: dialCenterZ - faceplateBoltOffsetS * invSqrt2,
+      s: -faceplateBoltOffsetS
+    },
+    {
+      y: dialCenterY + faceplateBoltOffsetS * invSqrt2,
+      z: dialCenterZ + faceplateBoltOffsetS * invSqrt2,
+      s: +faceplateBoltOffsetS
+    }
+  ];
+
+  // 4× Perimeter M4 Side-Cover Bolts on 23a/23b (100% inside solid corners & outside RioRand cavity on ALL presets!)
+  const pwmCoverBolts = [
+    { y: pwmFrontNoseY + 7.5, z: pwmWireFloorZ + 7.5 },
+    { y: pwmFrontNoseY + 7.5, z: pwmSlopeBotZ - 8.0 },
+    { y: psuFrontOuterY - 6.0, z: pwmWireFloorZ + 7.5 },
+    { y: psuFrontOuterY - 6.0, z: pwmRoofTopZ - 6.0 }
+  ];
+
+  // Snap-in 30A Inline Blade Fuse Caddy inside 23a's lower dry front bay (centered cleanly between front & rear cover bosses!)
+  const fuseCaddy = {
+    yCenter: Math.max(pwmFrontNoseY + 34.0, 0.5 * (pwmFrontNoseY + 18.0 + pwmCavMinY)),
+    zCenter: pwmWireFloorZ + 11.0,
+    bodyLen: 36.0,
+    bodyW: 16.5,
+    bodyH: 13.0
+  };
+
+  // 4× Slide-In 45° Dovetail TPU Anti-Slip Foot Pads (coplanar at Z = -3.0 mm with front sump TPU feet!)
+  const dockFootPadH = 3.0;
+  const dockFeet = [
+    // 2× under 22a Rear PSU Backpack (dovetail runs along Y, slides straight in from rear!)
+    { id: 'dock_foot_psu_l', label: 'PSU Rear-Left',  axis: 'y', x: psuOuterMinX + 16.0, y: 0.5 * (psuFrontOuterY + psuHousingRearRimY), len: 24.0, w: 14.0 },
+    { id: 'dock_foot_psu_r', label: 'PSU Rear-Right', axis: 'y', x: psuOuterMaxX - 16.0, y: 0.5 * (psuFrontOuterY + psuHousingRearRimY), len: 24.0, w: 14.0 },
+    // 2× under 23a Right PWM Control Pod (dovetail runs along X, slides straight in from right!)
+    { id: 'dock_foot_pwm_f', label: 'PWM Front-Right', axis: 'x', x: pwmMidX, y: pwmFrontNoseY + 22.0, len: 24.0, w: 14.0 },
+    { id: 'dock_foot_pwm_r', label: 'PWM Mid-Right',   axis: 'x', x: pwmMidX, y: pwmCavMaxY - 12.0,   len: 24.0, w: 14.0 }
+  ];
+
+  const electronics = {
+    enabled: Boolean(p.includeElectronicsBay),
+    acEntryStyle: p.acEntryStyle,
+    isIecEntry,
+    baseRearFootBolts,
+    footRearLRef,
+    footRRef,
+    footY1Ref,
+    psu: {
+      length: p.psuLength,
+      width: p.psuWidth,
+      height: p.psuHeight,
+      wallT: psuWallT,
+      coverT: psuCoverT,
+      frontRibH: psuFrontRibH,
+      rearPlenumY: psuRearPlenumY,
+      cavW: psuCavW,
+      cavD: psuCavD,
+      cavH: psuCavH,
+      outerMinX: psuOuterMinX,
+      outerMaxX: psuOuterMaxX,
+      cavMinX: psuCavMinX,
+      cavMaxX: psuCavMaxX,
+      frontOuterY: psuFrontOuterY,
+      frontInnerY: psuFrontInnerY,
+      frontFaceY: psuFrontFaceY,
+      rearFaceY: psuRearFaceY,
+      housingRearRimY: psuHousingRearRimY,
+      coverOuterY: psuCoverOuterY,
+      chamberFloorZ: psuChamberFloorZ,
+      chamberH: psuChamberH,
+      seatZ: psuSeatZ,
+      cavTopZ: psuCavTopZ,
+      roofOuterZ: psuRoofOuterZ,
+      acDcBarrierT,
+      acDcBarrierX,
+      acChamberCenterX,
+      dcChamberCenterX,
+      switchWinZMin: psuSwitchWinZMin,
+      switchWinZMax: psuSwitchWinZMax,
+      switchWinYMin: psuSwitchWinYMin,
+      switchWinYMax: psuSwitchWinYMax,
+      earOutX: psuEarOutX,
+      midEarZ: psuMidEarZ,
+      coverBolts: psuCoverBolts,
+      acCordCenterX,
+      acCordCenterZ,
+      acClampBoltOffsetX,
+      acClampBolts,
+      iecCutoutW,
+      iecCutoutH
+    },
+    tieBracket: {
+      thickZ: tieThickZ,
+      frontY: tieFrontY,
+      rearY: tieRearY,
+      baseBolts: baseRearFootBolts,
+      dockBolts: tieDockBolts
+    },
+    pwm: {
+      length: p.pwmLength,
+      width: p.pwmWidth,
+      height: p.pwmHeight,
+      wallT: pwmWallT,
+      coverT: pwmCoverT,
+      innerWallX: pwmInnerWallX,
+      cavMinX: pwmCavMinX,
+      cavMaxX: pwmCavMaxX,
+      cavW_X: pwmCavW_X,
+      outerMaxX: pwmOuterMaxX,
+      midX: pwmMidX,
+      frontNoseY: pwmFrontNoseY,
+      slopeSpan: pwmSlopeSpan,
+      slopeBotZ: pwmSlopeBotZ,
+      slopeTopY: pwmSlopeTopY,
+      cavMinY: pwmCavMinY,
+      cavMaxY: pwmCavMaxY,
+      cavLenY: pwmCavLenY,
+      lapMaxY: pwmLapMaxY,
+      lapTopZ: pwmLapTopZ,
+      wireFloorZ: pwmWireFloorZ,
+      seatZ: pwmSeatZ,
+      cavH_Z: pwmCavH_Z,
+      cavTopZ: pwmCavTopZ,
+      roofTopZ: pwmRoofTopZ,
+      dialCenterY,
+      dialCenterZ,
+      potHoleR,
+      faceplateBoltOffsetS,
+      faceplateBolts,
+      coverBolts: pwmCoverBolts,
+      fuseCaddy
+    },
+    dcTunnel: {
+      minY: dcTunnelMinY,
+      maxY: dcTunnelMaxY,
+      minZ: dcTunnelMinZ,
+      maxZ: dcTunnelMaxZ
+    },
+    joinLowerBoltsX,
+    joinUpperBoltY,
+    dockFootPadH,
+    dockFeet
+  };
+
   // 11. Performance & Clearance Telemetry
   const motorLoadRpm = 7200;
   const driveShaftRpm = motorLoadRpm / gearRatio;
@@ -1937,6 +2231,7 @@ export function computeSawKinematics(rawParams) {
     vGuidePocketDepth, vGuideBearingRightOffset,
     useIdlerBushing, idlerBoltDia, idlerAxleClearanceR, idlerHexAF, idlerHexCircumR, idlerSocketDia, idlerSocketR, idlerPulleyBoreR,
     motorCradleBolts, splashGuardBolts, splashGuardWallT, splashGuardInterlock, beltCoverBolts, beltCoverInterlock,
+    electronics,
     metrics: {
       motorLoadRpm,
       driveShaftRpm,
@@ -1959,9 +2254,13 @@ export function computeSawKinematics(rawParams) {
       gt2BeltTotalMinMm: gt2Tensioner.totalMinMm,
       gt2BeltTotalMaxMm: gt2Tensioner.totalMaxMm,
       gt2MotorWrapDeg: secondaryBelt.motorWrapDeg,
-      overallWidthMm: Math.max(tableHalfW * 2, beltCoverOuterX - rearChassisLeftX),
-      overallDepthMm: rearChassisOuterY - tableMinY,
-      overallHeightMm: cframeTopZ + 29.0
+      overallWidthMm: Math.max(
+        tableHalfW * 2,
+        beltCoverOuterX - rearChassisLeftX,
+        p.includeElectronicsBay ? (pwmOuterMaxX - Math.min(-tableHalfW, psuOuterMinX)) : 0
+      ),
+      overallDepthMm: (p.includeElectronicsBay ? psuCoverOuterY : rearChassisOuterY) - tableMinY,
+      overallHeightMm: Math.max(cframeTopZ + 29.0, p.includeElectronicsBay ? psuRoofOuterZ + 4.0 : 0)
     },
     warnings
   };
@@ -2027,7 +2326,16 @@ function buildSawHardwareBom(params, kin, parts, validation) {
     { qty: 1, item: `Diamond Ring Blade — Ø${params.bladeOD.toFixed(1)} × ${params.bladeThickness.toFixed(2)}×${params.bladeRadialHeight.toFixed(2)} mm (${params.bladeProfile || 'round'}, 100% open center!)` },
     { qty: 1, item: `Flipped GT2-1140mm Primary C-Loop Drive Belt (1140mm GT-2, ${params.primaryBeltWidth} mm wide, ${kin.primaryBeltPitch} mm pitch, blade slit on TOOTHED side!) — fits ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)} mm loop; exterior ${m.primaryDriveTeeth}T P_drive engages ${m.primaryDriveWrapDeg.toFixed(0)}° / ~${m.primaryDriveEngagedTeeth} teeth via twin smooth omega-wrap idlers P7 & P8!` },
     { qty: 1, item: `${params.motorName} Motor (Ø${params.motorOD} × ${params.motorLength} mm, mounted high & dry +${m.motorAboveWaterMm.toFixed(0)} mm above waterline!)` },
-    { qty: 1, item: `12V–24V DC PWM Speed Controller & Power Supply (5A–10A)` },
+    ...(params.includeElectronicsBay
+      ? [
+          { qty: 1, item: `Henxlco AC 100–240V to DC 24V 10A 240W Switching Power Supply (Amazon B083QLZXPX, ${params.psuLength.toFixed(0)} × ${params.psuWidth.toFixed(0)} × ${params.psuHeight.toFixed(0)} mm — VERIFY side switch is set to 110V before powering on!)` },
+          { qty: 1, item: `RioRand 7–70V 30A PWM DC Motor Speed Controller (Amazon B071NQ5G71, ${params.pwmLength.toFixed(1)} × ${params.pwmWidth.toFixed(1)} × ${params.pwmHeight.toFixed(1)} mm — includes detachable 15 cm B100K rotary potentiometer, Run/Stop/Brake switch & inline 30A blade fuse!)` },
+          ...(params.acEntryStyle === 'iec-c14-switched'
+            ? [{ qty: 1, item: `Switched & Fused IEC320 C14 Panel-Mount AC Inlet (27.5 × 47.5 mm snap-in cutout, 10A rocker switch + 5×20 mm fuse) + Standard 3-Prong PC Power Cord + 16AWG Insulated Spade Terminals` }]
+            : [{ qty: 1, item: `Grounded 3-Prong 16AWG/18AWG AC Power Cord (110V L/N/GND — retained by printed 22c_ac_cord_strain_clamp.stl; an inline cord switch or switched GFCI power strip is recommended for full wet-bench shutoff!)` }]),
+          { qty: 1, item: `16AWG Silicone Stranded Hookup Wire (Red/Black, ~1.5 m — PSU +V/-V through 30A inline fuse to PWM P+/P-, and PWM M+/M- up rear corridor to 775 motor; always plug into a GFCI-protected outlet!)` }
+        ]
+      : [{ qty: 1, item: `12V–24V DC PWM Speed Controller & Power Supply (5A–10A)` }]),
     { qty: 1, item: `GT2 ${params.motorPulleyTeeth}T Aluminum Motor Pulley (Ø${params.motorShaftOD} mm bore, ${params.beltWidth} mm belt — B07JKT5BZQ compatible${kin.motorPulleyHubInboard ? '; mount set-screw hub INBOARD toward motor for short shaft!' : ''})` },
     { qty: 1, item: `GT2-${kin.motorBeltLengthMm}mm Closed-Loop Secondary Timing Belt (${params.beltWidth} mm wide; fits ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)} mm via GT2 top knob + ±${kin.gt2Tensioner.motorSlotTravel} mm motor slots!)` },
     { qty: 11, item: `${params.bearingName} Bearings (2× right spine + 1× left bridge outboard P_drive + 6× dry idlers P1/P4–P8 + 2× submerged sump idlers P2/P3 — use Stainless 440C / Hybrid Ceramic 2RS or marine-grease packed for P2 & P3!)` },
@@ -2050,6 +2358,17 @@ function buildSawHardwareBom(params, kin, parts, validation) {
     { qty: 2, item: `M${params.boltSize} × ${cradleDeckLenMm} mm Stainless Hex Bolts + 2× M${params.boltSize} Hex Nuts (Slotted Motor Cradle Deck Anchors into support-free 48° vaulted underside anti-rotation nut bay)` },
     { qty: 2, item: `M${params.boltSize} × ${strapBoltLenMm} mm Stainless Hex Bolts + 2× M${params.boltSize} Hex Nuts (Motor Top Clamp Strap Bolts into centered side-load cradle nut pockets)` },
     ...(params.includeBeltCover ? [{ qty: 3, item: `M${params.boltSize} × ${beltCoverBoltLenMm} mm Stainless Hex Bolts + 3× M${params.boltSize} Hex Nuts (3-Point Bolted Belt Safety Cover into flush spine captive-nut pockets)` }] : []),
+    ...(params.includeElectronicsBay
+      ? [
+          { qty: 2, item: `M4 × 20 mm Stainless Hex Bolts + 2× M4 Hex Nuts (22d_dock_base_tie_bracket.stl clamping onto 01_water_sump_base's 2 EXISTING rear foot bores — zero sump re-print!)` },
+          { qty: 2, item: `M4 × 16 mm Stainless Hex Bolts + 2× M4 Hex Nuts (22d_dock_base_tie_bracket.stl floor lock inside 22a_psu_backpack_housing.stl)` },
+          { qty: 3, item: `M4 × 14 mm Stainless Hex Bolts + 3× M4 Hex Nuts (3-Point Triangulated Interlock joining 23a_pwm_control_pod.stl onto 22a_psu_backpack_housing.stl: 2× lower DC-bay X-bolts + 1× upper firewall ear Y-bolt)` },
+          { qty: 6, item: `M4 × 14 mm Stainless Hex Bolts + 6× M4 Hex Nuts (22b_psu_rear_service_cover.stl ventilated rear cover into 22a captive nut bosses)` },
+          ...(params.acEntryStyle === 'cord-clamp' ? [{ qty: 2, item: `M4 × 14 mm Stainless Hex Bolts + 2× M4 Hex Nuts (22c_ac_cord_strain_clamp.stl AC mains cord strain-relief saddle inside 22b)` }] : []),
+          { qty: 4, item: `M4 × 12 mm Stainless Hex Bolts + 4× M4 Hex Nuts (23b_pwm_side_cover.stl ventilated right side cover into 23a)` },
+          { qty: 2, item: `M4 × 10 mm Stainless Hex Bolts + 2× M4 Hex Nuts (23c_speed_dial_faceplate.stl 45° safety-yellow speed control bezel into 23a)` }
+        ]
+      : []),
     { qty: 0, item: `Zero O-Ring Needed — 13_sump_drain_plug.stl printed in TPU 95A HF features dual Ø10.44 mm interference sealing ribs + a tall dry-hand pull stem rising +16 mm ABOVE the waterline, draining out the anti-wick front-left pour spout! Plus 4× snap-in 20_anti_slip_foot.stl TPU feet on the same plate.` }
   ];
 
@@ -2196,6 +2515,19 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     '  8. Mount 2× 624ZZ pinch bearings onto 14_under_table_pinch_bridge.stl, drop the bridge flush into the sump top-rim saddle notches, and slide the right slotted bearing to ~0.1 mm clearance from the blade face before tightening.',
     '  9. Attach 06_full_splash_shroud.stl with ZERO tools and ZERO bolts: hold it 6 mm high, push straight RIGHT (+X) over the 2 integral 45° mushroom bayonet pins on 03_cframe_drive_spine.stl, and slide straight DOWN (-Z) 6 mm until it self-tightens flush against the spine and its rear boot seats inside the rear-deck catch curb (covers the entire 270° outer wet belt AND full inside C-arch; lift 6 mm and pull straight LEFT in 1 second to rinse or swap blades!). Snap 12_upper_belt_cover.stl onto the spine\'s 3 matching 45° locating sockets and bolt cleanly via its 3 full-depth corner bosses (both tensioner knobs remain 100% accessible!); and install the reinforced adjustable upper stabilizer (15a + 15b + 15c).',
     ' 10. Push the 4× snap-in TPU 20_anti_slip_foot.stl vibration-damping feet into the underside base sockets (or leave them out to bolt the base to a bench!), push the tall dry-hand TPU 13_sump_drain_plug.stl into the front-left Ø10.0 mm drain port (its flared handle stays +16 mm ABOVE the water for dry-hand draining out the anti-wick side pour spout!), drop the tight-mesh anti-scratch waffle-grill 02_removable_worktable.stl onto the corbelled wings (~33% contact ribs over 1.8 mm ditches + open sump-zone grate cells!), drop 16_worktable_throat_insert.stl into the 45° beveled seat, fill to the molded interior sump water-level fill ledge, spin by hand to verify smooth zero-drag tracking, and test at low RPM!',
+    ...(params.includeElectronicsBay
+      ? [
+          ' 11. INTEGRATED DRY POWER & PWM SPEED BAY (Henxlco B083QLZXPX + RioRand B071NQ5G71):',
+          '       a) Slide the 4× TPU 20b_dock_tpu_foot_*.stl dovetail pads into the underside tracks of 22a_psu_backpack_housing.stl and 23a_pwm_control_pod.stl. Leave out the 2 rear round sump feet on 01_water_sump_base.stl (the 2 front sump feet + 4 dock TPU pads sit dead-level at Z=-3.0 mm!).',
+          '       b) Bolt 23a_pwm_control_pod.stl onto the right face of 22a_psu_backpack_housing.stl with 3× M4×14 bolts (2× inside lower DC chamber flanking the wire tunnel + 1× upper front-firewall ear). Slide 22d_dock_base_tie_bracket.stl through the front mortise slot onto 22a\'s Z=10.5 mm floor (2× M4×16), then align the dock behind the saw and clamp 22d\'s two front arms onto 01_water_sump_base\'s 2 existing rear foot bores (2× M4×20 bolts inserted UP from underneath into captive top hex nuts).',
+          '       c) CRITICAL — BEFORE POWERING ON: Verify the Henxlco 24V 10A PSU\'s recessed side selector switch is pushed to 110V (visible through 22a\'s left 110V window!). Seat the PSU vertically in 22a (solid metal backplate toward saw, perforated mesh toward rear, screw terminals DOWN at Z=42 mm so L/N/GND sit inside the isolated LEFT AC chamber and -V/+V sit in the RIGHT DC chamber!).',
+          params.acEntryStyle === 'iec-c14-switched'
+            ? '       d) Snap the switched & fused IEC C14 inlet into 22b_psu_rear_service_cover.stl\'s left AC panel cutout, crimp insulated spade terminals to 16AWG L/N/GND leads, and land them securely on the PSU\'s L, N, and GND (earth) terminals behind the AC/DC isolation barrier.'
+            : '       d) Feed a grounded 3-prong 16AWG/18AWG AC power cord through 22b_psu_rear_service_cover.stl\'s left-rear cord port, clamp its outer jacket tightly under 22c_ac_cord_strain_clamp.stl (2× M4×14), and wire Live (Black) -> L, Neutral (White) -> N, Earth Ground (Green) -> GND behind the AC/DC isolation barrier.',
+          '       e) Route 16AWG Red (+24V) & Black (-24V) leads from PSU +V / -V through the enclosed right bulkhead tunnel into 23a_pwm_control_pod.stl. Splice the RioRand\'s included inline 30A blade fuse holder onto the +24V wire and snap it into the lower front fuse caddy. Slide the RioRand PWM module vertically into 23a (perforated green cover facing right +X, terminals facing front -Y, Run/Stop/Brake slide switch at TOP-FRONT), wire P+ (fused +24V), P- (-24V), and route M+/M- out the rear-top grommet notch along 22a\'s front zip-tie clips up to the 775 DC motor (swap M+/M- if blade spins upward instead of downward at the front cut!).',
+          '       f) Detach the RioRand\'s 15 cm B100K rotary potentiometer, mount its threaded bushing through the Ø7.5 mm bore of yellow 23c_speed_dial_faceplate.stl with its washer/nut/knob, plug its 3-pin cable into the RioRand PCB, bolt on 23c (2× M4×10), 23b_pwm_side_cover.stl (4× M4×12), and 22b_psu_rear_service_cover.stl (6× M4×14). ALWAYS plug into a GFCI-protected bench outlet and set the RioRand Run/Stop/Brake switch to STOP (or switch off main AC power) when not cutting!'
+        ]
+      : []),
     ''
   ];
 
@@ -2220,6 +2552,7 @@ export function buildRingSawAssembly(rawParams = {}) {
     ...buildMotorMount(params, kin),
     ...buildBladeAndRollers(params, kin),
     ...buildBladeGuides(params, kin),
+    ...buildElectronicsBay(params, kin),
     ...buildFasteners(params, kin)
   ];
 

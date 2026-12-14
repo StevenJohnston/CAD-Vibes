@@ -762,7 +762,7 @@ export function buildBladeAndRollers(params, kin) {
     const rBore = kin.idlerAxleClearanceR;
     const rBarrel = Math.max(
       rBore + 0.9,
-      params.bearingID * 0.5 - Math.min(0.10, params.bearingFitClearance * 0.65)
+      params.bearingID * 0.5 + params.shaftPinOffset
     );
     const rFlange = Math.max(
       rBarrel + 0.85,
@@ -804,11 +804,16 @@ export function buildBladeAndRollers(params, kin) {
         const hexAF = Math.max((rBarrel + 0.55) * 2, rFlange * Math.sqrt(3));
         const hexFlange = makeHex2D(0, 0, hexAF, 0);
         const barrelPoly = makeCircle2D(0, 0, rBarrel, 36);
+        const barrelTopPoly = makeCircle2D(0, 0, Math.max(rBore + 0.4, rBarrel - 0.3), 36);
         const borePoly = makeCircle2D(0, 0, rBore, 28);
-        addStackedZLayers(bmb, [
-          { zLow: 0, zHigh: flangeH, outer: hexFlange, holes: [borePoly] },
-          { zLow: flangeH, zHigh: totalLen, outer: barrelPoly, holes: [borePoly] }
-        ]);
+        const zChamf = totalLen - 0.3;
+        bmb.addTriangulatedZ(hexFlange, [borePoly], 0, false);
+        bmb.addWallLoop(hexFlange, 0, flangeH, false);
+        bmb.addTriangulatedZ(hexFlange, [barrelPoly], flangeH, true);
+        bmb.addWallLoop(barrelPoly, flangeH, zChamf, false);
+        addLoftWallLoop(bmb, barrelPoly, barrelTopPoly, zChamf, totalLen, false);
+        bmb.addWallLoop(borePoly, 0, totalLen, true);
+        bmb.addTriangulatedZ(barrelTopPoly, [borePoly], totalLen, true);
       } else {
         addRevolveProfile(bmb, [
           { r: rBore, z: 0 },
@@ -842,8 +847,8 @@ export function buildBladeAndRollers(params, kin) {
         printOrientationNote: isWetSump
           ? `ABS — Black (40101). Print flat on Z=0 (100% walls, wide Ø${(rShield * 2).toFixed(1)} mm slurry-shield base down, barrel UP — ZERO supports!). Deflects submerged glass grit away from the ${params.bearingName} seal.`
           : (isP5Tensioner
-              ? `ABS — Black (40101). Print flat on Z=0 (100% walls, distinctive 6-sided HEX flange down, Ø${(rBarrel * 2).toFixed(1)} mm barrel UP — ZERO supports!). Hex flange identifies this 0.35 mm shorter P5 tensioner bushing at a glance.`
-              : `ABS — Black (40101). Print flat on Z=0 (100% walls, wide inner-race flange down, Ø${(rBarrel * 2).toFixed(1)} mm barrel UP — ZERO supports!). Adapts ${params.bearingName} to a double-shear M${Math.round(kin.idlerBoltDia)}×30 bolt.`)
+              ? `ABS — Black (40101). Print flat on Z=0 (100% walls, distinctive 6-sided HEX flange down, Ø${(rBarrel * 2).toFixed(2)} mm press-fit barrel UP — ZERO supports!). Hex flange identifies this 0.35 mm shorter P5 tensioner bushing at a glance.`
+              : `ABS — Black (40101). Print flat on Z=0 (100% walls, wide inner-race flange down, Ø${(rBarrel * 2).toFixed(2)} mm press-fit barrel UP — ZERO supports!). Adapts ${params.bearingName} to a double-shear M${Math.round(kin.idlerBoltDia)}×30 bolt.`)
       }));
 
       // 6b. Double-Shear Left Inner-Race Standoff Spacer (with labyrinth slurry shield on submerged P2 & P3!)

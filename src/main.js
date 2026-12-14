@@ -363,6 +363,35 @@ function showToast(msg, isError = false) {
   }, 3000);
 }
 
+async function copyPartName(partName) {
+  const text = String(partName || '').trim();
+  if (!text) return;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (!ok) throw new Error('execCommand copy failed');
+    }
+    showToast(`Copied "${text}"`);
+  } catch {
+    showToast(`Could not copy "${text}"`, true);
+  }
+}
+
+els.infoBannerTitle.addEventListener('click', () => {
+  const partName = els.infoBannerTitle.dataset.copyPartName;
+  if (partName) copyPartName(partName);
+});
+
 // =========================================================================
 // Three.js Viewport Instance
 // =========================================================================
@@ -566,9 +595,13 @@ function updatePieceOverridesUI() {
       swatch.style.backgroundColor = hexIntToCss(getResolvedPartColor(part));
 
       const name = document.createElement('span');
-      name.className = 'text-[11px] text-slate-200 truncate';
-      name.title = part.name;
+      name.className = 'text-[11px] text-slate-200 hover:text-sky-300 truncate cursor-pointer transition';
+      name.title = `${part.name} — Click to copy`;
       name.textContent = part.name;
+      name.addEventListener('click', (e) => {
+        e.stopPropagation();
+        copyPartName(part.name);
+      });
 
       left.append(swatch, name);
       if (!part.printable) {
@@ -1651,8 +1684,13 @@ function updatePartsAndBomPanel() {
     swatch.dataset.partSwatchId = part.id;
     swatch.style.backgroundColor = hexIntToCss(getResolvedPartColor(part));
     const nameSpan = document.createElement('span');
-    nameSpan.className = 'truncate';
+    nameSpan.className = 'truncate cursor-pointer hover:text-sky-300 transition';
+    nameSpan.title = `${part.name} — Click to copy`;
     nameSpan.textContent = part.name;
+    nameSpan.addEventListener('click', (e) => {
+      e.stopPropagation();
+      copyPartName(part.name);
+    });
     title.append(swatch, nameSpan);
 
     if (part.meta?.material) {
@@ -1753,8 +1791,22 @@ function updatePartsAndBomPanel() {
   });
 }
 
+function setInfoBannerTitle(text, copyablePartName = '') {
+  els.infoBannerTitle.textContent = text;
+  if (copyablePartName) {
+    els.infoBannerTitle.dataset.copyPartName = copyablePartName;
+    els.infoBannerTitle.title = 'Click to copy part name';
+    els.infoBannerTitle.className = 'font-bold text-white hover:text-sky-300 truncate cursor-pointer transition';
+  } else {
+    delete els.infoBannerTitle.dataset.copyPartName;
+    els.infoBannerTitle.title = '';
+    els.infoBannerTitle.className = 'font-bold text-white truncate';
+  }
+}
+
 function updateInfoBanner(part) {
   if (!part) {
+    setInfoBannerTitle('', '');
     els.infoBanner.classList.add('hidden');
     els.infoBannerLayer.classList.add('hidden');
     els.infoBannerActions.classList.add('hidden');
@@ -1763,7 +1815,10 @@ function updateInfoBanner(part) {
     return;
   }
   const b = part.bounds;
-  els.infoBannerTitle.textContent = `${part.name}${part.printable ? '' : ' (Reference Hardware — Not Printed)'}`;
+  setInfoBannerTitle(
+    `${part.name}${part.printable ? '' : ' (Reference Hardware — Not Printed)'}`,
+    part.name
+  );
   const matTag = part.meta?.filament || part.meta?.material || '';
   els.infoBannerDims.textContent = matTag
     ? `${b.sizeX.toFixed(1)} × ${b.sizeY.toFixed(1)} × ${b.sizeZ.toFixed(1)} mm • ${matTag}`
@@ -1931,7 +1986,7 @@ function renderCurrentView(refitCamera = false) {
       updateInfoBanner(activeG);
     } else if (activeGaugeBoardIndex === -2) {
       const testCount = visibleGaugeParts.length;
-      els.infoBannerTitle.textContent = `${testCount} Printable Structural Test Sections`;
+      setInfoBannerTitle(`${testCount} Printable Structural Test Sections`);
       els.infoBannerDims.textContent = 'Click any test kit or use tabs above';
       els.infoBannerNote.textContent = 'Compact Z=0 support-free sub-assembly kits (~20–40 min each) that physically prove double-shear rigidity, P5 & GT2 belt tensioners, D-flat drive lock, pinch guides, throat kerf, and portal base clamping before printing the full machine.';
       els.infoBannerLayer.classList.add('hidden');
@@ -1941,9 +1996,9 @@ function renderCurrentView(refitCamera = false) {
       els.infoBanner.classList.remove('hidden');
     } else {
       const hasStruct = allGaugeParts.some(gp => gp.meta?.boardGroup === 'structural');
-      els.infoBannerTitle.textContent = hasStruct
+      setInfoBannerTitle(hasStruct
         ? `${allGaugeParts.length} Calibration Boards & Structural Test Kits`
-        : `${allGaugeParts.length} Standalone Multi-Step Calibration Boards`;
+        : `${allGaugeParts.length} Standalone Multi-Step Calibration Boards`);
       els.infoBannerDims.textContent = 'Click any board or use tabs above';
       els.infoBannerNote.textContent = hasStruct
         ? 'Top rows = multi-step tolerance gauges & mock blade; bottom rows = structural sub-assembly test kits. Select any item to see linked parts and download STL with versioned filename + optional 3D spec tag.'

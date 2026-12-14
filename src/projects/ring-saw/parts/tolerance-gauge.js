@@ -9,7 +9,7 @@
  *   Board  1: Main Bearing & Shaft Bore Gauge (5-step outer-race pockets + 5-step shaft bores)
  *   Board  2: Metric Bolt & Hex-Nut Tolerance Matrix (M3–M6 × 5 stepped bore & hex-nut clearances)
  *   Board  3: Sliding Fit Channels & Peg-in-Hole Gauge (5 channels + 5 Ø8 bores + Dual Test Key)
- *   Board  4: Small Bearing (624ZZ) & Male Axle Bushing Pin Gauge (5 female pockets + 5 male posts)
+ *   Board  4: Small Bearing (624ZZ) & Male Axle Bushing Pin Gauge (5 female pockets + 8 male posts)
  *   Board  5: Precision Slot / Kerf Gauge (6 XY slots + 6 Z-axis bridged slots)
  *   Board  6: Bridges, Overhangs & Horiz. Bore Droop Gauge (5 horiz. M4 bores + 3 bridges + 4 overhangs)
  *   Board  7: Belt (GT2), Thin-Wall V-Tire & Motor Shaft Gauge (5 shaft bores + 3 45°-flange GT2 pulleys + 3 V-tires)
@@ -110,8 +110,8 @@ function buildBoard1MainBearing(params) {
     layer1Holes.push(seatPoly);
     layer2Holes.push(seatPoly);
 
-    const bLabel = bTol.toFixed(2).slice(1);
-    const bLoops = buildStencilTextLoops(bLabel, cx, bearingTextY, 2.8, 4.2, 0.68, 0.60);
+    const bLabel = (bearingOD + 2 * bTol).toFixed(2);
+    const bLoops = buildStencilTextLoops(bLabel, cx, bearingTextY, 2.3, 3.6, 0.55, 0.45);
     for (let k = 0; k < bLoops.length; k++) layer2Holes.push(bLoops[k]);
 
     // Bottom row: 5 stepped shaft through-bores for active bearingID
@@ -121,8 +121,8 @@ function buildBoard1MainBearing(params) {
     layer1Holes.push(shaftPoly);
     layer2Holes.push(shaftPoly);
 
-    const sLabel = sTol.toFixed(2).slice(1);
-    const sLoops = buildStencilTextLoops(sLabel, cx, shaftTextY, 2.4, 3.5, 0.58, 0.52);
+    const sLabel = (bearingID + 2 * sTol).toFixed(2);
+    const sLoops = buildStencilTextLoops(sLabel, cx, shaftTextY, 2.2, 3.4, 0.54, 0.45);
     for (let k = 0; k < sLoops.length; k++) layer2Holes.push(sLoops[k]);
   }
 
@@ -148,18 +148,18 @@ function buildBoard1MainBearing(params) {
     metalness: 0.12,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: `Print flat on Z=0 (0.20 mm layers, 4 walls, zero supports). Top row sweeps ${params.bearingName} (Ø${bearingOD} mm) press-fit pockets from +0.04 to +0.22 mm radial; bottom row sweeps Ø${bearingID} mm shaft through-bores from +0.04 to +0.26 mm radial to dial in Bearing Press-Fit Clearance.`,
+    printOrientationNote: `Print flat on Z=0 (0.20 mm layers, 4 walls, zero supports). Engraved with exact printed diameters (mm): top row sweeps ${params.bearingName} sockets Ø${(bearingOD + 2 * bearingSteps[0]).toFixed(2)} → Ø${(bearingOD + 2 * bearingSteps[4]).toFixed(2)} mm (+0.04 → +0.22 mm radial); bottom row sweeps Ø${bearingID} mm shaft bores Ø${(bearingID + 2 * shaftSteps[0]).toFixed(2)} → Ø${(bearingID + 2 * shaftSteps[4]).toFixed(2)} mm (+0.04 → +0.26 mm radial).`,
     meta: {
       boardNumber: 1,
       boardLabel: '1 · Bearings',
-      boardSummary: `${params.bearingName} (Ø${bearingOD} mm) sockets (+0.04 → +0.22 mm) + Ø${bearingID} mm shaft bores (+0.04 → +0.26 mm)`,
+      boardSummary: `${params.bearingName} sockets (Ø${(bearingOD + 2 * bearingSteps[0]).toFixed(2)} → Ø${(bearingOD + 2 * bearingSteps[4]).toFixed(2)} mm) + shaft bores (Ø${(bearingID + 2 * shaftSteps[0]).toFixed(2)} → Ø${(bearingID + 2 * shaftSteps[4]).toFixed(2)} mm)`,
       calibratesDesc: `Dials in Bearing Press-Fit Clearance for large main bearings (${params.bearingName}) and Ø${bearingID} mm drive shaft bores.`,
       relatedParts: [
         { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: 'Dual rear drive bearing housing pockets' },
         { id: 'belt_idler_p1', label: '09a–h · Smooth Belt Idler Pulleys', why: '8× main bearing press-fit pockets (P1–P8)' },
         { id: 'primary_belt_drive_pulley', label: '07 · Primary Drive Pulley', why: `Ø${bearingID} mm main drive-shaft bore fit` },
         { id: 'driven_gt2_pulley', label: '08 · 60T Driven GT2 Pulley', why: `Ø${bearingID} mm driven pulley shaft bore fit` },
-        { id: 'main_drive_shaft', label: '08e · Printed Main Drive Shaft', why: `Horizontal ABS-GF shaft OD tuned to slide cleanly through ${params.bearingName} inner races` }
+        { id: 'main_drive_shaft', label: '08e · Printed Main Drive Shaft', why: `Horizontal ABS-GF shaft OD (+0.02 mm Ø press-fit) tuned for ${params.bearingName} inner races` }
       ]
     }
   });
@@ -172,10 +172,10 @@ function buildBoard1MainBearing(params) {
  */
 function buildBoard2MetricHardware() {
   const rows = [
-    { tag: 'M3', d: 3.0, hexAF: 5.5, y: 23.5 },
-    { tag: 'M4', d: 4.0, hexAF: 7.0, y: 9.5 },
-    { tag: 'M5', d: 5.0, hexAF: 8.0, y: -6.0 },
-    { tag: 'M6', d: 6.0, hexAF: 10.0, y: -23.0 }
+    { tag: 'M3', d: 3.0, hexAF: 5.5, y: 30.5, labelY: 24.3 },
+    { tag: 'M4', d: 4.0, hexAF: 7.0, y: 14.0, labelY: 6.9 },
+    { tag: 'M5', d: 5.0, hexAF: 8.0, y: -4.0, labelY: -11.7 },
+    { tag: 'M6', d: 6.0, hexAF: 10.0, y: -24.0, labelY: -32.8 }
   ];
 
   const boreSteps = [0.08, 0.14, 0.20, 0.28, 0.36]; // radial bolt bore clearance (mm)
@@ -183,31 +183,28 @@ function buildBoard2MetricHardware() {
   const colXs = [-40, -20, 0, 20, 40];
   const labelColX = -56.5;
 
-  const topHeaderY = 33.0;
-  const botFooterY = -34.0;
+  const botFooterY = -39.2;
 
   const blockH = 8.0;
   const zHexStep = 3.8;
   const zEngrave = blockH - 0.8;
 
-  const outerPoly = makeChamferedBoardPoly(-65.0, 52.0, -39.5, 38.5, 4.5, 2.0);
+  const outerPoly = makeChamferedBoardPoly(-65.0, 52.0, -44.5, 38.5, 4.5, 2.0);
   const layer0Holes = [];
   const layer1Holes = [];
   const layer2Holes = [];
 
-  // Top & bottom column headers showing bolt bore tolerance (top) & hex-nut AF tolerance (bottom)
+  // Bottom column footer showing captive hex-nut AF clearance (+0.15 -> +0.55 mm)
+  const afTagLoops = buildStencilTextLoops('AF', labelColX, botFooterY, 2.1, 3.0, 0.52, 0.45);
+  for (let k = 0; k < afTagLoops.length; k++) layer2Holes.push(afTagLoops[k]);
   for (let c = 0; c < 5; c++) {
     const cx = colXs[c];
-    const bTag = boreSteps[c].toFixed(2).slice(1);
-    const bLoops = buildStencilTextLoops(bTag, cx, topHeaderY, 2.4, 3.5, 0.58, 0.50);
-    for (let k = 0; k < bLoops.length; k++) layer2Holes.push(bLoops[k]);
-
-    const hTag = hexSteps[c].toFixed(2).slice(1);
-    const hLoops = buildStencilTextLoops(hTag, cx, botFooterY, 2.4, 3.5, 0.58, 0.50);
+    const hTag = `+${hexSteps[c].toFixed(2).slice(1)}`;
+    const hLoops = buildStencilTextLoops(hTag, cx, botFooterY, 2.0, 2.9, 0.48, 0.40);
     for (let k = 0; k < hLoops.length; k++) layer2Holes.push(hLoops[k]);
   }
 
-  // Row markers (M3, M4, M5, M6) + 4×5 matrix of stepped bolt bores & captive hex-nut traps
+  // Row markers (M3, M4, M5, M6) + 4×5 matrix with per-hole absolute printed bore Ø engraved below each cell
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r];
     const rLoops = buildStencilTextLoops(row.tag, labelColX, row.y, 2.6, 3.8, 0.62, 0.55);
@@ -220,6 +217,10 @@ function buildBoard2MetricHardware() {
       layer0Holes.push(borePoly);
       layer1Holes.push(hexPoly);
       layer2Holes.push(hexPoly);
+
+      const absBoreTag = (row.d + 2 * boreSteps[c]).toFixed(2);
+      const bLoops = buildStencilTextLoops(absBoreTag, cx, row.labelY, 1.9, 2.8, 0.46, 0.38);
+      for (let k = 0; k < bLoops.length; k++) layer2Holes.push(bLoops[k]);
     }
   }
 
@@ -245,7 +246,7 @@ function buildBoard2MetricHardware() {
     metalness: 0.12,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: 'Universal 20-hole M3–M6 tolerance matrix (flat on Z=0, zero supports). Top numbers = bolt through-bore radial clearance (+0.08 → +0.36 mm); bottom numbers = captive hex-nut across-flats clearance (+0.15 → +0.55 mm) from chamfered nose (tightest) to right (loosest).',
+    printOrientationNote: 'Universal 20-hole M3–M6 tolerance matrix (flat on Z=0, zero supports). Every cell is engraved with its exact printed bolt-bore diameter in mm (M3: 3.16→3.72, M4: 4.16→4.72, M5: 5.16→5.72, M6: 6.16→6.72 mm = +0.08 → +0.36 mm radial); bottom AF row shows captive hex-nut across-flats clearance (+0.15 → +0.55 mm).',
     meta: {
       boardNumber: 2,
       boardLabel: '2 · Bolt/Hex',
@@ -310,15 +311,15 @@ function buildBoard3SlidingFit() {
 
   for (let i = 0; i < slideSteps.length; i++) {
     const cx = xs[i];
-    const sLabel = slideSteps[i].toFixed(2).slice(1);
-    const sLoops = buildStencilTextLoops(sLabel, cx, 4.0, 2.7, 4.0, 0.65, 0.55);
+    const sLabel = (nomBarW + 2 * slideSteps[i]).toFixed(1);
+    const sLoops = buildStencilTextLoops(sLabel, cx, 4.0, 2.3, 3.6, 0.55, 0.45);
     for (let k = 0; k < sLoops.length; k++) engraveLoops.push(sLoops[k]);
 
     const boreR = nomPegD * 0.5 + pegSteps[i];
     boreHoles.push(makeCircle2D(cx, pegRowY, boreR, 36));
 
-    const pLabel = pegSteps[i].toFixed(2).slice(1);
-    const pLoops = buildStencilTextLoops(pLabel, cx, -18.0, 2.4, 3.4, 0.58, 0.50);
+    const pLabel = (nomPegD + 2 * pegSteps[i]).toFixed(2);
+    const pLoops = buildStencilTextLoops(pLabel, cx, -18.0, 2.2, 3.4, 0.54, 0.45);
     for (let k = 0; k < pLoops.length; k++) engraveLoops.push(pLoops[k]);
   }
 
@@ -378,11 +379,11 @@ function buildBoard3SlidingFit() {
     metalness: 0.12,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: 'Print flat on Z=0 (~15 min, zero supports). Slide the companion 12.0 mm key tongue into the 5 channels (+0.10 → +0.35 mm/side) to dial in Sliding Fit Clearance, and test the Ø8.0 mm peg in the 5 bottom bores (+0.05 → +0.30 mm radial).',
+    printOrientationNote: 'Print flat on Z=0 (~15 min, zero supports). Engraved with exact printed dimensions (mm): slide the companion 12.0 mm key tongue into the 5 channels (12.2 / 12.3 / 12.4 / 12.5 / 12.7 mm = +0.10 → +0.35 mm/side) to dial in Sliding Fit Clearance, and test the Ø8.0 mm peg in the 5 bottom bores (Ø8.10 / 8.20 / 8.30 / 8.44 / 8.60 mm = +0.05 → +0.30 mm radial).',
     meta: {
       boardNumber: 3,
       boardLabel: '3 · Sliding Fit',
-      boardSummary: '5 sliding channels (+0.10 → +0.35 mm/side) + 5 Ø8 peg bores (+0.05 → +0.30 mm) + companion dual-end test key',
+      boardSummary: '5 sliding channels (12.2 → 12.7 mm) + 5 peg bores (Ø8.10 → Ø8.60 mm) + companion 12 mm / Ø8 mm test key',
       calibratesDesc: 'Dials in Sliding Fit Clearance for linear tensioner tracks, pull-out worktable rails, snap-in throat insert, and press-fit plugs.',
       relatedParts: [
         { id: 'upper_tensioner_block', label: '04 · Primary Tensioner Block', why: '36 mm linear sliding fit inside C-frame tower' },
@@ -398,15 +399,16 @@ function buildBoard3SlidingFit() {
 
 /**
  * BOARD 4: Small Bearing (624ZZ) Press-Fit & Male Printed Axle Bushing Pin Gauge.
- * Top row: 5 stepped female press-fit sockets for 624ZZ (Ø13 × 5 mm: +0.04 → +0.22 mm radial).
- * Bottom row: 5 stepped standing male hollow axle-bushing pins (-0.04 → -0.22 mm radial off bearingID).
+ * Top row: 5 stepped female press-fit sockets for 624ZZ (Ø13.08 → Ø13.44 mm; +0.04 → +0.22 mm radial).
+ * Bottom row: 8 stepped standing male hollow axle-bushing pins (+0.04, +0.02, +0.01, 0.00, -0.04, -0.08, -0.12, -0.16 mm radial off bearingID).
  */
 function buildBoard4MiniBearingsAndPins(params) {
   const seat624OD = 13.0;
   const seatSteps = [0.04, 0.08, 0.12, 0.16, 0.22];
+  const seatXs = [-48, -24, 0, 24, 48];
   const pinNomDia = params.bearingID >= 6.0 ? params.bearingID : 8.0;
-  const pinUndersizes = [0.04, 0.08, 0.12, 0.16, 0.22];
-  const xs = [-44, -22, 0, 22, 44];
+  const pinOffsets = [0.04, 0.02, 0.01, 0.00, -0.04, -0.08, -0.12, -0.16]; // signed radial offset: +0.04 oversize -> -0.16 undersize
+  const pinXs = [-63, -45, -27, -9, 9, 27, 45, 63];
 
   const bearingRowY = 12.5;
   const pinRowY = -11.5;
@@ -416,7 +418,7 @@ function buildBoard4MiniBearingsAndPins(params) {
   const pinH = 8.0;
   const pinTopZ = baseH + pinH;
 
-  const outerPoly = makeChamferedBoardPoly(-58.0, 58.0, -28.5, 29.0, 4.5, 2.0);
+  const outerPoly = makeChamferedBoardPoly(-74.0, 74.0, -28.5, 29.0, 4.5, 2.0);
   const reliefPolys = [];
   const seatPolys = [];
   const pinOuterPolys = [];
@@ -425,27 +427,29 @@ function buildBoard4MiniBearingsAndPins(params) {
 
   const pinBoltBoreR = Math.min(pinNomDia * 0.5 - 1.35, 2.0 + params.boltClearance);
 
-  for (let i = 0; i < 5; i++) {
-    const cx = xs[i];
-
-    // Top row: 5 stepped 624ZZ (Ø13 mm) female bearing sockets
+  // Top row: 5 stepped 624ZZ (Ø13 mm) female bearing sockets
+  for (let i = 0; i < seatSteps.length; i++) {
+    const cx = seatXs[i];
     const sTol = seatSteps[i];
     const seatR = seat624OD * 0.5 + sTol;
     const reliefR = 4.4;
     reliefPolys.push(makeCircle2D(cx, bearingRowY, reliefR, 28));
     seatPolys.push(makeCircle2D(cx, bearingRowY, seatR, 40));
 
-    const sTag = sTol.toFixed(2).slice(1);
-    const sLoops = buildStencilTextLoops(sTag, cx, 23.6, 2.4, 3.5, 0.60, 0.52);
+    const sTag = (seat624OD + 2 * sTol).toFixed(2);
+    const sLoops = buildStencilTextLoops(sTag, cx, 23.6, 2.1, 3.3, 0.52, 0.42);
     for (let k = 0; k < sLoops.length; k++) engraveLoops.push(sLoops[k]);
+  }
 
-    // Bottom row: 5 stepped standing male bushing pins (OD = pinNomDia - 2*undersize) with central M4 bore
-    const pinR = pinNomDia * 0.5 - pinUndersizes[i];
+  // Bottom row: 8 stepped standing male bushing pins (OD = pinNomDia + 2*offset, from +0.04 to -0.16 radial) with central M4 bore
+  for (let i = 0; i < pinOffsets.length; i++) {
+    const cx = pinXs[i];
+    const pinR = pinNomDia * 0.5 + pinOffsets[i];
     pinOuterPolys.push(makeCircle2D(cx, pinRowY, pinR, 40));
     pinBorePolys.push(makeCircle2D(cx, pinRowY, pinBoltBoreR, 28));
 
-    const pTag = `-${String(Math.round(pinUndersizes[i] * 100)).padStart(2, '0')}`;
-    const pLoops = buildStencilTextLoops(pTag, cx, -23.0, 2.4, 3.5, 0.60, 0.52);
+    const pTag = (pinNomDia + 2 * pinOffsets[i]).toFixed(2);
+    const pLoops = buildStencilTextLoops(pTag, cx, -23.0, 2.1, 3.3, 0.52, 0.42);
     for (let k = 0; k < pLoops.length; k++) engraveLoops.push(pLoops[k]);
   }
 
@@ -458,7 +462,7 @@ function buildBoard4MiniBearingsAndPins(params) {
   mb.addTriangulatedZ(outerPoly, [...reliefPolys, ...pinBorePolys], 0, false);
   mb.addWallLoop(outerPoly, 0, baseH, false);
 
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < seatPolys.length; i++) {
     mb.addWallLoop(reliefPolys[i], 0, zPocket, true);
     mb.addTriangulatedZ(seatPolys[i], [reliefPolys[i]], zPocket, true);
     mb.addWallLoop(seatPolys[i], zPocket, baseH, true);
@@ -467,7 +471,7 @@ function buildBoard4MiniBearingsAndPins(params) {
   mb.addTriangulatedZ(outerPoly, [...seatPolys, ...pinOuterPolys, ...engraveLoops], baseH, true);
   addEngravedStencilPockets(mb, engraveLoops, baseH, 0.75, true);
 
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < pinOuterPolys.length; i++) {
     mb.addWallLoop(pinOuterPolys[i], baseH, pinTopZ, false);
     mb.addWallLoop(pinBorePolys[i], 0, pinTopZ, true);
     mb.addTriangulatedZ(pinOuterPolys[i], [pinBorePolys[i]], pinTopZ, true);
@@ -475,6 +479,9 @@ function buildBoard4MiniBearingsAndPins(params) {
 
   mb.ensureOutwardWinding();
   mb.shiftToBedOrigin(true);
+
+  const pinDiaHi = (pinNomDia + 2 * pinOffsets[0]).toFixed(2);
+  const pinDiaLo = (pinNomDia + 2 * pinOffsets[pinOffsets.length - 1]).toFixed(2);
 
   return createPart({
     id: 'gauge_board_mini_bearings_pins',
@@ -489,14 +496,14 @@ function buildBoard4MiniBearingsAndPins(params) {
     metalness: 0.12,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: `Print flat on Z=0 (zero supports). Top row sweeps 5 stepped 624ZZ (Ø13 mm) female bearing sockets (+0.04 → +0.22 mm radial). Bottom row sweeps 5 standing Ø${pinNomDia} mm hollow male axle-bushing pins (-0.04 → -0.22 mm radial) — drop a steel bearing onto each post to dial in printed plastic axle bushings.`,
+    printOrientationNote: `Print flat on Z=0 (zero supports). Engraved with exact printed diameters (mm): top row sweeps 5 stepped 624ZZ female sockets (Ø13.08 → Ø13.44 mm; +0.04 → +0.22 mm radial). Bottom row sweeps 8 standing Ø${pinNomDia} mm hollow male axle-bushing pins (Ø${pinDiaHi} → Ø${pinDiaLo} mm; +0.04 / +0.02 / +0.01 / 0.00 / -0.04 / -0.08 / -0.12 / -0.16 mm radial) — drop a steel bearing onto each post to dial in Shaft / Bushing Pin Offset.`,
     meta: {
       boardNumber: 4,
       boardLabel: '4 · 624 & Pins',
-      boardSummary: `5-step 624ZZ (Ø13 mm) sockets (+0.04 → +0.22 mm) + 5-step Ø${pinNomDia} mm standing male bushing pins (-0.04 → -0.22 mm)`,
+      boardSummary: `5-step 624ZZ sockets (Ø13.08 → Ø13.44 mm) + 8-step Ø${pinNomDia} mm male bushing pins (Ø${pinDiaHi} → Ø${pinDiaLo} mm; +0.04 → -0.16 radial)`,
       calibratesDesc: `Compares small-bore female bearing shrinkage (624ZZ) against outer-perimeter male expansion for printed Ø${pinNomDia}→M4 idler bushings.`,
       relatedParts: [
-        { id: 'main_drive_shaft', label: '08e · Printed Main Drive Shaft', why: `Printed Ø${pinNomDia} mm shaft outer-perimeter undersize for 3× ${params.bearingName} inner races` },
+        { id: 'main_drive_shaft', label: '08e · Printed Main Drive Shaft', why: `Printed Ø${pinNomDia} mm shaft press-fit OD (+0.02 mm Ø default) for 3× ${params.bearingName} inner races` },
         { id: 'idler_bushing_1', label: '10a · Printed Idler Bushings', why: `Stepped Ø${pinNomDia}→M4 plastic barrels pressed into steel bearing inner races` },
         { id: 'vguide_roller_1', label: '17a–d · Plastic V-Groove Guides', why: '3× 624ZZ inner blade-guide bearing pockets' },
         { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: '624ZZ backside tensioner bearing pocket' },
@@ -652,15 +659,15 @@ function buildBoard6BridgesAndOverhangs() {
   const throughHoles = [];
   const engraveLoops = [];
 
-  // 1. Five Stepped Horizontal M4 Bores (+0.08, +0.14, +0.20, +0.28, +0.36 mm radial)
+  // 1. Five Stepped Horizontal M4 Bores (Ø4.16, Ø4.28, Ø4.40, Ø4.56, Ø4.72 mm = +0.08 → +0.36 mm radial)
   const hSteps = [0.08, 0.14, 0.20, 0.28, 0.36];
   const hXs = [7.5, 19.0, 30.5, 42.0, 53.5];
   for (let i = 0; i < hSteps.length; i++) {
     const tol = hSteps[i];
     const bx = hXs[i];
     throughHoles.push(makeCircle2D(bx, 10.5, 2.0 + tol, 36));
-    const tag = tol.toFixed(2).slice(1);
-    const loops = buildStencilTextLoops(tag, bx, 19.5, 2.0, 3.1, 0.50, 0.42);
+    const tag = (4.0 + 2 * tol).toFixed(2);
+    const loops = buildStencilTextLoops(tag, bx, 19.5, 1.8, 2.9, 0.45, 0.36);
     for (let k = 0; k < loops.length; k++) engraveLoops.push(loops[k]);
   }
 
@@ -705,11 +712,11 @@ function buildBoard6BridgesAndOverhangs() {
     metalness: 0.12,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: 'Print upright flat on Z=0 with ZERO supports! Left = 5-step horizontal M4 bores (+0.08 → +0.36 mm radial to dial in Z-axis top-arch droop), Middle = 8 / 14 / 22 mm unsupported bridges, Right = 35° / 45° / 55° / 65° stepped overhang wing.',
+    printOrientationNote: 'Print upright flat on Z=0 with ZERO supports! Engraved with exact printed dimensions (mm): Left = 5-step horizontal M4 bores (Ø4.16 / 4.28 / 4.40 / 4.56 / 4.72 mm = +0.08 → +0.36 mm radial), Middle = 8 / 14 / 22 mm unsupported bridges, Right = 35° / 45° / 55° / 65° stepped overhang wing.',
     meta: {
       boardNumber: 6,
       boardLabel: '6 · Bridges/Z',
-      boardSummary: '5-step horiz. M4 bores (+0.08 → +0.36 mm) + 8 / 14 / 22 mm bridges + 35°–65° overhang wing',
+      boardSummary: '5-step horiz. M4 bores (Ø4.16 → Ø4.72 mm) + 8 / 14 / 22 mm bridges + 35°–65° overhang wing',
       calibratesDesc: 'Verifies support-free horizontal bolt holes, internal bridged nut/leadscrew channels, and steep curved overhangs.',
       relatedParts: [
         { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: 'Bridged M5 leadscrew channels & captive nut windows' },
@@ -810,8 +817,8 @@ function buildBoard7DrivetrainGauge(params) {
     const cx = stripXs[i];
     const tol = shaftSteps[i];
     stripBores.push(makeCircle2D(cx, boreRowY, params.motorShaftOD * 0.5 + tol, 32));
-    const tag = tol.toFixed(2).slice(1);
-    const loops = buildStencilTextLoops(tag, cx, labelRowY, 2.2, 3.2, 0.54, 0.46);
+    const tag = (params.motorShaftOD + 2 * tol).toFixed(2);
+    const loops = buildStencilTextLoops(tag, cx, labelRowY, 2.0, 3.1, 0.50, 0.40);
     for (let k = 0; k < loops.length; k++) stripLabels.push(loops[k]);
   }
 
@@ -881,7 +888,7 @@ function buildBoard7DrivetrainGauge(params) {
     metalness: 0.14,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: `Print flat on Z=0 (0.16 mm layers, zero supports). Top strip = 5-step Ø${params.motorShaftOD} mm motor-shaft bores (+0.02 → +0.22 mm radial). Middle = 3 stepped 24T Gates 2GT pulleys @ ${params.gt2ToothDepth.toFixed(2)} mm tooth depth (1/2/3 top dots = 0.04 / 0.08 / 0.12 mm GT2 Tooth Clearance & +0.04 / .10 / .18 bore). Bottom = 3 thin-wall 624ZZ V-tires (height 5.8 / 6.6 / 7.4 mm = +0.04 / .10 / .18 mm pocket fit).`,
+    printOrientationNote: `Print flat on Z=0 (0.16 mm layers, zero supports). Top strip = 5-step Ø${params.motorShaftOD} mm motor-shaft bores engraved with exact diameters (Ø${(params.motorShaftOD + 2 * shaftSteps[0]).toFixed(2)} → Ø${(params.motorShaftOD + 2 * shaftSteps[4]).toFixed(2)} mm; +0.02 → +0.22 mm radial). Middle = 3 stepped 24T Gates 2GT pulleys @ ${params.gt2ToothDepth.toFixed(2)} mm tooth depth (1/2/3 top dots = 0.04 / 0.08 / 0.12 mm GT2 Tooth Clearance & +0.04 / .10 / .18 bore). Bottom = 3 thin-wall 624ZZ V-tires (height 5.8 / 6.6 / 7.4 mm = Ø13.08 / 13.20 / 13.36 mm pocket fit).`,
     meta: {
       boardNumber: 7,
       boardLabel: '7 · GT2/Tire',
@@ -1077,8 +1084,8 @@ function buildBoard9BearingSnapFit(params) {
       lipM: mLipM
     });
 
-    const mLabel = mLip.toFixed(2).slice(1);
-    const mLoops = buildStencilTextLoops(mLabel, cx, mainTextY, 2.5, 3.6, 0.62, 0.54);
+    const mLabel = (mLipM.lipR * 2).toFixed(2);
+    const mLoops = buildStencilTextLoops(mLabel, cx, mainTextY, 2.2, 3.4, 0.54, 0.44);
     for (let k = 0; k < mLoops.length; k++) engraveLoops.push(mLoops[k]);
 
     // Bottom row: 624ZZ realistic-rim snap-fit cup
@@ -1098,8 +1105,8 @@ function buildBoard9BearingSnapFit(params) {
       lipM: sLipM
     });
 
-    const sLabel = sLip.toFixed(2).slice(1);
-    const sLoops = buildStencilTextLoops(sLabel, cx, miniTextY, 2.4, 3.4, 0.60, 0.52);
+    const sLabel = (sLipM.lipR * 2).toFixed(2);
+    const sLoops = buildStencilTextLoops(sLabel, cx, miniTextY, 2.1, 3.3, 0.52, 0.42);
     for (let k = 0; k < sLoops.length; k++) engraveLoops.push(sLoops[k]);
   }
 
@@ -1158,7 +1165,7 @@ function buildBoard9BearingSnapFit(params) {
     metalness: 0.12,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: `Print flat on Z=0 (0.16 mm layers, 4 walls, ZERO supports) in the SAME filament as your wheels! Top row = 5 realistic thin-rim ${params.bearingName} snap cups (+0.10 / .16 / .22 / .28 / .36 mm lip; ABS Black preset = 0.10 mm). Bottom row = 5 thin-rim 624ZZ snap cups (+0.10 / .16 / .24 / .36 / .48 mm lip; ABS preset = 0.07 mm, TPU 95A HF preset = 0.38 mm). Push bearings back out through the bottom relief holes to reuse.`,
+    printOrientationNote: `Print flat on Z=0 (0.16 mm layers, 4 walls, ZERO supports) in the SAME filament as your wheels! Engraved with exact printed snap-lip crest IDs (mm): Top row = 5 thin-rim ${params.bearingName} snap cups (0.10 / .16 / .22 / .28 / .36 mm radial lip; ABS Black preset = 0.10 mm). Bottom row = 5 thin-rim 624ZZ snap cups (0.10 / .16 / .24 / .36 / .48 mm radial lip; ABS preset = 0.07 mm, TPU 95A HF preset = 0.38 mm). Push bearings back out through the bottom relief holes to reuse.`,
     meta: {
       boardNumber: 9,
       boardLabel: '9 · Snap-Fit',
@@ -1243,8 +1250,8 @@ function buildBoard10BayonetKeyhole(params, kin = null) {
     const cx = xs[i];
     const tol = steps[i];
     keyPairs.push(makeKeyholePair(cx, keyTopY, dropZ, bn.headR + tol, bn.neckR + tol, 16, 4));
-    const tag = tol.toFixed(2).slice(1);
-    const loops = buildStencilTextLoops(tag, cx, labelY, 2.5, 3.6, 0.60, 0.52);
+    const tag = ((bn.neckR + tol) * 2).toFixed(2);
+    const loops = buildStencilTextLoops(tag, cx, labelY, 2.1, 3.3, 0.52, 0.42);
     for (let k = 0; k < loops.length; k++) labelLoops.push(loops[k]);
   }
   const dnLoops = buildStencilTextLoops('DN', -50.2, 2.5, 2.0, 3.0, 0.52, 0.46);
@@ -1305,11 +1312,11 @@ function buildBoard10BayonetKeyhole(params, kin = null) {
     metalness: 0.14,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: `Print flat on Z=0 (~15 min, ZERO supports — 0.0 mm² > 45°!). Push the companion 1:1 mushroom pin straight into each stepped keyhole (.12 / .18 / .25 / .32 / .42 mm radial clearance; default = ${params.slidingClearance.toFixed(2)} mm) and slide DOWN ${dropZ.toFixed(0)} mm to dial in rattle-free 1-hand wedge-lock feel. Tip: Split to Objects in your slicer to print the PIN handle in ABS-GF Red and keyhole board in ABS Black!`,
+    printOrientationNote: `Print flat on Z=0 (~15 min, ZERO supports — 0.0 mm² > 45°!). Engraved with exact keyhole neck slot widths (6.24 / 6.36 / 6.50 / 6.64 / 6.84 mm = +0.12 → +0.42 mm radial over Ø${(bn.neckR * 2).toFixed(1)} mm pin neck; default = ${params.slidingClearance.toFixed(2)} mm). Push the companion 1:1 mushroom pin straight into each keyhole and slide DOWN ${dropZ.toFixed(0)} mm to dial in rattle-free 1-hand wedge-lock feel.`,
     meta: {
       boardNumber: 10,
       boardLabel: '10 · Bayonet',
-      boardSummary: `5-step 45° dovetail keyholes (.12 → .42 mm radial, ${dropZ.toFixed(0)} mm drop) + 1:1 mushroom bayonet pin handle`,
+      boardSummary: `5-step 45° dovetail keyholes (Ø6.24 → Ø6.84 mm neck, ${dropZ.toFixed(0)} mm drop) + 1:1 Ø6.0 mm mushroom bayonet pin handle`,
       calibratesDesc: 'Dials in Sliding Fit Clearance specifically for the 3-axis 45° tool-free slot-in / slide-down splash shroud bayonet lock.',
       relatedParts: [
         { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: '2× integral 45° mushroom bayonet pins (ABS-GF Red)' },
