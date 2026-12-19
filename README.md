@@ -4,6 +4,8 @@ A zero-build-step, browser-based **Parametric 3D CAD Studio** built with Three.j
 
 ## Projects
 
+- **Inland Grinder Splash Shield** — Open-top, open-front 15"×13"×13" stained glass grinder splash enclosure with 4 tabletop-mating grinder foot cutouts (9.5"×7.5", Ø2"), rear 3-prong cord pass-through + 2-piece snap-in splash grommet, and zero-support modular interlocking panels.
+- **Stained Glass Corner Stand** — Connected or 2-piece minimal bottom-corner stained glass display stand with auto center-of-mass anti-tip depth.
 - **Tapered Inlay Tray** — Custom-fit 5° tapered hollow inlay tray with back protrusion, tunable corner radii, and pebble floor texture/swatch gauge.
 - **100mm Window Exhaust Duct** — Constant-area corner & sill-offset 100 mm (4") flex duct to 2×2 window seal adapter.
 - **100% Printable Angle-izer** — Max-diagonal flat-print multi-angle template tool with FDM coarse threads, flush T-bolts, star knobs, and 90° L-square.

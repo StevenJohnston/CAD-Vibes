@@ -116,7 +116,28 @@ const PARAM_ALIAS_MAP = {
   washerThickness: { file: 'wshT', tag: 'WSHT' },
   filmThickness: { file: 'film', tag: 'FILM' },
   valveDiscThickness: { file: 'vlvT', tag: 'VLVT' },
-  hoseBarbOD: { file: 'barb', tag: 'BARB' }
+  hoseBarbOD: { file: 'barb', tag: 'BARB' },
+
+  // Grinder Splash Shield
+  grinderPreset: { file: 'grndr', tag: 'GRND' },
+  buildMode: { file: 'mode', tag: 'MODE' },
+  enclosureWidth: { file: 'encW', tag: 'ENCW' },
+  enclosureDepth: { file: 'encD', tag: 'ENCD' },
+  enclosureHeight: { file: 'encH', tag: 'ENCH' },
+  footSpacingX: { file: 'ftX', tag: 'FTX' },
+  footSpacingY: { file: 'ftY', tag: 'FTY' },
+  footDiameter: { file: 'ftDia', tag: 'FTD' },
+  footClearance: { file: 'ftClr', tag: 'FTCL' },
+  footOffsetY: { file: 'ftOff', tag: 'FTOF' },
+  footDripRimHeight: { file: 'ftRim', tag: 'FTRM' },
+  cordHoleDia: { file: 'crdD', tag: 'CRDD' },
+  cordOffsetX: { file: 'crdX', tag: 'CRDX' },
+  cordHeightZ: { file: 'crdZ', tag: 'CRDZ' },
+  cordPassDia: { file: 'crdP', tag: 'CRDP' },
+  includeCordGrommet: { file: 'grom', tag: 'GROM' },
+  frontDripLipHeight: { file: 'lipH', tag: 'LIPH' },
+  channelHeight: { file: 'chH', tag: 'CHH' },
+  includeTopRimRails: { file: 'topR', tag: 'TOPR' }
 };
 
 export function getProjectVersion(project) {
