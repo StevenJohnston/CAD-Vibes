@@ -170,10 +170,15 @@ export function buildElectronicsBay(params, kin) {
     const wallT = psu.wallT;          // 3.6 mm
     const depth = psu.housingRearRimY - psu.frontOuterY; // 61.5 mm
 
-    const earW = psu.earOutX;         // 9.0 mm
+    const earW = Math.max(psu.earOutX, 10.6); // 10.6 mm guarantees >= 1.55 mm solid outer wall past mid-ear M4 hex pocket!
     const earHalfZ = 7.5;
     const midZ0 = psu.midEarZ - earHalfZ;
     const midZ1 = psu.midEarZ + earHalfZ;
+    const earBaseZ0 = midZ0 - 4.0;
+    const earTipZ0 = midZ0 + 1.5;
+    const earTipZ1 = midZ1 - 1.5;
+    const earBaseZ1 = midZ1 + 4.0;
+    const cTop = 5.5; // Crisp 45° architectural top rain-crown chamfers (matching 22b!)
 
     const upEarZ0 = el.joinUpperBoltY.z - 8.5;
     const upEarZ1 = el.joinUpperBoltY.z + 8.5;
@@ -187,14 +192,14 @@ export function buildElectronicsBay(params, kin) {
     // Right DC pass-through window & lower X-joiner bolt Z bounds (strictly above bot-right cover boss & below shelf!)
     const safeBotBossH = 11.8; // Covers bot cover bolt at zFloor + 7.5 (r=2.2 -> +9.7) with 2.1 mm solid wall!
     const zBossTop = zFloor + safeBotBossH; // 22.3 mm
-    const joinZ0 = Math.max(zBossTop + 1.0, Math.min(zSeat - 9.0, el.joinLowerBoltsX[0].z - 2.3));
+    const joinZ0 = Math.max(zBossTop + 0.8, Math.min(zSeat - 9.0, pwm.lapTopZ - 4.0 - 5.4, el.joinLowerBoltsX[0].z - 2.3));
     const joinZ1 = joinZ0 + 4.6;
     const dcWinZ0 = Math.max(zBossTop + 1.0, dct.minZ);
     const dcWinZ1 = Math.min(zSeat - 4.2, Math.max(dcWinZ0 + 10.5, dct.maxZ));
 
-    // Left 110V selector switch window Z bounds (strictly above zSeat & below mid-left ear!)
+    // Left 110V selector switch window Z bounds (strictly above zSeat & below tapered mid-left ear!)
     const swZ0 = Math.max(zSeat + 4.0, psu.switchWinZMin);
-    const swZ1 = Math.min(midZ0 - 4.0, psu.switchWinZMax);
+    const swZ1 = Math.min(earBaseZ0 - 2.5, psu.switchWinZMax);
 
     // 2× underside 45° dovetail TPU foot grooves on Z = 0
     const psuFeetGrooves = el.dockFeet
@@ -243,20 +248,33 @@ export function buildElectronicsBay(params, kin) {
     const br = kin.rearAccessoryRail;
     const useRearDovetail = Boolean(br && br.enabled);
 
-    // Independent Rear 45° Dovetail Mount Bolts (2× M4 in dry lower AC/DC bays, strictly clear of AC/DC barrier & bosses!)
+    // Independent Rear 45° Dovetail Mount Bolts (4-bolt moment lock: 2 lower + 2 upper behind 4.2 mm front plenum,
+    // strictly clear of AC/DC barrier, side shelves, and corner bosses across both cord-clamp & IEC-C14 presets!)
     const dtHead0X = useRearDovetail ? (br.centerX - (br.headHalfX + tol)) : 0;
     const dtHead1X = useRearDovetail ? (br.centerX + (br.headHalfX + tol)) : 0;
+    const clearMarginX = Math.max(botBossW, shelfW) + 4.0;
     const psuDoveBoltL_X = useRearDovetail
-      ? Math.min(bX0 - 4.8, Math.max(cx0 + botBossW + 3.5, dtHead0X - 9.0))
+      ? Math.min(bX0 - 4.8, Math.max(cx0 + clearMarginX, dtHead0X - 9.0))
       : safeD0x;
     const psuDoveBoltR_X = useRearDovetail
-      ? Math.max(bX1 + 4.8, Math.min(cx1 - botBossW - 3.5, dtHead1X + 9.0))
+      ? Math.max(bX1 + 4.8, Math.min(cx1 - clearMarginX, dtHead1X + 9.0))
       : safeD1x;
-    const psuDoveBoltZ = useRearDovetail
+    const psuDoveBoltZLow = useRearDovetail
       ? Math.min(zSeat - 7.5, Math.max(zBossTop + 5.5, br.zRailBot + 8.0))
       : (zFloor + 12.0);
+    const psuDoveBoltZHigh = useRearDovetail ? (br.zRailTop - 8.0) : 0;
+    const hasUpperPsuBolts = useRearDovetail && (psuDoveBoltZHigh - psuDoveBoltZLow >= 16.0);
     el.psuDovetailBolts = useRearDovetail
-      ? [{ x: psuDoveBoltL_X, z: psuDoveBoltZ }, { x: psuDoveBoltR_X, z: psuDoveBoltZ }]
+      ? [
+          { x: psuDoveBoltL_X, z: psuDoveBoltZLow },
+          { x: psuDoveBoltR_X, z: psuDoveBoltZLow },
+          ...(hasUpperPsuBolts
+            ? [
+                { x: psuDoveBoltL_X, z: psuDoveBoltZHigh },
+                { x: psuDoveBoltR_X, z: psuDoveBoltZHigh }
+              ]
+            : [])
+        ]
       : [];
 
     // Two separate front pass-through mortise slots for legacy 22d tie bracket (used only if rear rail disabled!)
@@ -275,13 +293,27 @@ export function buildElectronicsBay(params, kin) {
     const upperEarHole = makeCircle2D(el.joinUpperBoltY.x, el.joinUpperBoltY.z, m4R, 24);
 
     // Master split coordinates shared across EVERY layer polygon -> ZERO T-junctions!
-    const botSplitXs = [safeD0x - dockBoltHW, safeD0x + dockBoltHW, safeD1x - dockBoltHW, safeD1x + dockBoltHW];
-    const rightOutSplits = filterSorted([joinZ0, joinZ1, dcWinZ0, dcWinZ1, upEarZ0, upEarZ1], zBot, midZ0, false);
-    const leftOutSplitsDesc = filterSorted([swZ0, swZ1], zBot, midZ0, true);
+    const botSplitXs = useRearDovetail
+      ? []
+      : [safeD0x - dockBoltHW, safeD0x + dockBoltHW, safeD1x - dockBoltHW, safeD1x + dockBoltHW];
+    const rightOutSplits = filterSorted([joinZ0, joinZ1, dcWinZ0, dcWinZ1, upEarZ0, upEarZ1], zBot, earBaseZ0, false);
+    const leftOutSplitsDesc = filterSorted([swZ0, swZ1], zBot, earBaseZ0, true);
     const cavRightDcSplits = filterSorted([joinZ0, joinZ1, dcWinZ0, dcWinZ1], zBossTop, zSeat - 3.6, false);
     const cavLeftSwSplitsDesc = filterSorted([swZ0, swZ1], zSeat, zCavTop, true);
-    const cavAcFloorSplits = filterSorted([safeD0x - dockBoltHW, safeD0x + dockBoltHW], cx0 + botBossW, bX0, false);
-    const cavDcFloorSplits = filterSorted([safeD1x - dockBoltHW, safeD1x + dockBoltHW], bX1, cx1 - botBossW, false);
+    const cavAcFloorSplits = useRearDovetail
+      ? []
+      : filterSorted([safeD0x - dockBoltHW, safeD0x + dockBoltHW], cx0 + botBossW, bX0, false);
+    const cavDcFloorSplits = useRearDovetail
+      ? []
+      : filterSorted([safeD1x - dockBoltHW, safeD1x + dockBoltHW], bX1, cx1 - botBossW, false);
+
+    // Sculpted 45° rain-crown + tapered side-ear upper perimeter (shared 100% identically across all 22a bands!)
+    const upperCrownPts = [
+      { x: x1, y: earBaseZ0 }, { x: x1 + earW, y: earTipZ0 }, { x: x1 + earW, y: earTipZ1 }, { x: x1, y: earBaseZ1 },
+      { x: x1, y: zRoof - cTop }, { x: x1 - cTop, y: zRoof },
+      { x: x0 + cTop, y: zRoof }, { x: x0, y: zRoof - cTop },
+      { x: x0, y: earBaseZ1 }, { x: x0 - earW, y: earTipZ1 }, { x: x0 - earW, y: earTipZ0 }, { x: x0, y: earBaseZ0 }
+    ];
 
     // Helper: Outer perimeter polygon with exact shared split vertices (and optional front-right firewall ear)
     const makeOuterClosed = (withFrontEar = false) => {
@@ -296,16 +328,8 @@ export function buildElectronicsBay(params, kin) {
           rightPts.push({ x: x1, y: rz });
         }
       }
-      rightPts.push(
-        { x: x1, y: midZ0 }, { x: x1 + earW, y: midZ0 }, { x: x1 + earW, y: midZ1 }, { x: x1, y: midZ1 },
-        { x: x1, y: zRoof }
-      );
-      const leftPts = [
-        { x: x0, y: zRoof },
-        { x: x0, y: midZ1 }, { x: x0 - earW, y: midZ1 }, { x: x0 - earW, y: midZ0 }, { x: x0, y: midZ0 },
-        ...leftOutSplitsDesc.map(lz => ({ x: x0, y: lz }))
-      ];
-      return ensureCCW2D([...botEdge, ...rightPts, ...leftPts]);
+      const leftPts = leftOutSplitsDesc.map(lz => ({ x: x0, y: lz }));
+      return ensureCCW2D([...botEdge, ...rightPts, ...upperCrownPts, ...leftPts]);
     };
 
     // Helper: Closed unified interior cavity polygon with exact shared split vertices on every inner wall!
@@ -383,10 +407,7 @@ export function buildElectronicsBay(params, kin) {
         ...cavCW,
         { x: x1, y: rz1 },
         ...rightAbove,
-        { x: x1, y: midZ0 }, { x: x1 + earW, y: midZ0 }, { x: x1 + earW, y: midZ1 }, { x: x1, y: midZ1 },
-        { x: x1, y: zRoof },
-        { x: x0, y: zRoof },
-        { x: x0, y: midZ1 }, { x: x0 - earW, y: midZ1 }, { x: x0 - earW, y: midZ0 }, { x: x0, y: midZ0 },
+        ...upperCrownPts,
         ...leftOutSplitsDesc.map(lz => ({ x: x0, y: lz }))
       ]);
     };
@@ -425,17 +446,14 @@ export function buildElectronicsBay(params, kin) {
       return ensureCCW2D([
         ...botEdge,
         ...rightOutSplits.map(rz => ({ x: x1, y: rz })),
-        { x: x1, y: midZ0 }, { x: x1 + earW, y: midZ0 }, { x: x1 + earW, y: midZ1 }, { x: x1, y: midZ1 },
-        { x: x1, y: zRoof },
-        { x: x0, y: zRoof },
-        { x: x0, y: midZ1 }, { x: x0 - earW, y: midZ1 }, { x: x0 - earW, y: midZ0 }, { x: x0, y: midZ0 },
+        ...upperCrownPts,
         { x: x0, y: swZ1 },
         ...cavCW,
         { x: x0, y: swZ0 }
       ]);
     };
 
-    // Helper: 2-piece bottom floor bolt-slot breach [wDk_0 .. wDk_1] (exact matching vertices everywhere!)
+    // Helper: 2-piece bottom floor bolt-slot breach [wDk_0 .. wDk_1] (used only in legacy non-dovetail mode!)
     const leftGroovesOnly = psuFeetGrooves.filter(g => g.cx + g.topHW < safeD0x - dockBoltHW);
     const rightGroovesOnly = psuFeetGrooves.filter(g => g.cx - g.topHW > safeD1x + dockBoltHW);
     const cavLeftSwAsc = [...cavLeftSwSplitsDesc].reverse().map(z => ({ x: cx0, y: z }));
@@ -465,10 +483,7 @@ export function buildElectronicsBay(params, kin) {
       { x: safeD1x + dockBoltHW, y: zFloor },
       ...makeBottomDovetailEdge(safeD1x + dockBoltHW, x1, zBot, rightGroovesOnly, []),
       ...rightOutSplits.map(rz => ({ x: x1, y: rz })),
-      { x: x1, y: midZ0 }, { x: x1 + earW, y: midZ0 }, { x: x1 + earW, y: midZ1 }, { x: x1, y: midZ1 },
-      { x: x1, y: zRoof },
-      { x: x0, y: zRoof },
-      { x: x0, y: midZ1 }, { x: x0 - earW, y: midZ1 }, { x: x0 - earW, y: midZ0 }, { x: x0, y: midZ0 },
+      ...upperCrownPts,
       ...leftOutSplitsDesc.map(lz => ({ x: x0, y: lz }))
     ]);
     const floorCenterIsland = ensureCCW2D([
@@ -535,21 +550,27 @@ export function buildElectronicsBay(params, kin) {
     mb.addWallLoop(polyRightBolt, wB1_0, wB1_1, false);
     mb.addTriangulatedZ(rightBoltCap, [], wB1_1, false);
 
-    // Band 3 [wB1_1 .. wDk_0]: Closed walls
-    mb.addWallLoop(outerClosed, wB1_1, wDk_0, false);
-    mb.addWallLoop(cavClosed, wB1_1, wDk_0, true);
+    // Band 3–5 [wB1_1 .. wDc0]: 100% solid waterproof floor in dovetail mode (legacy floor slots only when rear rail disabled!)
+    if (useRearDovetail) {
+      mb.addWallLoop(outerClosed, wB1_1, wDc0, false);
+      mb.addWallLoop(cavClosed, wB1_1, wDc0, true);
+    } else {
+      // Band 3 [wB1_1 .. wDk_0]: Closed walls
+      mb.addWallLoop(outerClosed, wB1_1, wDk_0, false);
+      mb.addWallLoop(cavClosed, wB1_1, wDk_0, true);
 
-    // Band 4 [wDk_0 .. wDk_1]: 2× Floor tie-bracket M4 bolt slots
-    mb.addTriangulatedZ(floorSlotL, [], wDk_0, true);
-    mb.addTriangulatedZ(floorSlotR, [], wDk_0, true);
-    mb.addWallLoop(floorMainBreached, wDk_0, wDk_1, false);
-    mb.addWallLoop(floorCenterIsland, wDk_0, wDk_1, false);
-    mb.addTriangulatedZ(floorSlotL, [], wDk_1, false);
-    mb.addTriangulatedZ(floorSlotR, [], wDk_1, false);
+      // Band 4 [wDk_0 .. wDk_1]: 2× Floor tie-bracket M4 bolt slots
+      mb.addTriangulatedZ(floorSlotL, [], wDk_0, true);
+      mb.addTriangulatedZ(floorSlotR, [], wDk_0, true);
+      mb.addWallLoop(floorMainBreached, wDk_0, wDk_1, false);
+      mb.addWallLoop(floorCenterIsland, wDk_0, wDk_1, false);
+      mb.addTriangulatedZ(floorSlotL, [], wDk_1, false);
+      mb.addTriangulatedZ(floorSlotR, [], wDk_1, false);
 
-    // Band 5 [wDk_1 .. wDc0]: Closed walls
-    mb.addWallLoop(outerClosed, wDk_1, wDc0, false);
-    mb.addWallLoop(cavClosed, wDk_1, wDc0, true);
+      // Band 5 [wDk_1 .. wDc0]: Closed walls
+      mb.addWallLoop(outerClosed, wDk_1, wDc0, false);
+      mb.addWallLoop(cavClosed, wDk_1, wDc0, true);
+    }
 
     // Band 6 [wDc0 .. wDc1]: Enclosed 24V DC pass-through wire tunnel into 23a PWM Pod!
     mb.addTriangulatedZ(rightDcCap, [], wDc0, true);
@@ -627,18 +648,23 @@ export function buildElectronicsBay(params, kin) {
     const zRoof = psu.roofOuterZ;
     const coverT = psu.coverT; // 3.4 mm
     const lipH = 2.6;
-    const earW = psu.earOutX;
+    const earW = Math.max(psu.earOutX, 10.6);
     const earHalfZ = 7.5;
     const midZ0 = psu.midEarZ - earHalfZ;
     const midZ1 = psu.midEarZ + earHalfZ;
+    const earBaseZ0 = midZ0 - 4.0;
+    const earTipZ0 = midZ0 + 1.5;
+    const earTipZ1 = midZ1 - 1.5;
+    const earBaseZ1 = midZ1 + 4.0;
+    const cTop = 5.5;
 
     const outerCover = ensureCCW2D([
       { x: x0, y: zBot },
       { x: x1, y: zBot },
-      { x: x1, y: midZ0 }, { x: x1 + earW, y: midZ0 }, { x: x1 + earW, y: midZ1 }, { x: x1, y: midZ1 },
-      { x: x1, y: zRoof },
-      { x: x0, y: zRoof },
-      { x: x0, y: midZ1 }, { x: x0 - earW, y: midZ1 }, { x: x0 - earW, y: midZ0 }, { x: x0, y: midZ0 }
+      { x: x1, y: earBaseZ0 }, { x: x1 + earW, y: earTipZ0 }, { x: x1 + earW, y: earTipZ1 }, { x: x1, y: earBaseZ1 },
+      { x: x1, y: zRoof - cTop }, { x: x1 - cTop, y: zRoof },
+      { x: x0 + cTop, y: zRoof }, { x: x0, y: zRoof - cTop },
+      { x: x0, y: earBaseZ1 }, { x: x0 - earW, y: earTipZ1 }, { x: x0 - earW, y: earTipZ0 }, { x: x0, y: earBaseZ0 }
     ]);
 
     const boltHoles = psu.coverBolts.map(b => makeCircle2D(b.x, b.z, m4R, 22));
@@ -819,89 +845,120 @@ export function buildElectronicsBay(params, kin) {
   //    Bolts onto 22a's front firewall (2× M4×12 w/ flush recessed hex pockets) and slides straight DOWN
   //    onto Station 3 (the elongated 50 mm rear back-wall 45° dovetail rail on 01_water_sump_base.stl)!
   // =========================================================================
-  if (kin.rearAccessoryRail && kin.rearAccessoryRail.enabled && el.psuDovetailBolts?.length === 2) {
+  if (kin.rearAccessoryRail && kin.rearAccessoryRail.enabled && el.psuDovetailBolts?.length >= 2) {
     const br = kin.rearAccessoryRail;
     const mb = new ManifoldMeshBuilder();
     const xHead0 = br.centerX - (br.headHalfX + tol);
     const xHead1 = br.centerX + (br.headHalfX + tol);
     const xNeck0 = br.centerX - (br.neckHalfX + tol);
     const xNeck1 = br.centerX + (br.neckHalfX + tol);
-    const bL = el.psuDovetailBolts[0];
-    const bR = el.psuDovetailBolts[1];
-    const xBody0 = Math.min(xHead0 - 4.8, bL.x - 6.8);
-    const xBody1 = Math.max(xHead1 + 4.8, bR.x + 6.8);
+    const minBoltX = Math.min(...el.psuDovetailBolts.map(b => b.x));
+    const maxBoltX = Math.max(...el.psuDovetailBolts.map(b => b.x));
+    const xBody0 = Math.min(xHead0 - 4.8, minBoltX - 6.8);
+    const xBody1 = Math.max(xHead1 + 4.8, maxBoltX + 6.8);
     const zBot = br.zRailBot;
     const zSlotTop = br.zRailTop + tol;
     const zTop = br.zRailTop + 4.0; // Solid 4.0 mm top gravity stop roof!
+    const cTopD = 3.5;              // Crisp 45° top corner chamfers matching 22a/22b!
 
     const wSlotFloor = Math.max(3.0, psu.frontOuterY - (br.wallY + br.depth + tol));
     const wTotal = psu.frontOuterY - (br.wallY + 0.25); // wTotal - wSlotFloor = exact 5.50 mm 45° rise!
-    const wHexStart = Math.max(wSlotFloor + 0.5, wTotal - 4.2); // Recesses 2.8 mm M4 hex bolt heads sub-flush!
+    // Seat M4×12 bolt heads at exact wHexStart ≈ 4.6 mm so 4.6 + 3.6 (22a wall) + 3.2 (M4 nut) = 11.4 mm
+    // (0.6 mm crisp nut thread engagement, >= 1.0 mm clear of PSU backplate, AND >= 2.0 mm sub-flush inside 22d!)
+    let wHexStart = Math.max(3.6, Math.min(wTotal - 3.4, 4.6));
+    if (Math.abs(wHexStart - wSlotFloor) < 0.35) {
+      wHexStart = (wSlotFloor + 0.4 <= Math.min(wTotal - 3.4, 5.0)) ? (wSlotFloor + 0.4) : (wSlotFloor - 0.4);
+    }
+    el.psuDovetailHexW = wHexStart;
 
-    // Include collinear split vertices at (xHead0, zBot) and (xHead1, zBot) so layer 0 matches uWide & slotFloorRect with ZERO T-junctions!
+    // Exact matching outer vertices across backPlate & makeRearDoveU -> ZERO T-junctions!
     const backPlate = ensureCCW2D([
-      { x: xBody0, y: zBot },
-      { x: xHead0, y: zBot },
-      { x: xHead1, y: zBot },
-      { x: xBody1, y: zBot },
-      { x: xBody1, y: zTop },
-      { x: xBody0, y: zTop }
+      { x: xBody0,        y: zBot },
+      { x: xHead0,        y: zBot },
+      { x: xHead1,        y: zBot },
+      { x: xBody1,        y: zBot },
+      { x: xBody1,        y: zTop - cTopD },
+      { x: xBody1 - cTopD, y: zTop },
+      { x: xBody0 + cTopD, y: zTop },
+      { x: xBody0,        y: zTop - cTopD }
     ]);
     const slotFloorRect = makeRect(xHead0, xHead1, zBot, zSlotTop);
     const makeRearDoveU = (s0, s1) => ensureCCW2D([
-      { x: xBody0, y: zBot },
-      { x: s0,     y: zBot },
-      { x: s0,     y: zSlotTop },
-      { x: s1,     y: zSlotTop },
-      { x: s1,     y: zBot },
-      { x: xBody1, y: zBot },
-      { x: xBody1, y: zTop },
-      { x: xBody0, y: zTop }
+      { x: xBody0,        y: zBot },
+      { x: s0,            y: zBot },
+      { x: s0,            y: zSlotTop },
+      { x: s1,            y: zSlotTop },
+      { x: s1,            y: zBot },
+      { x: xBody1,        y: zBot },
+      { x: xBody1,        y: zTop - cTopD },
+      { x: xBody1 - cTopD, y: zTop },
+      { x: xBody0 + cTopD, y: zTop },
+      { x: xBody0,        y: zTop - cTopD }
     ]);
     const uWide = makeRearDoveU(xHead0, xHead1);
-    const uHex = makeRearDoveU(
-      xHead0 + ((wHexStart - wSlotFloor) / (wTotal - wSlotFloor)) * (xNeck0 - xHead0),
-      xHead1 + ((wHexStart - wSlotFloor) / (wTotal - wSlotFloor)) * (xNeck1 - xHead1)
-    );
     const uNarrow = makeRearDoveU(xNeck0, xNeck1);
 
     const boltHoles = el.psuDovetailBolts.map(b => makeCircle2D(b.x, b.z, m4R, 24));
     const boltHexes = el.psuDovetailBolts.map(b => makeHex2D(b.x, b.z, m4Hex));
 
-    // Layer 0 [0 .. wSlotFloor]: Solid back mounting plate flat on Z_print = 0 with 2 laser-round M4 bores!
-    mb.addTriangulatedZ(backPlate, boltHoles, 0, false);
-    mb.addWallLoop(backPlate, 0, wSlotFloor, false);
-    boltHoles.forEach(h => mb.addWallLoop(h, 0, wSlotFloor, true));
-    // Step at wSlotFloor: female dovetail floor opens UPWARD (+w -> 0° overhang!)
-    mb.addTriangulatedZ(slotFloorRect, [], wSlotFloor, true);
+    if (wHexStart < wSlotFloor) {
+      // Layer 0 [0 .. wHexStart]: Solid back mounting plate + laser-round M4 bores
+      mb.addTriangulatedZ(backPlate, boltHoles, 0, false);
+      mb.addWallLoop(backPlate, 0, wHexStart, false);
+      boltHoles.forEach(h => mb.addWallLoop(h, 0, wHexStart, true));
+      // Step at wHexStart: M4 bores widen UPWARD into sub-flush hex-head pockets (0° overhang!)
+      boltHexes.forEach((hx, i) => mb.addTriangulatedZ(hx, [boltHoles[i]], wHexStart, true));
 
-    // Layer 1 [wSlotFloor .. wHexStart]: Lower 45° female dovetail loft + M4 shank bores
-    addLoftWallLoop(mb, uWide, uHex, wSlotFloor, wHexStart, false);
-    boltHoles.forEach(h => mb.addWallLoop(h, wSlotFloor, wHexStart, true));
-    // Step at wHexStart: M4 bores widen UPWARD into sub-flush hex-head pockets (0° overhang!)
-    boltHexes.forEach((hx, i) => mb.addTriangulatedZ(hx, [boltHoles[i]], wHexStart, true));
+      // Layer 1 [wHexStart .. wSlotFloor]: Back plate + hex pockets
+      mb.addWallLoop(backPlate, wHexStart, wSlotFloor, false);
+      boltHexes.forEach(hx => mb.addWallLoop(hx, wHexStart, wSlotFloor, true));
+      // Step at wSlotFloor: female dovetail floor opens UPWARD (+w -> 0° overhang!)
+      mb.addTriangulatedZ(slotFloorRect, [], wSlotFloor, true);
 
-    // Layer 2 [wHexStart .. wTotal]: Upper 45° female dovetail loft + flush hex pockets + front face cap!
-    addLoftWallLoop(mb, uHex, uNarrow, wHexStart, wTotal, false);
-    boltHexes.forEach(hx => mb.addWallLoop(hx, wHexStart, wTotal, true));
-    mb.addTriangulatedZ(uNarrow, boltHexes, wTotal, true);
+      // Layer 2 [wSlotFloor .. wTotal]: Full 45° female dovetail loft + flush hex pockets + front face cap!
+      addLoftWallLoop(mb, uWide, uNarrow, wSlotFloor, wTotal, false);
+      boltHexes.forEach(hx => mb.addWallLoop(hx, wSlotFloor, wTotal, true));
+      mb.addTriangulatedZ(uNarrow, boltHexes, wTotal, true);
+    } else {
+      const uHex = makeRearDoveU(
+        xHead0 + ((wHexStart - wSlotFloor) / (wTotal - wSlotFloor)) * (xNeck0 - xHead0),
+        xHead1 + ((wHexStart - wSlotFloor) / (wTotal - wSlotFloor)) * (xNeck1 - xHead1)
+      );
+      // Layer 0 [0 .. wSlotFloor]: Solid back mounting plate flat on Z_print = 0 with laser-round M4 bores!
+      mb.addTriangulatedZ(backPlate, boltHoles, 0, false);
+      mb.addWallLoop(backPlate, 0, wSlotFloor, false);
+      boltHoles.forEach(h => mb.addWallLoop(h, 0, wSlotFloor, true));
+      // Step at wSlotFloor: female dovetail floor opens UPWARD (+w -> 0° overhang!)
+      mb.addTriangulatedZ(slotFloorRect, [], wSlotFloor, true);
+
+      // Layer 1 [wSlotFloor .. wHexStart]: Lower 45° female dovetail loft + M4 shank bores
+      addLoftWallLoop(mb, uWide, uHex, wSlotFloor, wHexStart, false);
+      boltHoles.forEach(h => mb.addWallLoop(h, wSlotFloor, wHexStart, true));
+      // Step at wHexStart: M4 bores widen UPWARD into sub-flush hex-head pockets (0° overhang!)
+      boltHexes.forEach((hx, i) => mb.addTriangulatedZ(hx, [boltHoles[i]], wHexStart, true));
+
+      // Layer 2 [wHexStart .. wTotal]: Upper 45° female dovetail loft + flush hex pockets + front face cap!
+      addLoftWallLoop(mb, uHex, uNarrow, wHexStart, wTotal, false);
+      boltHexes.forEach(hx => mb.addWallLoop(hx, wHexStart, wTotal, true));
+      mb.addTriangulatedZ(uNarrow, boltHexes, wTotal, true);
+    }
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
       id: 'psu_rear_dovetail_mount',
-      name: `Independent Rear 45° Dovetail PSU Mount Cleat (${br.railH.toFixed(0)} mm Grip)`,
+      name: `Independent Rear 45° Dovetail PSU Mount Cleat (${br.railH.toFixed(0)} mm Grip, ${el.psuDovetailBolts.length}-Bolt)`,
       category: 'electronics',
       filename: '22d_psu_dovetail_mount.stl',
       mesh: mb,
       printable: true,
       qty: 1,
-      ...partFilamentSpec('ABS_GF_RED', 'Ultra-stiff glass-filled ABS universal female 45° dovetail cleat bolting onto 22a (or any future PSU box!) and sliding tool-free straight DOWN onto the elongated rear dovetail rail on 01_water_sump_base.stl!'),
+      ...partFilamentSpec('ABS_GF_RED', 'Ultra-stiff glass-filled ABS universal female 45° dovetail cleat bolting onto 22a (4-bolt moment lock!) and sliding tool-free straight DOWN onto the elongated rear dovetail rail on 01_water_sump_base.stl!'),
       assemblyTransform: {
         position: [0, psu.frontOuterY, 0],
         rotation: FRONT_PROFILE_NEG
       },
       explodedOffset: [0, 32, 18],
-      printOrientationNote: 'ABS-GF — Red (41200). Print dead-flat on its back plate at Z=0 (5 walls, 40% gyroid, ZERO supports & ZERO bridges!). Drop 2× M4×12 bolts into the recessed hex pockets, bolt flat to 22a\'s front firewall, and slide the PSU backpack straight DOWN onto the rear rail.'
+      printOrientationNote: `ABS-GF — Red (41200). Print dead-flat on its back plate at Z=0 (5 walls, 40% gyroid, ZERO supports & ZERO bridges!). Drop ${el.psuDovetailBolts.length}× M4×12 bolts into the recessed hex pockets, bolt flat to 22a's front firewall, and slide the PSU backpack straight DOWN onto the rear rail.`
     }));
   } else {
     const mb = new ManifoldMeshBuilder();
@@ -996,7 +1053,10 @@ export function buildElectronicsBay(params, kin) {
     const yStep = psu.frontOuterY;
     const yLap1 = pwm.lapMaxY;
     const zLapTop = pwm.lapTopZ;
-    const visorOut = 9.5;
+    const visorOut = 5.4; // Crisp drip brow strictly clearing 23c faceplate & upper M4 bolt head!
+    const cRearTop = 3.5; // Crisp 45° rear-top chamfer (matching 23b!)
+    const cLapTop = 3.5;  // Crisp 45° rear-lap top chamfer (matching 23b!)
+    const useRearDovetail = Boolean(kin.rearAccessoryRail && kin.rearAccessoryRail.enabled);
 
     const pwmFeetGrooves = el.dockFeet
       .filter(f => f.axis === 'x')
@@ -1008,24 +1068,27 @@ export function buildElectronicsBay(params, kin) {
     const bossR = 5.2;
 
     const invS2 = Math.SQRT1_2;
-    const tabSpan = 7.5;
-    const fpTabThick = 6.5;
+    const fpTabThick = 4.6; // Exact 4.6 mm angled mounting lip -> 3.8 mm faceplate + 4.6 mm lip + 3.2 mm nut = 11.6 mm (exact M4×12!)
+    const fpPlateT = 3.8;
+    pwm.faceplateThick = fpPlateT;
+    pwm.faceplateTabThick = fpTabThick;
 
     const fc = pwm.fuseCaddy;
     const frontBossY1 = b0.y + bossR + 1.0;
     const frontBossZ1 = b0.z + bossR + 1.0;
-    const frontUpperBossY1 = b1.y + bossR + 1.0;
-    const frontUpperBossZ0 = b1.z - bossR - 1.0;
-    const frontUpperBossZ1 = Math.min(zSlopeBot - 1.5, b1.z + bossR + 1.0);
+    const frontUpperBossY1 = b1.y + bossR + 0.8;
+    const frontUpperBossZ0 = b1.z - bossR - 0.8;
+    const frontUpperBossZ1 = Math.min(zSlopeBot - 6.6, b1.z + bossR + 0.8);
     const rearBossY0 = b2.y - bossR - 1.0;
     const rearBossY1 = Math.min(yStep - 0.5, b2.y + bossR + 1.0);
     const rearBossZ1 = b2.z + bossR + 1.0;
 
-    // Guarantee fuse clips stay strictly clear of front-bottom boss (b0) and rear-bottom boss (b2) on ALL presets!
-    const safeFuseCenter = Math.max(frontBossY1 + 15.5, Math.min(rearBossY0 - 15.5, fc.yCenter));
+    // Real 36 mm inline 30A blade fuse holder cradle (strictly clear of front/rear cover bosses & 23d dovetail bolts!)
+    const fHalfSpan = fc.bodyLen * 0.5 + 0.5; // 18.5 mm -> 37.0 mm clear cradle width for real 36 mm fuse body!
+    const safeFuseCenter = Math.max(frontBossY1 + fHalfSpan + 4.5, Math.min(rearBossY0 - fHalfSpan - 4.5, fc.yCenter));
     fc.yCenter = safeFuseCenter;
-    const fY0 = safeFuseCenter - 11.0;
-    const fY1 = safeFuseCenter + 11.0;
+    const fY0 = safeFuseCenter - fHalfSpan;
+    const fY1 = safeFuseCenter + fHalfSpan;
     const fH = 11.0;
 
     const shelfStartY = yCav0 + 44.0;
@@ -1058,209 +1121,186 @@ export function buildElectronicsBay(params, kin) {
     });
     const motWireHole = makeCircle2D(motWireHoleY, motWireHoleZ, motWireR, 24);
 
-    // Exact shared split vertices along 45° slope & rear upper wall -> ZERO T-junctions across ALL `w` bands!
-    const fb0 = pwm.faceplateBolts[0];
-    const fb1 = pwm.faceplateBolts[1];
+    // Exact shared split vertices along 45° slope (true through-slots into open cavity -> ZERO nut/visor collisions & ZERO T-junctions!)
     const fpBHW = 2.3;
-    const fpDepth = fpTabThick + 0.2;
     const ujZ0 = el.joinUpperBoltY.z - 2.3;
     const ujZ1 = el.joinUpperBoltY.z + 2.3;
 
-    // Verify fb0 sits strictly below fpOpenBot & fb1 sits strictly above fpOpenTop along the 45° slope!
-    const sDist = (pt) => (pt.x - y0) * invS2 + (pt.y - zSlopeBot) * invS2;
     const slopePtAt = (s) => ({ x: y0 + s * invS2, y: zSlopeBot + s * invS2 });
+    const innerPtAt = (s) => ({ x: y0 + (s + fpTabThick) * invS2, y: zSlopeBot + (s - fpTabThick) * invS2 });
     const sTotal = (ySlopeTop - 3.6 - y0) * invS2 + (zRoof - 3.6 - zSlopeBot) * invS2;
-    const sOpen0 = tabSpan;
-    const sOpen1 = sTotal - tabSpan;
 
-    // Place bottom faceplate bolt centered in [0 .. sOpen0] & top faceplate bolt centered in [sOpen1 .. sTotal]
-    // so both bolts hit the SOLID 45° mounting lips cleanly without touching the open window!
-    const sFb0 = sOpen0 * 0.5;
-    const sFb1 = sOpen1 + tabSpan * 0.5;
+    // Bound faceplate top strictly below drip visor underside (zRoof - 4.4) AND strictly forward of visor tip!
+    const sBotPlate = 0.6;
+    const sTopPlate = Math.min(sTotal - 3.6, (pwm.slopeSpan - 4.5) * Math.SQRT2 - fpPlateT);
+    const plateL = Math.max(46.0, sTopPlate - sBotPlate);
+    const sMid = 0.5 * (sBotPlate + sTopPlate);
+    const bS = Math.min(22.0, plateL * 0.5 - 5.2);
+    const sFb0 = sMid - bS;
+    const sFb1 = sMid + bS;
+    const sOpen0 = sFb0 + 4.0;
+    const sOpen1 = sFb1 - 4.0;
+    const sBotInner = Math.max(0.8, sFb0 - 4.6);
+    const sTopInner = Math.min(sTotal - 2.0, sFb1 + 4.6);
+
     const pFb0 = slopePtAt(sFb0);
     const pFb1 = slopePtAt(sFb1);
-    pwm.faceplateBolts[0] = { y: pFb0.x, z: pFb0.y, s: sFb0 - 0.5 * (sOpen0 + sOpen1) };
-    pwm.faceplateBolts[1] = { y: pFb1.x, z: pFb1.y, s: sFb1 - 0.5 * (sOpen0 + sOpen1) };
-    // Sync dialCenter right to midpoint of the two faceplate bolts!
-    const sMid = 0.5 * (sFb0 + sFb1);
+    pwm.faceplateBolts[0] = { y: pFb0.x, z: pFb0.y, s: -bS };
+    pwm.faceplateBolts[1] = { y: pFb1.x, z: pFb1.y, s: +bS };
     const pMid = slopePtAt(sMid);
     pwm.dialCenterY = pMid.x;
     pwm.dialCenterZ = pMid.y;
-    pwm.faceplateBoltOffsetS = 0.5 * (sFb1 - sFb0);
+    pwm.faceplateBoltOffsetS = bS;
+    pwm.faceplateL = plateL;
 
     const fpOpenBotPt = slopePtAt(sOpen0);
     const fpOpenTopPt = slopePtAt(sOpen1);
-    const inBotPt = { x: fpOpenBotPt.x + fpTabThick * invS2, y: fpOpenBotPt.y - fpTabThick * invS2 };
-    const inTopPt = { x: fpOpenTopPt.x + fpTabThick * invS2, y: fpOpenTopPt.y - fpTabThick * invS2 };
+    const inBotPt = innerPtAt(sOpen0);
+    const inTopPt = innerPtAt(sOpen1);
+    const inBotCornerPt = innerPtAt(sBotInner);
+    const inTopCornerPt = innerPtAt(sTopInner);
 
-    const sFb0Lo = Math.max(0.8, sFb0 - fpBHW);
-    const sFb0Hi = Math.min(sOpen0 - 0.8, sFb0 + fpBHW);
-    const sFb1Lo = Math.max(sOpen1 + 0.8, sFb1 - fpBHW);
-    const sFb1Hi = Math.min(sTotal - 0.8, sFb1 + fpBHW);
+    const sFb0Lo = Math.max(sBotInner + 0.6, sFb0 - fpBHW);
+    const sFb0Hi = Math.min(sOpen0 - 0.6, sFb0 + fpBHW);
+    const sFb1Lo = Math.max(sOpen1 + 0.6, sFb1 - fpBHW);
+    const sFb1Hi = Math.min(sTopInner - 0.6, sFb1 + fpBHW);
 
-    const makeSlopeEdgeDesc = (breach = false, includeOpen = true) => {
-      const p1Hi = slopePtAt(sFb1Hi);
-      const p1Lo = slopePtAt(sFb1Lo);
-      const p0Hi = slopePtAt(sFb0Hi);
-      const p0Lo = slopePtAt(sFb0Lo);
-      const topSlot = breach
-        ? [
-            p1Hi,
-            { x: p1Hi.x + fpDepth * invS2, y: p1Hi.y - fpDepth * invS2 },
-            { x: p1Lo.x + fpDepth * invS2, y: p1Lo.y - fpDepth * invS2 },
-            p1Lo
-          ]
-        : [p1Hi, p1Lo];
-      const botSlot = breach
-        ? [
-            p0Hi,
-            { x: p0Hi.x + fpDepth * invS2, y: p0Hi.y - fpDepth * invS2 },
-            { x: p0Lo.x + fpDepth * invS2, y: p0Lo.y - fpDepth * invS2 },
-            p0Lo
-          ]
-        : [p0Hi, p0Lo];
-      if (!includeOpen) {
-        return [...topSlot, fpOpenTopPt, fpOpenBotPt, ...botSlot];
-      }
-      return { topSlot, botSlot };
+    const p1Hi = slopePtAt(sFb1Hi);
+    const p1Lo = slopePtAt(sFb1Lo);
+    const p0Hi = slopePtAt(sFb0Hi);
+    const p0Lo = slopePtAt(sFb0Lo);
+    const in1Hi = innerPtAt(sFb1Hi);
+    const in1Lo = innerPtAt(sFb1Lo);
+    const in0Hi = innerPtAt(sFb0Hi);
+    const in0Lo = innerPtAt(sFb0Lo);
+
+    const rearOuterPts = (breachUpperJoin) => {
+      const upper = useRearDovetail
+        ? [{ x: yStep, y: zRoof - cRearTop }, { x: yStep - cRearTop, y: zRoof }]
+        : (breachUpperJoin
+            ? [
+                { x: yStep,           y: ujZ0 },
+                { x: rearWallX + 1.8, y: ujZ0 },
+                { x: rearWallX + 1.8, y: ujZ1 },
+                { x: yStep,           y: ujZ1 },
+                { x: yStep,           y: zRoof - cRearTop },
+                { x: yStep - cRearTop, y: zRoof }
+              ]
+            : [
+                { x: yStep, y: ujZ0 },
+                { x: yStep, y: ujZ1 },
+                { x: yStep, y: zRoof - cRearTop },
+                { x: yStep - cRearTop, y: zRoof }
+              ]);
+      return [
+        { x: yLap1, y: zLapTop - cLapTop },
+        { x: yLap1 - cLapTop, y: zLapTop },
+        { x: yStep, y: zLapTop },
+        ...upper
+      ];
     };
 
-    // Layer 0 outer profile (exact matching split vertices along 45° slope AND along yStep rear wall!)
+    // Layer 0 outer profile (exact matching split vertices along 45° slope, rear lap & top corners!)
     const outerSideClosed = ensureCCW2D([
       ...makeBottomDovetailEdge(y0, yLap1, 0.0, pwmFeetGrooves),
-      { x: yLap1, y: zLapTop },
-      { x: yStep, y: zLapTop },
-      { x: yStep, y: ujZ0 },
-      { x: yStep, y: ujZ1 },
-      { x: yStep, y: zRoof },
+      ...rearOuterPts(false),
       { x: ySlopeTop - visorOut, y: zRoof },
       { x: ySlopeTop - visorOut, y: zRoof - 3.6 },
       { x: ySlopeTop - 3.6, y: zRoof - 3.6 },
-      ...makeSlopeEdgeDesc(false, false),
+      p1Hi, p1Lo, fpOpenTopPt, fpOpenBotPt, p0Hi, p0Lo,
       { x: y0, y: zSlopeBot }
     ]);
 
+    const sharedInnerCavPts = [
+      inTopCornerPt,
+      { x: yCav0,        y: zCavTop },
+      { x: rearWallX,    y: zCavTop },
+      { x: rearWallX,    y: mgZ1 },
+      { x: rearGalleryY, y: mgZ1 },
+      { x: rearGalleryY, y: mgZ0 },
+      { x: rearWallX,    y: mgZ0 },
+      { x: rearWallX,    y: zSeat },
+      { x: shelfStartY,  y: zSeat },
+      { x: shelfStartY,  y: zSeat - shelfT },
+      { x: rearWallX,    y: zSeat - shelfT },
+      { x: rearWallX,    y: rearLapTopInZ },
+      { x: rearLapInY,   y: rearLapTopInZ },
+      { x: rearLapInY,   y: zFloor },
+      { x: rearBossY1,   y: zFloor },
+      { x: rearBossY1,   y: rearBossZ1 },
+      { x: rearBossY0,   y: rearBossZ1 },
+      { x: rearBossY0,   y: zFloor },
+      { x: fY1 + 2.6,    y: zFloor },
+      { x: fY1 + 2.6,    y: zFloor + fH },
+      { x: fY1,          y: zFloor + fH },
+      { x: fY1,          y: zFloor + 2.4 },
+      { x: fY0,          y: zFloor + 2.4 },
+      { x: fY0,          y: zFloor + fH },
+      { x: fY0 - 2.6,    y: zFloor + fH },
+      { x: fY0 - 2.6,    y: zFloor },
+      { x: frontBossY1,      y: zFloor },
+      { x: frontBossY1,      y: frontBossZ1 },
+      { x: y0 + 4.2,         y: frontBossZ1 },
+      { x: y0 + 4.2,         y: frontUpperBossZ0 },
+      { x: frontUpperBossY1, y: frontUpperBossZ0 },
+      { x: frontUpperBossY1, y: frontUpperBossZ1 },
+      { x: y0 + 4.2,         y: frontUpperBossZ1 },
+      inBotCornerPt
+    ];
+
     const makePodLayerPoly = ({ breachUpperJoin = false, breachFpBolts = false }) => {
       const botEdge = makeBottomDovetailEdge(y0, yLap1, 0.0, pwmFeetGrooves);
-      const { topSlot, botSlot } = makeSlopeEdgeDesc(breachFpBolts, true);
-      const rearUpperPts = breachUpperJoin
-        ? [
-            { x: yStep,           y: ujZ0 },
-            { x: rearWallX + 1.8, y: ujZ0 },
-            { x: rearWallX + 1.8, y: ujZ1 },
-            { x: yStep,           y: ujZ1 },
-            { x: yStep,           y: zRoof }
-          ]
-        : [
-            { x: yStep, y: ujZ0 },
-            { x: yStep, y: ujZ1 },
-            { x: yStep, y: zRoof }
-          ];
-
+      if (breachFpBolts) {
+        return ensureCCW2D([
+          ...botEdge,
+          ...rearOuterPts(breachUpperJoin),
+          { x: ySlopeTop - visorOut, y: zRoof },
+          { x: ySlopeTop - visorOut, y: zRoof - 3.6 },
+          { x: ySlopeTop - 3.6, y: zRoof - 3.6 },
+          p1Hi,
+          in1Hi,
+          ...sharedInnerCavPts,
+          in0Lo,
+          p0Lo,
+          { x: y0, y: zSlopeBot }
+        ]);
+      }
       return ensureCCW2D([
         ...botEdge,
-        { x: yLap1, y: zLapTop },
-        { x: yStep, y: zLapTop },
-        ...rearUpperPts,
+        ...rearOuterPts(breachUpperJoin),
         { x: ySlopeTop - visorOut, y: zRoof },
         { x: ySlopeTop - visorOut, y: zRoof - 3.6 },
         { x: ySlopeTop - 3.6, y: zRoof - 3.6 },
-        ...topSlot,
-        fpOpenTopPt,
-        inTopPt,
-        { x: yCav0,        y: zCavTop },
-        { x: rearWallX,    y: zCavTop },
-        { x: rearWallX,    y: mgZ1 },
-        { x: rearGalleryY, y: mgZ1 },
-        { x: rearGalleryY, y: mgZ0 },
-        { x: rearWallX,    y: mgZ0 },
-        { x: rearWallX,    y: zSeat },
-        { x: shelfStartY,  y: zSeat },
-        { x: shelfStartY,  y: zSeat - shelfT },
-        { x: rearWallX,    y: zSeat - shelfT },
-        { x: rearWallX,    y: rearLapTopInZ },
-        { x: rearLapInY,   y: rearLapTopInZ },
-        { x: rearLapInY,   y: zFloor },
-        { x: rearBossY1,   y: zFloor },
-        { x: rearBossY1,   y: rearBossZ1 },
-        { x: rearBossY0,   y: rearBossZ1 },
-        { x: rearBossY0,   y: zFloor },
-        { x: fY1 + 2.6,    y: zFloor },
-        { x: fY1 + 2.6,    y: zFloor + fH },
-        { x: fY1,          y: zFloor + fH },
-        { x: fY1,          y: zFloor + 2.4 },
-        { x: fY0,          y: zFloor + 2.4 },
-        { x: fY0,          y: zFloor + fH },
-        { x: fY0 - 2.6,    y: zFloor + fH },
-        { x: fY0 - 2.6,    y: zFloor },
-        { x: frontBossY1,      y: zFloor },
-        { x: frontBossY1,      y: frontBossZ1 },
-        { x: y0 + 4.2,         y: frontBossZ1 },
-        { x: y0 + 4.2,         y: frontUpperBossZ0 },
-        { x: frontUpperBossY1, y: frontUpperBossZ0 },
-        { x: frontUpperBossY1, y: inBotPt.y },
-        inBotPt,
-        fpOpenBotPt,
-        ...botSlot,
+        p1Hi, p1Lo, fpOpenTopPt,
+        inTopPt, in1Lo, in1Hi,
+        ...sharedInnerCavPts,
+        in0Lo, in0Hi, inBotPt,
+        fpOpenBotPt, p0Hi, p0Lo,
         { x: y0, y: zSlopeBot }
       ]);
     };
 
     const podBase = makePodLayerPoly({});
     const podUpJoin = makePodLayerPoly({ breachUpperJoin: true });
-    const podFpBolts = makePodLayerPoly({ breachFpBolts: true });
+    const podFpBoltsMain = makePodLayerPoly({ breachFpBolts: true });
+    const topLipIsland = ensureCCW2D([p1Lo, fpOpenTopPt, inTopPt, in1Lo]);
+    const botLipIsland = ensureCCW2D([fpOpenBotPt, p0Hi, in0Hi, inBotPt]);
 
     const podOpenAreaCCW = ensureCCW2D([
       fpOpenBotPt,
       inBotPt,
-      { x: frontUpperBossY1, y: inBotPt.y },
-      { x: frontUpperBossY1, y: frontUpperBossZ0 },
-      { x: y0 + 4.2,         y: frontUpperBossZ0 },
-      { x: y0 + 4.2,         y: frontBossZ1 },
-      { x: frontBossY1,      y: frontBossZ1 },
-      { x: frontBossY1,  y: zFloor },
-      { x: fY0 - 2.6,    y: zFloor },
-      { x: fY0 - 2.6,    y: zFloor + fH },
-      { x: fY0,          y: zFloor + fH },
-      { x: fY0,          y: zFloor + 2.4 },
-      { x: fY1,          y: zFloor + 2.4 },
-      { x: fY1,          y: zFloor + fH },
-      { x: fY1 + 2.6,    y: zFloor + fH },
-      { x: fY1 + 2.6,    y: zFloor },
-      { x: rearBossY0,   y: zFloor },
-      { x: rearBossY0,   y: rearBossZ1 },
-      { x: rearBossY1,   y: rearBossZ1 },
-      { x: rearBossY1,   y: zFloor },
-      { x: rearLapInY,   y: zFloor },
-      { x: rearLapInY,   y: rearLapTopInZ },
-      { x: rearWallX,    y: rearLapTopInZ },
-      { x: rearWallX,    y: zSeat - shelfT },
-      { x: shelfStartY,  y: zSeat - shelfT },
-      { x: shelfStartY,  y: zSeat },
-      { x: rearWallX,    y: zSeat },
-      { x: rearWallX,    y: mgZ0 },
-      { x: rearGalleryY, y: mgZ0 },
-      { x: rearGalleryY, y: mgZ1 },
-      { x: rearWallX,    y: mgZ1 },
-      { x: rearWallX,    y: zCavTop },
-      { x: yCav0,        y: zCavTop },
+      in0Hi,
+      in0Lo,
+      ...[...sharedInnerCavPts].reverse(),
+      in1Hi,
+      in1Lo,
       inTopPt,
       fpOpenTopPt
     ]);
 
     const upJoinCap = makeRect(rearWallX + 1.8, yStep, ujZ0, ujZ1);
-    const makeFpSlotCap = (sLo, sHi) => {
-      const pLo = slopePtAt(sLo);
-      const pHi = slopePtAt(sHi);
-      return ensureCCW2D([
-        pLo,
-        pHi,
-        { x: pHi.x + fpDepth * invS2, y: pHi.y - fpDepth * invS2 },
-        { x: pLo.x + fpDepth * invS2, y: pLo.y - fpDepth * invS2 }
-      ]);
-    };
-    const fpSlotCap0 = makeFpSlotCap(sFb0Lo, sFb0Hi);
-    const fpSlotCap1 = makeFpSlotCap(sFb1Lo, sFb1Hi);
+    const fpSlotCap0 = ensureCCW2D([p0Lo, p0Hi, in0Hi, in0Lo]);
+    const fpSlotCap1 = ensureCCW2D([p1Lo, p1Hi, in1Hi, in1Lo]);
 
     const wUpJoin0 = (el.joinUpperBoltY.x - pwm.innerWallX) - 2.3;
     const wUpJoin1 = wUpJoin0 + 4.6;
@@ -1271,17 +1311,19 @@ export function buildElectronicsBay(params, kin) {
     const pwmBoltCircles = pwm.coverBolts.map(b => makeCircle2D(b.y, b.z, m4R, 22));
     const pwmNutHexes = pwm.coverBolts.map(b => makeHex2D(b.y, b.z, m4Hex));
 
-    // Independent Rear-Right 45° Dovetail Mount Bores on 23a's flat inner left wall (strictly inside open front-lower dry bay!)
+    // Independent Rear-Right 45° Dovetail Mount Bores on 23a's flat inner left wall (strictly inside open front-lower dry bay & 23d slotFloor!)
     const rsr = kin.rearSideAccessoryRail;
     const usePwmDovetail = Boolean(rsr && rsr.enabled);
+    const rsrHead0 = usePwmDovetail ? (rsr.centerY - (rsr.headHalfY + tol)) : 0;
+    const rsrHead1 = usePwmDovetail ? (rsr.centerY + (rsr.headHalfY + tol)) : 0;
     const pwmDoveBoltZ = usePwmDovetail
       ? Math.min(rsr.zRailTop - 5.2, Math.max(rsr.zRailBot + 5.2, frontBossZ1 + 5.0, zFloor + fH + 5.5))
       : 34.0;
     const pwmDoveBoltY0 = usePwmDovetail
-      ? Math.max(frontBossY1 + m4R + 2.2, rsr.centerY - 8.5)
+      ? Math.max(frontBossY1 + m4R + 2.2, rsrHead0 + 4.8, rsr.centerY - 8.5)
       : 0;
     const pwmDoveBoltY1 = usePwmDovetail
-      ? Math.min(yCav0 - m4R - 2.2, rsr.centerY + 8.5)
+      ? Math.min(yCav0 - m4R - 2.2, fY0 - 2.6 - m4R - 2.0, rsrHead1 - 4.8, rsr.centerY + 8.5)
       : 0;
     const pwmDoveValid = usePwmDovetail && (pwmDoveBoltY1 - pwmDoveBoltY0 >= 10.0) && (pwmDoveBoltZ < inBotPt.y - 3.5);
     el.pwmDovetailBolts = pwmDoveValid
@@ -1296,17 +1338,22 @@ export function buildElectronicsBay(params, kin) {
     innerWallHoles.forEach(h => mb.addWallLoop(h, 0, wT, true));
     mb.addTriangulatedZ(podOpenAreaCCW, innerWallHoles, wT, true);
 
-    mb.addWallLoop(podBase, wT, wUpJoin0, false);
-
-    mb.addTriangulatedZ(upJoinCap, [], wUpJoin0, true);
-    mb.addWallLoop(podUpJoin, wUpJoin0, wUpJoin1, false);
-    mb.addTriangulatedZ(upJoinCap, [], wUpJoin1, false);
-
-    mb.addWallLoop(podBase, wUpJoin1, wFpBolt0, false);
+    if (useRearDovetail) {
+      // No legacy upper firewall joiner hole when independent 3-station dovetail rails are active!
+      mb.addWallLoop(podBase, wT, wFpBolt0, false);
+    } else {
+      mb.addWallLoop(podBase, wT, wUpJoin0, false);
+      mb.addTriangulatedZ(upJoinCap, [], wUpJoin0, true);
+      mb.addWallLoop(podUpJoin, wUpJoin0, wUpJoin1, false);
+      mb.addTriangulatedZ(upJoinCap, [], wUpJoin1, false);
+      mb.addWallLoop(podBase, wUpJoin1, wFpBolt0, false);
+    }
 
     mb.addTriangulatedZ(fpSlotCap0, [], wFpBolt0, true);
     mb.addTriangulatedZ(fpSlotCap1, [], wFpBolt0, true);
-    mb.addWallLoop(podFpBolts, wFpBolt0, wFpBolt1, false);
+    mb.addWallLoop(podFpBoltsMain, wFpBolt0, wFpBolt1, false);
+    mb.addWallLoop(topLipIsland, wFpBolt0, wFpBolt1, false);
+    mb.addWallLoop(botLipIsland, wFpBolt0, wFpBolt1, false);
     mb.addTriangulatedZ(fpSlotCap0, [], wFpBolt1, false);
     mb.addTriangulatedZ(fpSlotCap1, [], wFpBolt1, false);
 
@@ -1362,6 +1409,7 @@ export function buildElectronicsBay(params, kin) {
       const wSlotFloor = pwm.innerWallX - (rsr.wallX + rsr.depth + tol); // 8.25 mm solid spacer bridging past footR!
       const wTotal = pwm.innerWallX - (rsr.wallX + 0.25);                // wTotal - wSlotFloor = exact 5.50 mm 45° rise!
       const wHexStart = Math.max(3.6, wSlotFloor - 4.2);                 // Sub-flush hex pockets inside dovetail floor!
+      el.pwmDovetailHexW = wHexStart;
 
       // Include collinear split vertices at (yHead0, zBotC) and (yHead1, zBotC) so layers 0-1 match uWide & slotFloor with ZERO T-junctions!
       const backRect = ensureCCW2D([
@@ -1449,27 +1497,33 @@ export function buildElectronicsBay(params, kin) {
     const yLap1 = pwm.lapMaxY;
     const zLapTop = pwm.lapTopZ;
 
+    const cRearTop = 3.5;
+    const cLapTop = 3.5;
+
     const outerCover = ensureCCW2D([
-      { x: y0,        y: 0.0 },
-      { x: yLap1,     y: 0.0 },
-      { x: yLap1,     y: zLapTop },
-      { x: yStep,     y: zLapTop },
-      { x: yStep,     y: zRoof },
-      { x: ySlopeTop, y: zRoof },
-      { x: y0,        y: zSlopeBot }
+      { x: y0,               y: 0.0 },
+      { x: yLap1,            y: 0.0 },
+      { x: yLap1,            y: zLapTop - cLapTop },
+      { x: yLap1 - cLapTop,  y: zLapTop },
+      { x: yStep,            y: zLapTop },
+      { x: yStep,            y: zRoof - cRearTop },
+      { x: yStep - cRearTop, y: zRoof },
+      { x: ySlopeTop,        y: zRoof },
+      { x: y0,               y: zSlopeBot }
     ]);
 
     const boltHoles = pwm.coverBolts.map(b => makeCircle2D(b.y, b.z, m4R, 22));
 
-    // Vertical convection slots over RioRand perforated heatsink face
+    // 6 sleek angled cooling louvers matching 12_upper_belt_cover's ~16° tilt (masks bright green PCB while keeping rich airflow!)
     const ventSlots = [];
     const nVents = 6;
-    const vY0 = yCav0 + 20.0;
-    const vY1 = yCav1 - 8.0;
-    const vStep = (vY1 - vY0) / Math.max(1, nVents - 1);
+    const vBotY0 = yCav0 + 28.0;
+    const vBotY1 = yCav1 - 5.0;
+    const vTiltDy = -10.5;
+    const vStep = (vBotY1 - vBotY0) / Math.max(1, nVents - 1);
     for (let i = 0; i < nVents; i++) {
-      const vy = vY0 + i * vStep;
-      ventSlots.push(makeSlot2D(vy, zSeat + 10.0, vy, zCavTop - 10.0, 4.4, 8));
+      const vy = vBotY0 + i * vStep;
+      ventSlots.push(makeSlot2D(vy, zSeat + 10.0, vy + vTiltDy, zCavTop - 10.0, 3.4, 8));
     }
 
     // Dedicated fingertip Run / Stop / Brake slide-switch access window right over RioRand's top-front switch corner!
@@ -1527,8 +1581,8 @@ export function buildElectronicsBay(params, kin) {
     const mb = new ManifoldMeshBuilder();
     const plateW = pwm.cavW_X + 3.2; // 40.0 mm wide along X
     const bS = pwm.faceplateBoltOffsetS;
-    const plateL = Math.max(pwm.slopeSpan * Math.SQRT2 - 3.6, bS * 2 + 12.0);
-    const plateT = 4.2;
+    const plateL = pwm.faceplateL || (bS * 2 + 10.4);
+    const plateT = pwm.faceplateThick || 3.8;
     const potHole = makeCircle2D(0, 0, pwm.potHoleR, 32); // Ø7.5 mm for M7×0.75 B100K pot bushing!
     const boltBot = makeCircle2D(0, -bS, m4R, 22);
     const boltTop = makeCircle2D(0, +bS, m4R, 22);
@@ -1539,7 +1593,7 @@ export function buildElectronicsBay(params, kin) {
     const engraveDepth = 0.65;
     const topLabels = [];
     for (const cand of [
-      buildStencilTextLoops('SPEED', 0, +14.2, 3.6, 5.2, 0.88, 1.0, 0, false),
+      buildStencilTextLoops('SPEED', 0, +13.6, 3.4, 4.8, 0.85, 1.0, 0, false),
       buildStencilTextLoops('-', -13.5, -10.5, 3.6, 3.6, 1.0, 0.8, 0, false),
       buildStencilTextLoops('+', +13.5, -10.5, 3.8, 4.4, 1.0, 0.8, 0, false)
     ]) {
@@ -1569,7 +1623,7 @@ export function buildElectronicsBay(params, kin) {
         rotation: [Math.PI * 0.25, 0, 0]
       },
       explodedOffset: [64, -24, 34],
-      printOrientationNote: 'PLA Tough+ — Yellow (12401). Print dead-flat on Z=0 with engraved SPEED / - / + markings facing UP (4 walls, ZERO SUPPORTS!). Thread the RioRand B100K potentiometer bushing through the Ø7.5 mm center bore and secure faceplate with 2× M4×10 bolts.'
+      printOrientationNote: 'PLA Tough+ — Yellow (12401). Print dead-flat on Z=0 with engraved SPEED / - / + markings facing UP (4 walls, ZERO SUPPORTS!). Thread the RioRand B100K potentiometer bushing through the Ø7.5 mm center bore and secure faceplate with 2× M4×12 bolts.'
     }));
   }
 
@@ -1579,10 +1633,10 @@ export function buildElectronicsBay(params, kin) {
   // =========================================================================
   {
     const padH = el.dockFootPadH; // 3.0 mm
-    const dtFit = 0.08;
-    const mouthHW = dtMouthHW - 0.10;
-    const topHW = dtTopHW + dtFit;
-    const tongueH = dtDepth - 0.15;
+    // Exact 44.6° dovetail flare (dx = 2.29 mm over dz = 2.32 mm -> 100% <= 45° support-free!)
+    const mouthHW = dtMouthHW - 0.05;
+    const topHW = dtTopHW - 0.16;
+    const tongueH = dtDepth - 0.08;
 
     el.dockFeet.forEach((ft, idx) => {
       const fmb = new ManifoldMeshBuilder();
@@ -1660,22 +1714,28 @@ export function buildElectronicsBay(params, kin) {
 
     // W-stack along inward -X: w = 0 is outer +X control faceplate, w = wTotal is inner dovetail mouth at xSlotFace!
     const wWireStart = 10.0;
-    const wTaperBot = 23.0;                         // ~20 mm deep full-width switch & potentiometer bay!
+    const wTaperBot = 29.5;                         // 26.3 mm deep switch/pot bay bringing faceplate to X ≈ 88.2 mm (ergonomic reach under 94 mm table!)
     const wTaperTop = wTaperBot + Math.ceil(cavHalfH); // <=45° self-closing pitched back cavity (ZERO bridge!)
     const wSlotFloor = wTaperTop + 3.4;             // 3.4 mm solid bulkhead behind female dovetail slot
     const wTotal = wSlotFloor + dovetailRise;       // Exact 45.0° female dovetail cheeks!
     const xPodOut = xSlotFace + wTotal;
+    const cBotP = 3.0;                              // Crisp 45° bottom bezel chamfers
+    const cTopP = 3.2;                              // Crisp 45° top bezel chamfers (strictly above zSlotTop!)
 
     // Shared outer perimeter polygons in (u = Y_saw, v = Z_saw) with exact matching split vertices!
     const podOuter = ensureCCW2D([
-      { x: yMin, y: zBot },
-      { x: yMax, y: zBot },
-      { x: yMax, y: zSlotBot },
-      { x: yMax, y: zWire0 },
-      { x: yMax, y: zWire1 },
-      { x: yMax, y: zTop },
-      { x: yMin, y: zTop },
-      { x: yMin, y: zSlotBot }
+      { x: yMin + cBotP, y: zBot },
+      { x: yMax - cBotP, y: zBot },
+      { x: yMax,         y: zBot + cBotP },
+      { x: yMax,         y: zSlotBot },
+      { x: yMax,         y: zWire0 },
+      { x: yMax,         y: zWire1 },
+      { x: yMax,         y: zTop - cTopP },
+      { x: yMax - cTopP, y: zTop },
+      { x: yMin + cTopP, y: zTop },
+      { x: yMin,         y: zTop - cTopP },
+      { x: yMin,         y: zSlotBot },
+      { x: yMin,         y: zBot + cBotP }
     ]);
     const cavRect = ensureCCW2D([
       { x: yCav0, y: zCav0 },
@@ -1692,20 +1752,24 @@ export function buildElectronicsBay(params, kin) {
       { x: yCav1, y: zWire1 }
     ]);
     const makeOpenShell = (zC0, zC1, zW0, zW1) => ensureCCW2D([
-      { x: yMin,  y: zBot },
-      { x: yMax,  y: zBot },
-      { x: yMax,  y: zSlotBot },
-      { x: yMax,  y: zW0 },
-      { x: yCav1, y: zW0 },
-      { x: yCav1, y: zC0 },
-      { x: yCav0, y: zC0 },
-      { x: yCav0, y: zC1 },
-      { x: yCav1, y: zC1 },
-      { x: yCav1, y: zW1 },
-      { x: yMax,  y: zW1 },
-      { x: yMax,  y: zTop },
-      { x: yMin,  y: zTop },
-      { x: yMin,  y: zSlotBot }
+      { x: yMin + cBotP, y: zBot },
+      { x: yMax - cBotP, y: zBot },
+      { x: yMax,         y: zBot + cBotP },
+      { x: yMax,         y: zSlotBot },
+      { x: yMax,         y: zW0 },
+      { x: yCav1,        y: zW0 },
+      { x: yCav1,        y: zC0 },
+      { x: yCav0,        y: zC0 },
+      { x: yCav0,        y: zC1 },
+      { x: yCav1,        y: zC1 },
+      { x: yCav1,        y: zW1 },
+      { x: yMax,         y: zW1 },
+      { x: yMax,         y: zTop - cTopP },
+      { x: yMax - cTopP, y: zTop },
+      { x: yMin + cTopP, y: zTop },
+      { x: yMin,         y: zTop - cTopP },
+      { x: yMin,         y: zSlotBot },
+      { x: yMin,         y: zBot + cBotP }
     ]);
     const shellOpenFull = makeOpenShell(zCav0, zCav1, zWire0, zWire1);
     const apexEps = 0.25;
@@ -1719,51 +1783,50 @@ export function buildElectronicsBay(params, kin) {
       { x: yCav0, y: zCavMid + apexEps }
     ]);
     const podSolidBulkhead = ensureCCW2D([
-      { x: yMin, y: zBot },
-      { x: yMax, y: zBot },
-      { x: yMax, y: zSlotBot },
-      { x: yMax, y: zCavMid - apexEps },
-      { x: yMax, y: zCavMid + apexEps },
-      { x: yMax, y: zTop },
-      { x: yMin, y: zTop },
-      { x: yMin, y: zSlotBot }
+      { x: yMin + cBotP, y: zBot },
+      { x: yMax - cBotP, y: zBot },
+      { x: yMax,         y: zBot + cBotP },
+      { x: yMax,         y: zSlotBot },
+      { x: yMax,         y: zCavMid - apexEps },
+      { x: yMax,         y: zCavMid + apexEps },
+      { x: yMax,         y: zTop - cTopP },
+      { x: yMax - cTopP, y: zTop },
+      { x: yMin + cTopP, y: zTop },
+      { x: yMin,         y: zTop - cTopP },
+      { x: yMin,         y: zSlotBot },
+      { x: yMin,         y: zBot + cBotP }
     ]);
 
-    // Inverted-U female 45° dovetail bracket (exact 10-vertex 1-to-1 loft matching podSolidBulkhead's rear split vertices -> ZERO T-junctions!)
+    // Inverted-U female 45° dovetail bracket (exact 12-vertex 1-to-1 loft matching podSolidBulkhead's vertices -> ZERO T-junctions!)
     const makeDoveBracket = (s0, s1) => ensureCCW2D([
-      { x: yMin, y: zSlotBot },
-      { x: s0,   y: zSlotBot },
-      { x: s0,   y: zSlotTop },
-      { x: s1,   y: zSlotTop },
-      { x: s1,   y: zSlotBot },
-      { x: yMax, y: zSlotBot },
-      { x: yMax, y: zCavMid - apexEps },
-      { x: yMax, y: zCavMid + apexEps },
-      { x: yMax, y: zTop },
-      { x: yMin, y: zTop }
+      { x: yMin,         y: zSlotBot },
+      { x: s0,           y: zSlotBot },
+      { x: s0,           y: zSlotTop },
+      { x: s1,           y: zSlotTop },
+      { x: s1,           y: zSlotBot },
+      { x: yMax,         y: zSlotBot },
+      { x: yMax,         y: zCavMid - apexEps },
+      { x: yMax,         y: zCavMid + apexEps },
+      { x: yMax,         y: zTop - cTopP },
+      { x: yMax - cTopP, y: zTop },
+      { x: yMin + cTopP, y: zTop },
+      { x: yMin,         y: zTop - cTopP }
     ]);
     const bracketWide = makeDoveBracket(yHead0, yHead1);
     const bracketNarrow = makeDoveBracket(yNeck0, yNeck1);
 
     // Exact partition complement of bracketWide inside podSolidBulkhead at w = wSlotFloor (ZERO T-junctions!)
     const slotFloorStepPoly = ensureCCW2D([
-      { x: yMin,   y: zBot },
-      { x: yMax,   y: zBot },
-      { x: yMax,   y: zSlotBot },
-      { x: yHead1, y: zSlotBot },
-      { x: yHead1, y: zSlotTop },
-      { x: yHead0, y: zSlotTop },
-      { x: yHead0, y: zSlotBot },
-      { x: yMin,   y: zSlotBot }
-    ]);
-    // Exact matching outer bulkhead contour at w = wSlotFloor (splits match podSolidBulkhead & bracketWide!)
-    const podBulkheadTop = ensureCCW2D([
-      { x: yMin, y: zBot },
-      { x: yMax, y: zBot },
-      { x: yMax, y: zSlotBot },
-      { x: yMax, y: zTop },
-      { x: yMin, y: zTop },
-      { x: yMin, y: zSlotBot }
+      { x: yMin + cBotP, y: zBot },
+      { x: yMax - cBotP, y: zBot },
+      { x: yMax,         y: zBot + cBotP },
+      { x: yMax,         y: zSlotBot },
+      { x: yHead1,       y: zSlotBot },
+      { x: yHead1,       y: zSlotTop },
+      { x: yHead0,       y: zSlotTop },
+      { x: yHead0,       y: zSlotBot },
+      { x: yMin,         y: zSlotBot },
+      { x: yMin,         y: zBot + cBotP }
     ]);
 
     // Right-hand operator faceplate cutouts (flat on Z_print = 0 -> laser-round & crisp!):
@@ -1775,8 +1838,21 @@ export function buildElectronicsBay(params, kin) {
     const potCutout = makeCircle2D(potY, zCavMid, pwm.potHoleR, 28);
     const panelCutouts = [switchCutout, potCutout];
 
-    // Layer 0 [0 .. panelT]: Flat outer right-hand control faceplate with power switch + speed dial cutouts
-    mb.addTriangulatedZ(podOuter, panelCutouts, 0, false);
+    // Guarded engraved PWR / SPD faceplate legends (mirrorX = true so exterior +X face reads naturally left-to-right!)
+    const podEngraveDepth = 0.65;
+    const podLabelLoops = [];
+    for (const cand of [
+      buildStencilTextLoops('PWR', switchY, zCavMid + 12.6, 2.5, 3.6, 0.75, 0.9, 0, true),
+      buildStencilTextLoops('SPD', potY, zCavMid + 12.6, 2.5, 3.6, 0.75, 0.9, 0, true)
+    ]) {
+      if (textLoopsFitSafely(cand, podOuter, panelCutouts, 1.0, 1.0)) {
+        podLabelLoops.push(...cand);
+      }
+    }
+
+    // Layer 0 [0 .. panelT]: Flat outer right-hand control faceplate with power switch + speed dial cutouts & engraved legends
+    mb.addTriangulatedZ(podOuter, [...panelCutouts, ...podLabelLoops], 0, false);
+    addEngravedStencilPockets(mb, podLabelLoops, 0, podEngraveDepth, false);
     mb.addWallLoop(podOuter, 0, panelT, false);
     panelCutouts.forEach(h => mb.addWallLoop(h, 0, panelT, true));
     mb.addTriangulatedZ(cavRect, panelCutouts, panelT, true);

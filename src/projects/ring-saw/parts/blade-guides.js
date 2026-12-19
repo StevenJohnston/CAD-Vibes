@@ -217,9 +217,9 @@ export function buildBladeGuides(params, kin) {
       const forkTopZ = +7.3;
       const headBotZ = armSpanS - footHeadHalfZ;
       const headTopZ = armSpanS + footHeadHalfZ;
-      // Compact 45-deg structural knee gusset clearing right pinch bearing AND spine P6 nose across full 8..30 mm stroke!
-      const cornerArmX = Math.max(ph.xRight + 6.8, stemInnerX - 11.5);
-      const gussetRise = Math.min(7.0, Math.max(4.5, stemInnerX - cornerArmX));
+      // Reinforced 45-deg structural knee gusset clearing right pinch bearing AND spine P6 nose across full 8..30 mm stroke!
+      const cornerArmX = Math.max(ph.xRight + 6.4, stemInnerX - 13.5);
+      const gussetRise = Math.min(10.5, Math.max(5.5, stemInnerX - cornerArmX));
 
       // Outer L-profile + top T-head in (x_local = -X_saw, y_local = tangent coord along blade)
       const footPoly = ensureCCW2D([
@@ -537,7 +537,7 @@ export function buildBladeGuides(params, kin) {
         outerR: st.rOut,
         grooveR: st.rRoot,
         width: st.width,
-        flangeThick: 1.5,
+        flangeThick: 1.25,
         grooveType: 'U',
         grooveFlatWidth: grooveFlatW,
         boreR: 4.1, // Ø8.2 mm clears M4 inner-race spacer so bolt clamps ONLY the 624ZZ inner race!

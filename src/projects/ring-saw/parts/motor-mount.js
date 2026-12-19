@@ -853,6 +853,7 @@ export function buildMotorMount(params, kin) {
         : outerArch;
 
       const strapNotchedY = strapHalfY - keyDepthY; // Exact uniform `tol` clearance against cradle's centering teeth!
+      const earCh = 1.6; // Crisp chamfered outer bolt-ear top corners for refined industrial finish!
       const makeStrapSolid = (endY) => ensureCCW2D([
         { x: -endY, y: zCapBot },
         { x: -boltDY - chHW, y: zCapBot },
@@ -861,13 +862,15 @@ export function buildMotorMount(params, kin) {
         { x: boltDY - chHW, y: zCapBot },
         { x: boltDY + chHW, y: zCapBot },
         { x: endY, y: zCapBot },
-        { x: endY, y: zEarTop },
+        { x: endY, y: zEarTop - earCh },
+        { x: endY - earCh, y: zEarTop },
         { x: boltDY + chHW, y: zEarTop },
         { x: boltDY - chHW, y: zEarTop },
         ...outerArchWithLandings,
         { x: -boltDY + chHW, y: zEarTop },
         { x: -boltDY - chHW, y: zEarTop },
-        { x: -endY, y: zEarTop }
+        { x: -endY + earCh, y: zEarTop },
+        { x: -endY, y: zEarTop - earCh }
       ]);
 
       const strapOuter = makeStrapSolid(strapHalfY);
@@ -883,11 +886,13 @@ export function buildMotorMount(params, kin) {
       ]);
       const strapMidLeft = ensureCCW2D([
         { x: -strapNotchedY, y: zCapBot }, { x: -boltDY - chHW, y: zCapBot },
-        { x: -boltDY - chHW, y: zEarTop }, { x: -strapNotchedY, y: zEarTop }
+        { x: -boltDY - chHW, y: zEarTop }, { x: -strapNotchedY + earCh, y: zEarTop },
+        { x: -strapNotchedY, y: zEarTop - earCh }
       ]);
       const strapMidRight = ensureCCW2D([
         { x: boltDY + chHW, y: zCapBot }, { x: strapNotchedY, y: zCapBot },
-        { x: strapNotchedY, y: zEarTop }, { x: boltDY + chHW, y: zEarTop }
+        { x: strapNotchedY, y: zEarTop - earCh }, { x: strapNotchedY - earCh, y: zEarTop },
+        { x: boltDY + chHW, y: zEarTop }
       ]);
       const strapSlotL = ensureCCW2D([
         { x: -boltDY - chHW, y: zCapBot }, { x: -boltDY + chHW, y: zCapBot },
@@ -1010,28 +1015,28 @@ export function buildMotorMount(params, kin) {
 
     const outerRoofPts = useTaperedRoof
       ? [
-          { x: y1,             y: z1Rear,  r: 6.0 },
-          { x: yRoofRearStart, y: z1Rear,  r: 8.0 },
-          ...(z1Mid > z1Rear + 2.5 ? [{ x: yRoofGt2Knee, y: z1Mid, r: 8.0 }] : []),
-          ...(z1Front > z1Mid + 2.5 ? [{ x: yRoofFrontEnd, y: z1Front, r: 8.0 }] : []),
-          { x: y0,             y: z1Front, r: 6.0 }
+          { x: y1,             y: z1Rear,  r: 8.5 },
+          { x: yRoofRearStart, y: z1Rear,  r: 10.0 },
+          ...(z1Mid > z1Rear + 2.5 ? [{ x: yRoofGt2Knee, y: z1Mid, r: 10.0 }] : []),
+          ...(z1Front > z1Mid + 2.5 ? [{ x: yRoofFrontEnd, y: z1Front, r: 10.0 }] : []),
+          { x: y0,             y: z1Front, r: 8.5 }
         ]
       : [
-          { x: y1, y: z1, r: 6.0 },
-          { x: y0, y: z1, r: 6.0 }
+          { x: y1, y: z1, r: 8.5 },
+          { x: y0, y: z1, r: 8.5 }
         ];
 
     const outerCover = ensureCCW2D(filletPolygon2D([
       ...(needFrontRelief
         ? [
-            { x: y0,         y: zFrontBot, r: 5.0 },
-            { x: yStepStart, y: zFrontBot, r: 5.0 },
-            { x: yStepEnd,   y: z0,        r: 5.0 }
+            { x: y0,         y: zFrontBot, r: 7.0 },
+            { x: yStepStart, y: zFrontBot, r: 6.5 },
+            { x: yStepEnd,   y: z0,        r: 7.0 }
           ]
-        : [{ x: y0, y: z0, r: 6.0 }]),
-      { x: y1, y: z0, r: 6.0 },
+        : [{ x: y0, y: z0, r: 8.5 }]),
+      { x: y1, y: z0, r: 8.5 },
       ...outerRoofPts
-    ], 5));
+    ], 6));
 
     const inZFrontBot = zFrontBot + wallT;
     const inStepStart = yStepStart + 1.4;
@@ -1106,14 +1111,14 @@ export function buildMotorMount(params, kin) {
     const sStart = kin.drivenPulleyFlangeR + 5.5;
     const sEnd = Math.max(sStart + 14.0, lenBelt - (kin.motorPulleyFlangeR + 9.0));
     const ventSlots = [];
-    for (const off of [-9, 0, +9]) {
+    for (const off of [-8.5, 0, +8.5]) {
       const ax = kin.pDrive.y + sStart * uBeltY + off * nBeltY;
       const ay = kin.pDrive.z + sStart * uBeltZ + off * nBeltZ;
       const bx = kin.pDrive.y + sEnd * uBeltY + off * nBeltY;
       const by = kin.pDrive.z + sEnd * uBeltZ + off * nBeltZ;
       const cl = clipSegToBox(ax, ay, bx, by, safeY0, safeY1, safeZ0, safeZ1);
       if (cl && Math.hypot(cl.bx - cl.ax, cl.by - cl.ay) >= 10.0) {
-        ventSlots.push(makeSlot2D(cl.ax, cl.ay, cl.bx, cl.by, 4.0, 6));
+        ventSlots.push(makeSlot2D(cl.ax, cl.ay, cl.bx, cl.by, 3.6, 8));
       }
     }
 

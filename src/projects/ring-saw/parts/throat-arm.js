@@ -702,12 +702,14 @@ export function buildThroatArm(params, kin) {
         { x: lbTenonMaxY - tCh, y: zTenonBot, r: 0 },
         { x: lbTenonMaxY, y: zTenonBot + tCh, r: 0 },
         { x: lbTenonMaxY, y: zMotorDeck, r: 0 },
-        // Extended lower rear deck shoulder & smooth mounting toe (strictly clear of motor & motor cradle!)
+        // Extended lower rear deck shoulder & smooth contoured waist clearing Pin #4 & 06_full_splash_shroud boot cleanly!
         ...(yLeftFootRear > yBridgeRear + 2.5
           ? [
               { x: yLeftFootRear, y: zMotorDeck, r: 0 },
-              { x: yLeftFootRear, y: zMotorDeck + 10.0, r: 4 },
-              { x: yBridgeRear, y: zMotorDeck + 13.0, r: 8 }
+              { x: yLeftFootRear, y: zMotorDeck + 7.2, r: 3.0 },
+              { x: Math.min(yBridgeRear, p8.y + 11.8), y: zMotorDeck + 9.2, r: 5 },
+              { x: Math.min(yBridgeRear, p8.y + 11.8), y: Math.max(zMotorDeck + 16.0, p8.z - 8.5), r: 8 },
+              { x: yBridgeRear, y: p8.z, r: 8 }
             ]
           : [
               { x: Math.max(yBridgeRear, yLeftFootRear), y: zMotorDeck, r: 0 }
@@ -1256,15 +1258,17 @@ export function buildThroatArm(params, kin) {
     const hasBootStep = (yBootIn > yRearIn + 0.5);
 
     const rearLowerOutPts = [];
+    const yPin4InBot = bRearLow ? Math.min(yRearIn, bRearLow.y - bn.slotEntryR - 1.5) : yRearIn;
+    const yPin4InMid = bRearLow ? Math.min(yRearIn, bRearLow.y - bn.slotNeckR - 1.35) : yRearIn;
     if (bRearLow) {
-      const yEarOut = Math.max(yBootOut + 1.5, bRearLow.y + bn.slotEntryR + 2.8);
-      const zEarTop = Math.min(kin.gt2Tensioner.recessZMin - 2.6, bRearLow.z + bn.slotNeckR + 3.6);
-      const zEarBot = Math.max(zBootBot + 2.5, bRearLow.z - dropZ - bn.slotEntryR - 2.6);
+      const yEarOut = Math.max(yBootOut, bRearLow.y + bn.slotEntryR + 2.2);
+      const zEarTop = Math.min(kin.gt2Tensioner.recessZMin - 2.2, bRearLow.z + bn.slotNeckR + 3.2);
+      const zEarBot = Math.max(zBootBot + 2.5, bRearLow.z - dropZ - bn.slotEntryR - 2.4);
       rearLowerOutPts.push(
-        { x: yRearOut, y: Math.min(kin.gt2Tensioner.recessZMin - 0.6, zEarTop + 2.4), r: 2.5 },
+        { x: yRearOut, y: Math.min(kin.gt2Tensioner.recessZMin - 0.6, zEarTop + 2.8), r: 3.0 },
         { x: yEarOut,  y: zEarTop,       r: 3.5 },
         { x: yEarOut,  y: zEarBot,       r: 4.0 },
-        { x: yBootOut, y: Math.max(zBootBot + 1.5, zEarBot - 4.0), r: 3.0 },
+        ...(yEarOut > yBootOut + 0.6 ? [{ x: yBootOut, y: Math.max(zBootBot + 1.5, zEarBot - 3.5), r: 3.0 }] : []),
         { x: yBootOut, y: zBootBot,      r: 0 }
       );
     } else if (hasBootStep) {
@@ -1277,13 +1281,23 @@ export function buildThroatArm(params, kin) {
       rearLowerOutPts.push({ x: yRearOut, y: zBootBot, r: 0 });
     }
 
-    const rearTailIn = hasBootStep
+    const rearPinInRelief = bRearLow && (yPin4InBot < yRearIn - 0.35);
+    const rearTailIn = rearPinInRelief
       ? [
-          { x: yRearIn, y: zBootStep },
-          { x: yBootIn, y: zBootStep },
-          { x: yBootIn, y: zBootBot }
+          { x: yRearIn,    y: Math.min(kin.gt2Tensioner.recessZMin - 1.5, bRearLow.z + bn.slotNeckR + 3.2) },
+          { x: yPin4InMid, y: bRearLow.z + 0.2 },
+          { x: yPin4InBot, y: bRearLow.z - dropZ + 0.4 },
+          { x: yPin4InBot, y: zBootStep },
+          { x: yBootIn,    y: zBootStep },
+          { x: yBootIn,    y: zBootBot }
         ]
-      : [{ x: yRearIn, y: zBootBot }];
+      : (hasBootStep
+          ? [
+              { x: yRearIn, y: zBootStep },
+              { x: yBootIn, y: zBootStep },
+              { x: yBootIn, y: zBootBot }
+            ]
+          : [{ x: yRearIn, y: zBootBot }]);
 
     // Smoothly filleted continuous upper arch flowing from P6 nose -> b0 -> b1 -> P5 crown -> bRearUp -> P7!
     const upperArchOutCtrl = [
@@ -1386,7 +1400,7 @@ export function buildThroatArm(params, kin) {
 
     // Full-C -X Left Sidewall (covers ENTIRE C-frame from rounded P6 visor -> P5 -> P7 -> P8 -> rear boot -> full inside C!)
     const zP6SkirtBot = Math.min(tipLipPt.y - 2.0, p6.z - kin.idlerBeltFlangeR - 2.0);
-    const ySkirtBootFront = Math.min(yBootIn - 3.2, yRearIn - 2.5);
+    const ySkirtBootFront = Math.min(yPin4InBot - 2.4, yBootIn - 3.2, yRearIn - 2.5);
     const p6UnderPt = { x: p6.y - 8.0, y: zP6SkirtBot };
     const deckStepPt = { x: ySkirtBootFront, y: zLinerBot };
     const bootFrontBotPt = { x: ySkirtBootFront, y: zBootBot };

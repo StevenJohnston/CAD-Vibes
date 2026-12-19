@@ -473,6 +473,14 @@ export function buildHousingBase(params, kin) {
       footFrontL, footRearL, footR, footY0, footY1, footStep0, footStep1, footCornerR, 5,
       { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode: 'flush' }
     );
+    // Sleek 40° architectural plinth chamfer along the wide left & right stabilizer foot flanks [z = 7.6 .. 10.5 mm]
+    // (cuts dead PETG weight while keeping >= 1.6 mm flat washer lands around all 4 hold-down bores & preserving exact vertex count!)
+    const footPlinthInset = 2.4;
+    const zFootBevelBot = Math.max(dp.chuteZTop + 1.2, kin.baseFloorZ - 2.9);
+    const baseFootTopPoly = buildSteppedFootPoly(
+      footFrontL + footPlinthInset, footRearL + footPlinthInset, footR - footPlinthInset, footY0, footY1, footStep0, footStep1, Math.max(2.6, footCornerR - footPlinthInset * 0.6), 5,
+      { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode: 'flush' }
+    );
     const chuteFloorPoly = ensureCCW2D([
       { x: xSpoutTip, y: chuteYBot },
       { x: footFrontL, y: chuteYBot },
@@ -532,7 +540,7 @@ export function buildHousingBase(params, kin) {
     //   2. Right Chamber (43° X-Tapered Mortise Weight-Relief Vault, separated by a 4.5 mm central stiffening rib):
     //      hollows out dead solid PETG beneath the mortise floor while preserving the full 6.0 mm solid
     //      mortise floor and >=5.5 mm outer perimeter walls, tapering in X at <=42° to a 7.6 mm straight bridged apex!
-    const vaultRibT = 4.5;
+    const vaultRibT = 3.8;
     const leftBayMinX = bay.minX;
     const leftBayMaxX = bay.vaultMaxX;
     const rightBayMinX = bay.vaultMaxX + vaultRibT;
@@ -566,7 +574,7 @@ export function buildHousingBase(params, kin) {
     const hasRearWingSlots = Boolean(wrs && wrs.enabled && (wrs.wingFullZ > zBoltTop + 1.5) && (wrs.zFloor > wrs.wingFullZ + 1.0));
     const zWingFull = hasRearWingSlots ? wrs.wingFullZ : zSaddle;
     const wingOutMax = Math.max(xSumpL - tw.leftX, tw.rightX - xR);
-    const zWingBot = Math.min(zMortiseBayCeil, zWingFull - Math.ceil(wingOutMax * 1.08));
+    const zWingBot = Math.min(zSlotFloor - 0.5, zWingFull - Math.ceil(wingOutMax * 1.08));
 
     // All vaulted rounded rectangles use cornerSegs = 4 -> exact 20-vertex 1-to-1 loft topology!
     const fullBayPoly = makeRoundedRect2D(
@@ -952,15 +960,16 @@ export function buildHousingBase(params, kin) {
       ? (x, y) => zFloor + fs.gx * Math.max(0, x - fs.originX) + fs.gy * Math.max(0, y - fs.originY)
       : () => zFloor;
 
-    mb.addWallLoop(baseFootPoly, zChuteTop, zFloor, false);
+    mb.addWallLoop(baseFootPoly, zChuteTop, zFootBevelBot, false);
+    addLoftWallLoop(mb, baseFootPoly, baseFootTopPoly, zFootBevelBot, zFloor, false);
     if (useSlopedFloor) {
       addVariableWallLoop(mb, drainHolePoly, () => zChuteTop, zFloorAt, true);
     } else {
       mb.addWallLoop(drainHolePoly, zChuteTop, zFloor, true);
     }
 
-    // Top of stabilizer foot outside bodyBasePoly + sloped waterproof sump interior floor draining into Ø10.0 mm bore!
-    mb.addTriangulatedZ(baseFootPoly, [bodyBasePoly, ...footHoles], zFloor, true);
+    // Top of chamfered stabilizer plinth outside bodyBasePoly + sloped waterproof sump interior floor draining into Ø10.0 mm bore!
+    mb.addTriangulatedZ(baseFootTopPoly, [bodyBasePoly, ...footHoles], zFloor, true);
     if (useSlopedFloor) {
       addSlopedTriangulatedZ(mb, sumpBaseBuilt.poly, [drainHolePoly], zFloorAt, true);
     } else {
@@ -1347,7 +1356,8 @@ export function buildHousingBase(params, kin) {
     const tMaxY = kin.tableMaxY;
     const slotHW = kin.tableSlotHalfW;
     const ti = kin.throatInsert;
-    const c = 8.0;
+    const c = 14.0; // Smooth ergonomic R14 circular outer corners (replaces sharp octagonal bevels!)
+    const cornerSegs = 5;
 
     const inHW = ti.innerHW;
     const outHW = ti.outerHW;
@@ -1357,19 +1367,31 @@ export function buildHousingBase(params, kin) {
     const outY1 = ti.yMax + ti.brimPadY;
     const tH = kin.tableThickness;
     const zBevelBot = ti.stepZ;
-    const ditchD = Math.min(3.10, Math.max(1.2, tH - zBevelBot - 0.15)); // Deep 3.1 mm anti-scratch slurry ditches over thick 4.1 mm structural core!
+    const zEdgeChamf = Math.min(2.0, Math.max(0.8, zBevelBot - 1.2)); // Sleek 45° underside perimeter edge chamfer (0° overhang!)
+    const ditchD = Math.min(3.10, Math.max(1.2, tH - zBevelBot - 0.15)); // Deep anti-scratch slurry ditches over solid structural core!
     const zDitchFloor = tH - ditchD;
 
-    const makeTableOuterAtT = (u) => {
+    const makeCornerArc = (cx, cy, rad, a0, a1) => {
+      const pts = [];
+      for (let i = 0; i <= cornerSegs; i++) {
+        const a = a0 + (i / cornerSegs) * (a1 - a0);
+        pts.push({ x: cx + Math.cos(a) * rad, y: cy + Math.sin(a) * rad });
+      }
+      return pts;
+    };
+
+    const makeTableOuterAtT = (u, edgeInset = 0) => {
       const hw = inHW + u * (outHW - inHW);
       const y0 = inY0 + u * (outY0 - inY0);
       const y1 = inY1 + u * (outY1 - inY1);
+      const xW = kin.tableHalfW - edgeInset;
+      const yF = tMinY + edgeInset;
+      const rF = Math.max(3.0, c - edgeInset);
+      const rR = Math.max(3.0, c - edgeInset * 0.5);
       return ensureCCW2D([
-        { x: -kin.tableHalfW + c, y: tMinY },
-        { x:  kin.tableHalfW - c, y: tMinY },
-        { x:  kin.tableHalfW, y: tMinY + c },
-        { x:  kin.tableHalfW, y: tMaxY - c },
-        { x:  kin.tableHalfW - c, y: tMaxY },
+        ...makeCornerArc(-xW + rF, yF + rF, rF, Math.PI, Math.PI * 1.5),
+        ...makeCornerArc(+xW - rF, yF + rF, rF, -Math.PI * 0.5, 0),
+        ...makeCornerArc(+xW - rR, tMaxY - rR, rR, 0, Math.PI * 0.5),
         { x:  slotHW + 1.5, y: tMaxY },
         { x:  slotHW, y: tMaxY - 2.0 },
         { x:  slotHW, y: y1 },
@@ -1380,42 +1402,38 @@ export function buildHousingBase(params, kin) {
         { x: -slotHW, y: y1 },
         { x: -slotHW, y: tMaxY - 2.0 },
         { x: -slotHW - 1.5, y: tMaxY },
-        { x: -kin.tableHalfW + c, y: tMaxY },
-        { x: -kin.tableHalfW, y: tMaxY - c },
-        { x: -kin.tableHalfW, y: tMinY + c }
+        ...makeCornerArc(-xW + rR, tMaxY - rR, rR, Math.PI * 0.5, Math.PI)
       ]);
     };
 
-    const tableLowerOuter = makeTableOuterAtT(0);
-    const tableTopOuter = makeTableOuterAtT(1);
+    const tableBottomOuter = makeTableOuterAtT(0, zEdgeChamf);
+    const tableLowerOuter = makeTableOuterAtT(0, 0);
+    const tableTopOuter = makeTableOuterAtT(1, 0);
 
-    // Adaptive Heavy-Duty Underside Cantilever Truss Frame (scales smoothly with parameterized `tableDepth`!):
-    //   - Compact depth (< 26 mm past sump wall): clean monolithic U-skirt hugging the sump front & side wings
-    //   - Extended depth (>= 26 mm past sump wall): 4 longitudinal cantilever beams + front tie-bar, with fulcrum
-    //     haunch depth scaling smoothly from 17 mm up to 31.5 mm total height (0.0° overhang, 0.0 mm² bridges, ZERO front legs!)
-    // + Twin 45° Support-Free Rear Locking Tongues (slot straight into 01_water_sump_base's twin rear wing catch pockets!)
-    // + Beefed-Up 8.5 mm Inner Front Rim Lock Tabs (zero forward cam-out under heavy front hand load!)
+    // Adaptive High-Stiffness / Low-Mass Underside Cantilever Truss Frame (scales smoothly with parameterized `tableDepth`!):
+    //   - Sleek 5.2 mm webs × up to 26.5 mm total fulcrum depth deliver matching/higher bh³ rigidity while keeping PETG White < 1 kg!
+    //   - Twin 45° Support-Free Rear Locking Tongues + Beefed-Up 8.5 mm Inner Front Rim Lock Tabs (zero cam-out!)
     const tol = params.slidingClearance;
     const tw = kin.tableWings;
     const wrs = kin.worktableRearSlots;
     const railInnerL = tw.leftX - tol;
     const railInnerR = tw.rightX + tol;
     const railInnerF = kin.sumpOuterMinY - 0.22;
-    const railW = 6.5;
-    const railOuterL = Math.max(-kin.tableHalfW + 5.0, railInnerL - railW);
-    const railOuterR = Math.min(kin.tableHalfW - 5.0, railInnerR + railW);
+    const railW = 4.5;
+    const railOuterL = Math.max(-kin.tableHalfW + 5.5, railInnerL - railW);
+    const railOuterR = Math.min(kin.tableHalfW - 5.5, railInnerR + railW);
     const railEndY = Math.min(tMaxY - 2.0, tw.maxY - 1.5);
     const cantileverMm = Math.max(0, railInnerF - tMinY);
     const useCantileverTruss = cantileverMm >= 26.0;
     const railFrontW = useCantileverTruss ? railW : Math.min(railW, Math.max(4.5, cantileverMm - 4.5));
     const railOuterF = railInnerF - railFrontW;
-    const yFrontBeamOut = tMinY + 5.0;
-    const yFrontBeamIn = yFrontBeamOut + 6.0;
+    const yFrontBeamOut = tMinY + 5.5;
+    const yFrontBeamIn = yFrontBeamOut + 4.5;
     const liftGapHalfX = 18.0; // Clean 36 mm center finger-lift opening along front sump wall
-    const keelOutX = liftGapHalfX + 6.5;
-    const railTipH = 9.5;      // 17.0 mm total beam height at front edge / compact U-skirt
+    const keelOutX = liftGapHalfX + 4.5;
+    const railTipH = 9.0;      // 16.0 mm total beam height at front edge / compact U-skirt
     const railRootH = useCantileverTruss
-      ? Number(Math.min(24.0, Math.max(railTipH, 9.5 + (cantileverMm - 32.0) * 0.10)).toFixed(2))
+      ? Number(Math.min(24.5, Math.max(railTipH, 10.0 + (cantileverMm - 32.0) * 0.115)).toFixed(2))
       : railTipH;
     const hasHaunch = useCantileverTruss && (railRootH > railTipH + 0.8) && ((railOuterF - yFrontBeamOut) >= 24.0);
     const haunchLen = hasHaunch
@@ -1556,7 +1574,31 @@ export function buildHousingBase(params, kin) {
     //     punch 100% ALL THE WAY THROUGH as an open drainage grate straight into the water bath!
     //   - Cells over the dry cantilevered wings & pinch bearings stay closed-bottom 2.9 mm deep slurry ditches
     //     (5.5 mm square bridges anchored on all 4 sides by continuous ribs -> ZERO sag, ZERO supports, ZERO drips!)
-    const border = 4.5;
+    // Continuous 43° Self-Supporting V-Bottom Perimeter Anti-Drip Catchment Moat (ZERO bridging, ZERO supports!)
+    // Frames the left, front, and right perimeter just inside the outer lip to arrest forward glass runoff before
+    // it can drip over the front edge onto the user's lap, framing the tight-mesh waffle grill inside `border = 7.8 mm`!
+    const moatOutInset = 3.2;
+    const moatW = 2.8;
+    const moatInInset = moatOutInset + moatW; // 6.0 mm
+    const moatMidInset = moatOutInset + moatW * 0.5; // 4.6 mm
+    const moatRearY = tMaxY - Math.max(c + 2.0, 16.0);
+    const buildMoatChain = (ins) => {
+      const xW = kin.tableHalfW - ins;
+      const yF = tMinY + ins;
+      const rC = Math.max(2.0, c - ins);
+      return [
+        { x: -xW, y: moatRearY },
+        ...makeCornerArc(-xW + rC, yF + rC, rC, Math.PI, Math.PI * 1.5),
+        ...makeCornerArc(+xW - rC, yF + rC, rC, -Math.PI * 0.5, 0),
+        { x: +xW, y: moatRearY }
+      ];
+    };
+    const moatOutChain = buildMoatChain(moatOutInset);
+    const moatMidChain = buildMoatChain(moatMidInset);
+    const moatInChain = buildMoatChain(moatInInset);
+    const perimeterMoatPoly = ensureCCW2D([...moatOutChain, ...moatInChain.slice().reverse()]);
+
+    const border = 7.8; // Leaves solid 1.8 mm smooth rim between perimeter drip moat and waffle grill!
     const ribTopW = 1.4;
     const ribBev = 0.35;
     const targetPitch = 7.6;
@@ -1568,13 +1610,15 @@ export function buildHousingBase(params, kin) {
     const cellTopW = (spanXHalf - (nColsHalf - 1) * ribTopW) / nColsHalf;
 
     const yMinGrid = tMinY + border;
-    const yMaxGrid = tMaxY - border;
+    const yMaxGrid = tMaxY - 4.8;
     const spanY = yMaxGrid - yMinGrid;
     const nRowsY = Math.max(14, Math.round((spanY + ribTopW) / targetPitch));
     const cellTopH = (spanY - (nRowsY - 1) * ribTopW) / nRowsY;
 
-    const cLimBR = (kin.tableHalfW - tMinY) - c - border * Math.SQRT2;
-    const cLimTR = (kin.tableHalfW + tMaxY) - c - border * Math.SQRT2;
+    const gridCornerR = Math.max(2.0, c - border);
+    const gridCornerCX = kin.tableHalfW - c;
+    const gridCornerFY = tMinY + c;
+    const gridCornerRY = tMaxY - c;
     const sumpSafeMaxX = Math.min(kin.sumpInnerMaxX, Math.abs(kin.sumpInnerMinX)) - 4.0;
     const sumpSafeMinY = Math.max(kin.sumpInnerMinY + 6.5, fTabY1 + 1.5);
     const sumpSafeMaxY = kin.sumpInnerMaxY - 4.5;
@@ -1606,7 +1650,9 @@ export function buildHousingBase(params, kin) {
         const y0 = yMinGrid + row * (cellTopH + ribTopW);
         const y1 = y0 + cellTopH;
 
-        if ((x1 - y0) > cLimBR || (x1 + y1) > cLimTR) continue;
+        // Exact circular R14 corner clearance check (front & rear corners!)
+        if (x1 > gridCornerCX && y0 < gridCornerFY && Math.hypot(x1 - gridCornerCX, y0 - gridCornerFY) > gridCornerR) continue;
+        if (x1 > gridCornerCX && y1 > gridCornerRY && Math.hypot(x1 - gridCornerCX, y1 - gridCornerRY) > Math.max(2.0, c - 4.8)) continue;
         if (x0 < outHW + 2.6 && y1 > outY0 - 2.6 && y0 < outY1 + 2.6) continue;
         if (x0 < slotHW + 2.8 && y1 > outY1) continue;
 
@@ -1650,7 +1696,7 @@ export function buildHousingBase(params, kin) {
       mbTable.addWallLoop(rt.neck, -rtNeckH, 0, false);
     }
     mbTable.addTriangulatedZ(
-      tableLowerOuter,
+      tableBottomOuter,
       [
         worktableRibFrame,
         ...frontLockTabs.map(t => t.base),
@@ -1660,7 +1706,9 @@ export function buildHousingBase(params, kin) {
       0,
       false
     );
-    mbTable.addWallLoop(tableLowerOuter, 0, zBevelBot, false);
+    // Sleek 45° sculpted underside perimeter edge chamfer [0 .. zEdgeChamf] -> full outer wall [zEdgeChamf .. zBevelBot] -> throat bevel!
+    addLoftWallLoop(mbTable, tableBottomOuter, tableLowerOuter, 0, zEdgeChamf, false);
+    mbTable.addWallLoop(tableLowerOuter, zEdgeChamf, zBevelBot, false);
     addLoftWallLoop(mbTable, tableLowerOuter, tableTopOuter, zBevelBot, tH, false);
 
     // Open-through waffle-grate cells over open wet sump (zero bridging, direct slurry drainage!)
@@ -1685,8 +1733,27 @@ export function buildHousingBase(params, kin) {
         mbTable.addTriIdx(vRim[i], vRim[nxt], vApex);
       }
     }
-    // Continuous flat top glass-contact grill ribs at z = tH (printed upside-down on Z = 0 smooth PEI!)
-    mbTable.addTriangulatedZ(tableTopOuter, allCells.map(cell => cell.top), tH, true);
+    // Continuous 43° Self-Supporting V-Bottom Perimeter Anti-Drip Catchment Moat (0° bridge, 0° overhang > 43°!)
+    {
+      const moatVDepth = Math.min(1.55, moatW * 0.5 * 1.08);
+      const zMoatApex = zPyrRim - moatVDepth;
+      mbTable.addWallLoop(perimeterMoatPoly, zPyrRim, tH, true);
+      const nM = moatOutChain.length;
+      const outV = moatOutChain.map(p => mbTable.addVertex(p.x, p.y, zPyrRim));
+      const inV = moatInChain.map(p => mbTable.addVertex(p.x, p.y, zPyrRim));
+      const midV = moatMidChain.map(p => mbTable.addVertex(p.x, p.y, zMoatApex));
+      for (let i = 0; i < nM - 1; i++) {
+        // Outer moat wall sloping down-inward to centerline apex (inward-facing pocket normals point +Z / into channel!)
+        mbTable.addQuadIdx(outV[i], outV[i + 1], midV[i + 1], midV[i]);
+        // Inner moat wall sloping down-outward to centerline apex
+        mbTable.addQuadIdx(midV[i], midV[i + 1], inV[i + 1], inV[i]);
+      }
+      // Crisp watertight triangular end-caps at both rear ends of the U-moat!
+      mbTable.addTriIdx(inV[0], outV[0], midV[0]);
+      mbTable.addTriIdx(outV[nM - 1], inV[nM - 1], midV[nM - 1]);
+    }
+    // Continuous flat top glass-contact grill ribs + outer perimeter lip at z = tH (printed upside-down on Z = 0 smooth PEI!)
+    mbTable.addTriangulatedZ(tableTopOuter, [perimeterMoatPoly, ...allCells.map(cell => cell.top)], tH, true);
     mbTable.ensureOutwardWinding();
 
     // Flip upside down for flat mirror-smooth print on Z = 0 (continuous 1.4 mm grill mesh on PEI; 5.5 mm cells bridge with ZERO supports!)

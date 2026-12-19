@@ -369,9 +369,9 @@ export function addGroovedPulley(mb, opts) {
     const halfFlat = Math.max(0.3, Math.min(grooveFlatWidth * 0.5, (width - flBot - fl) * 0.42));
     const zG0 = zMid - halfFlat;
     const zG1 = zMid + halfFlat;
-    const zLead0 = z0 + flBot + (zG0 - (z0 + flBot)) * 0.55;
-    const zLead1 = z1 - fl - ((z1 - fl) - zG1) * 0.55;
-    const rMid = grooveR + (outerR - grooveR) * 0.28;
+    const zLead0 = z0 + flBot + (zG0 - (z0 + flBot)) * 0.48;
+    const zLead1 = z1 - fl - ((z1 - fl) - zG1) * 0.48;
+    const rMid = grooveR + (outerR - grooveR) * 0.44;
     prof.push({ r: rMid, z: zLead0 });
     prof.push({ r: grooveR, z: zG0 });
     prof.push({ r: grooveR, z: zG1 });

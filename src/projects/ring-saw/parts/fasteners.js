@@ -307,8 +307,8 @@ export function buildFasteners(params, kin) {
 
     kin.vGuideStations.forEach((st, idx) => {
       const exp = vExps[idx] || [-20, 0, 0];
-      // Align M4 hex bolt flats parallel to the radial slot so the 7.45 mm spine channel traps it anti-rotation!
-      const slotBoltMesh = buildHexBoltMesh(4.0, shankLen, { hexRot: -st.theta });
+      // Align M4 hex bolt flats parallel to the radial slot (ROT_NEG_X maps local X->+Z, Y->+Y, so flat angle = PI/2 - theta!)
+      const slotBoltMesh = buildHexBoltMesh(4.0, shankLen, { hexRot: Math.PI * 0.5 - st.theta });
       parts.push(makeBoltPart(
         `ref_vguide_bolt_${idx + 1}`,
         `Double-Shear V-Guide Axle Hex Bolt M4×${shankLen} (G${idx + 1})`,
@@ -754,12 +754,13 @@ export function buildFasteners(params, kin) {
 
     // 11a–11b. Independent Rear & Rear-Right Dovetail Mount Cleat Bolts (OR legacy 22d tie bracket bolts!)
     if (el.psuDovetailBolts && el.psuDovetailBolts.length > 0) {
+      const psuHexW = el.psuDovetailHexW || 4.6;
       el.psuDovetailBolts.forEach((b, idx) => {
         parts.push(makeBoltPart(
           `ref_psu_dovetail_bolt_${idx + 1}`,
           `PSU Rear Dovetail Cleat Bolt #${idx + 1} (M4×12)`,
           m4_12,
-          [b.x, psu.frontOuterY - 4.2, b.z],
+          [b.x, psu.frontOuterY - psuHexW, b.z],
           ROT_POS_Y,
           [0, 32, 18]
         ));
@@ -811,12 +812,13 @@ export function buildFasteners(params, kin) {
       });
     }
     if (el.pwmDovetailBolts && el.pwmDovetailBolts.length > 0) {
+      const pwmHexW = el.pwmDovetailHexW || 4.05;
       el.pwmDovetailBolts.forEach((b, idx) => {
         parts.push(makeBoltPart(
           `ref_pwm_dovetail_bolt_${idx + 1}`,
           `PWM Side Dovetail Cleat Bolt #${idx + 1} (M4×12)`,
           m4_12,
-          [pwm.innerWallX - 4.0, b.y, b.z],
+          [pwm.innerWallX - pwmHexW, b.y, b.z],
           ROT_POS_X,
           [42, 16, 18]
         ));
@@ -931,14 +933,15 @@ export function buildFasteners(params, kin) {
       ));
     });
 
-    // 11g. 2× M4×10 Bolts + Nuts for 45° yellow 23c_speed_dial_faceplate.stl
-    const plateT = 4.2;
+    // 11g. 2× M4×12 Bolts + Nuts for 45° yellow 23c_speed_dial_faceplate.stl
+    const plateT = pwm.faceplateThick || 3.8;
+    const fpTabThick = pwm.faceplateTabThick || 4.6;
     const invS2 = Math.SQRT1_2;
     pwm.faceplateBolts.forEach((fb, idx) => {
       parts.push(makeBoltPart(
         `ref_speed_faceplate_bolt_${idx + 1}`,
-        `Speed Dial Faceplate Bolt #${idx + 1} (M4×10)`,
-        m4_10,
+        `Speed Dial Faceplate Bolt #${idx + 1} (M4×12)`,
+        m4_12,
         [pwm.midX, fb.y - plateT * invS2, fb.z + plateT * invS2],
         ROT_FACEPLATE_IN,
         [64, -36, 46]
@@ -947,7 +950,7 @@ export function buildFasteners(params, kin) {
         `ref_speed_faceplate_nut_${idx + 1}`,
         `Speed Dial Faceplate Nut #${idx + 1} (M4)`,
         m4Nut,
-        [pwm.midX, fb.y + 6.5 * invS2, fb.z - 6.5 * invS2],
+        [pwm.midX, fb.y + fpTabThick * invS2, fb.z - fpTabThick * invS2],
         ROT_FACEPLATE_IN,
         [64, -8, 18]
       ));

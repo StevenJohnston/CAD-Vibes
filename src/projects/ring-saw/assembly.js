@@ -447,7 +447,7 @@ export function computeSawKinematics(rawParams) {
   const beltPulleyWidth = Math.max(primaryBeltW + 5.2, p.bearingWidth + 4.0);
   const idlerFlangeBot = 1.5;
   const idlerTopRim = 0.50;
-  const idlerTopBevel = Math.min(2.45, Math.max(1.2, idlerBeltFlangeR - idlerBeltPulleyR - 0.1));
+  const idlerTopBevel = Math.max(1.2, Number((idlerBeltFlangeR - idlerBeltPulleyR + 0.04).toFixed(2)));
   const idlerFlatTrackW = Math.max(primaryBeltW + 0.30, beltPulleyWidth - idlerFlangeBot - 0.15 - idlerTopBevel - idlerTopRim);
   const idlerBeltCenterZ = idlerFlangeBot + 0.15 + idlerFlatTrackW * 0.5;
   const driveFlangeBot = 1.6;
@@ -1095,7 +1095,7 @@ export function computeSawKinematics(rawParams) {
   const nutHMap = { 3: 2.4, 4: 3.2, 5: 4.0, 6: 5.0 };
   const boltNutH = nutHMap[Math.round(p.boltSize)] || 3.2;
   const boltHexCircumR = boltHexAF / Math.sqrt(3);
-  const fullBayWallT = Math.max(5.5, wallT + 1.5);
+  const fullBayWallT = Math.max(4.0, wallT);
   const vaultNutHalfY = boltHexAF * 0.5 + 0.15;
   const vaultCornerPadX = boltHexCircumR + 1.0;
   const rearDeckOuterMarginX = Math.max(vaultCornerPadX + fullBayWallT + 0.2, 10.8);
@@ -1120,7 +1120,7 @@ export function computeSawKinematics(rawParams) {
     beltRearAtDeckY = p3.y + tClimb * (p8.y - p3.y) + idlerBeltFlangeR;
   }
   const sumpInnerMaxY = Math.ceil(Math.max(p3.y + idlerBeltFlangeR + 4.5, beltRearAtDeckY + 4.5));
-  const sumpRearWallOuterY = sumpInnerMaxY + Math.max(5.5, wallT + 1.5);
+  const sumpRearWallOuterY = sumpInnerMaxY + Math.max(4.5, wallT + 0.5);
   const spineSlotMinY = sumpRearWallOuterY + 5.0; // >= 10.5 mm waterproof solid wall from wet sump!
   const leftSlotMinY = spineSlotMinY;
   const cradleBodyOverlapsLeftBridgeX = (clampedMotorCradleCenterX + motorCradleWidthX * 0.5) > (leftBridgeOuterX - 1.5);
@@ -1333,7 +1333,7 @@ export function computeSawKinematics(rawParams) {
   //    & Integrated Rear Mortise Chassis (Dual-Chamber 43° Lightening Vault + Raised Sump Drip Dams + Baffle Slot!)
   // Compact symmetric front wet sump tub (saves ~550 g PETG vs carrying the full rear motor width forward!)
   const sumpInnerMinX = -Math.max(29.0, Math.abs(leftBridgeOuterX) + 14.5);
-  const sumpInnerMaxX = spineOuterX + 3.5; // Lower jaw of C-Frame dips cleanly inside seamless wet tub!
+  const sumpInnerMaxX = spineOuterX + 4.7; // Lower jaw of C-Frame dips cleanly inside seamless wet tub (4.9 mm right wet wall!)
   const sumpLeftOuterX = Math.floor((sumpInnerMinX - Math.max(4.5, wallT)) * 2) / 2; // Symmetric ~-33.5 mm wet tub wall!
   const rearChassisLeftX = Math.floor(Math.min(
     sumpLeftOuterX,
@@ -1431,11 +1431,11 @@ export function computeSawKinematics(rawParams) {
   };
 
   // Symmetric support-free <=43-deg corbelled worktable wings on housing_sump_base cut BOTH left & right table cantilevers
-  // and house twin 45° rear undercut catch slots so the thick +50 mm worktable slots in at the back & pushes down at the front!
+  // and house twin 45° rear undercut catch slots so the thick worktable slots in at the back & pushes down at the front!
   const tableWings = {
-    leftX: Math.min(sumpLeftOuterX, Math.max(-tableHalfW + 18.0, sumpLeftOuterX - 22.0)),
-    rightX: Math.max(sumpRightOuterX, Math.min(tableHalfW - 18.0, sumpRightOuterX + 24.0)),
-    minY: pinchLowBackYAtSaddle + p.slidingClearance / lowCos + 2.5,
+    leftX: Math.min(sumpLeftOuterX, Math.max(-tableHalfW + 18.0, sumpLeftOuterX - 17.5)),
+    rightX: Math.max(sumpRightOuterX, Math.min(tableHalfW - 18.0, sumpRightOuterX + 18.5)),
+    minY: Math.max(pinchLowBackYAtSaddle + p.slidingClearance / lowCos + 2.5, Math.min(-36.0, tableMaxY - 102.0)),
     maxY: tableMaxY - 1.5
   };
 
@@ -1671,22 +1671,22 @@ export function computeSawKinematics(rawParams) {
     : (cradleEarOverlapsLeftBridgeX
         ? Math.floor(motorY - cradleEarHalfYEst - motorSlotTravel - 2.5)
         : Math.floor(motorY - boltHexCircumR - 10.0));
-  const cradleBodyHalfYEst = Math.max(motorCradleBoltOffsetY + boltHexAF * 0.5 + 0.65, motorCradleBoltOffsetY + chHW + 1.5);
+  const cradleMinYRef = motorY - cradleLipOutYEst;
   const maxLeftFootForShroudY = Math.floor(Math.min(
     motorFrontAtMinSlideY - 8.0,
-    motorY - cradleBodyHalfYEst - 1.2 - 2.8 - 1.5, // Keeps 06_full_splash_shroud boot >= 1.5 mm ahead of 11_motor_rear_cradle during -X pull-off!
-    leftSlotMinY + 14.5
+    cradleMinYRef - 6.5, // Guarantees 06_full_splash_shroud rear boot & Pin #4 ear clear 11_motor_rear_cradle during -X pull-off!
+    leftSlotMinY + 12.5
   ));
   const leftSlotMaxY = Math.max(
     leftSlotMinY + 10.5,
     Math.min(
       Math.floor(motorY - boltHexCircumR - 14.0),
       maxLeftFootForCradleY - 2.0,
-      maxLeftFootForShroudY - 1.5,
-      Math.max(Math.ceil(yBridgeRear + 8.0), spineSlotMinY + 13.0)
+      maxLeftFootForShroudY - 1.0,
+      Math.max(Math.ceil(yBridgeRear + 5.5), spineSlotMinY + 11.5)
     )
   );
-  const yLeftFootRear = Math.min(maxLeftFootForCradleY, Math.max(leftSlotMaxY + 1.0, Math.min(maxLeftFootForShroudY, leftSlotMaxY + 1.5)));
+  const yLeftFootRear = Math.min(maxLeftFootForCradleY, Math.max(leftSlotMaxY + 0.8, Math.min(maxLeftFootForShroudY, leftSlotMaxY + 1.0)));
 
   // Layer 1 Splash Defense: Full-Width 4.0 mm Raised Waterproof Sump-Rim Drip Dams (Left Wing & Right Rim)
   // + Integral Forward-Sloping Rear Sump-Return Drain Ramp in the center wet-belt channel (0° overhang!)
@@ -1711,7 +1711,7 @@ export function computeSawKinematics(rawParams) {
   const rampYMin = sumpInnerMaxY + 0.9;
   const rampYMax = Math.max(damYMax + 2.0, yLeftFootRear - 0.5);
   const rampFrontH = 2.0; // Crisp sump-edge drip lip
-  const rampRearH = Math.max(4.5, Math.min(11.5, (p8.z - idlerBeltFlangeR - 4.8) - tableBottomZ));
+  const rampRearH = Math.max(4.5, Math.min(9.0, (p8.z - idlerBeltFlangeR - 4.8) - tableBottomZ));
   const rearSumpDams = {
     height: 4.0,
     bevel: 0.6,
@@ -1758,9 +1758,9 @@ export function computeSawKinematics(rawParams) {
   const shroudP7InR = Math.max(idlerBeltFlangeR + primaryBeltT + 1.8, yBridgeRear - p7.y + 2.2, p7BridgeCornerR);
   const shroudRearInY = p7.y + shroudP7InR;
   const shroudRearOutY = shroudRearInY + shroudWallT;
-  const shroudBootInY = Math.max(shroudRearInY, yLeftFootRear + 1.2);
+  const shroudBootInY = Math.max(shroudRearInY, yLeftFootRear + 0.9);
   const shroudBootOutY = shroudBootInY + shroudWallT;
-  const shroudBootStepZ = Math.max(tableBottomZ + rampRearH + 1.2, tableBottomZ + 12.6);
+  const shroudBootStepZ = Math.max(tableBottomZ + rampRearH + 1.2, tableBottomZ + 10.4);
   const shroudBootBotZ = tableBottomZ + 0.5;
   const shroudP5InZ = Math.min(cframeTopZ - shroudWallT - 0.6, p5Max.z + idlerBeltFlangeR + primaryBeltT + 2.4);
   const shroudP5OutZ = shroudP5InZ + shroudWallT;
@@ -1977,18 +1977,19 @@ export function computeSawKinematics(rawParams) {
       coverFrontTopZ + 18.0
     ))
   );
-  // Pin #4 (Rear-Lower Boot): locks the bottom-rear vertical wall directly against the spine below GT2 pocket & ahead of motor!
-  // Placed strictly outside shroudRearInY (+2.2 mm wall) & strictly above shroudBootStepZ (+1.6 mm wall) so keyhole sits 100% inside solid ear!
-  const sgY3 = Number((shroudRearInY + (bayonetHeadR + tol) + 2.2).toFixed(2));
+  // Pin #4 (Rear-Lower Boot): locks the bottom-rear vertical wall directly against the spine below GT2 pocket & strictly ahead of motor cradle!
+  // Kept strictly inside (cradleMinYRef - 0.9 mm) so 06_full_splash_shroud lifts +6 mm (clearing P8!) & pulls straight -X off all 4 pins!
+  const sgRearEarMaxY = Number(Math.min(cradleMinYRef - 0.9, Math.max(shroudBootOutY, shroudRearOutY + 5.2)).toFixed(2));
+  const sgY3 = Number((sgRearEarMaxY - (bayonetHeadR + tol) - 1.9).toFixed(2));
   const sgZ3Min = Math.max(
     tableBottomZ + shroudDropZ + (bayonetHeadR + tol) + 5.2,
-    shroudBootStepZ + shroudDropZ + (bayonetHeadR + tol) + 1.6
+    shroudBootStepZ + shroudDropZ + (bayonetHeadR + tol) + 1.4
   );
   const sgZ3Max = gt2RecessZMin - (bayonetHeadR + tol) - 3.6;
-  const sgZ3 = Number((0.5 * (sgZ3Min + sgZ3Max)).toFixed(2));
+  const sgZ3 = Number(Math.min(sgZ3Max, Math.max(sgZ3Min, sgZ3Min + 0.4)).toFixed(2));
   const sgPin3ClearMotor = Math.hypot((motorY - motorSlotTravel) - sgY3, motorZ - sgZ3) >= (motorRecessR + bayonetHeadR + 3.2);
-  const sgPin3ClearP8 = Math.hypot(sgY3 - p8.y, sgZ3 - p8.z) >= (p8.rFlange + bayonetHeadR + 4.0);
-  const hasRearLowerPin = (sgZ3Max >= sgZ3Min) && sgPin3ClearMotor && sgPin3ClearP8;
+  const sgPin3ClearP8 = Math.hypot(sgY3 - p8.y, sgZ3 - p8.z) >= (p8.rFlange + bayonetHeadR + 1.2);
+  const hasRearLowerPin = (sgZ3Max >= sgZ3Min) && sgPin3ClearMotor && sgPin3ClearP8 && (sgY3 > p8.y + 12.0);
   const hasRearUpperPin = (sgZ2 < cframeTopZ - 10.0) && (sgY2 > p5.y + primaryTensSlotW * 0.5 + 14.0);
 
   const splashGuardWallT = 4.6;
@@ -2102,7 +2103,7 @@ export function computeSawKinematics(rawParams) {
   const isIecEntry = p.acEntryStyle === 'iec-c14-switched';
   const psuWallT = 3.6;
   const psuCoverT = 3.4;
-  const psuFrontRibH = 1.4;
+  const psuFrontRibH = 4.2; // 4.2 mm dual-sided front convection plenum + sub-flush clearance for upper 22d M4 nuts!
   const psuRearPlenumY = 5.5;
   const psuCavW = p.psuWidth + 1.2;    // 111.2 mm (along X)
   const psuCavD = p.psuHeight + 1.0;   // 51.0 mm  (along Y)
@@ -2129,13 +2130,14 @@ export function computeSawKinematics(rawParams) {
   const pwmCavLenY = p.pwmLength + 1.4;      // 87.8 mm along Y
   const pwmCavH_Z = p.pwmWidth + 1.4;        // 59.8 mm along Z
   const pwmWireFloorZ = baseFloorZ;          // 10.5 mm — coplanar dry DC wire floor with 22a!
-  // Seated cleanly so lifting 23a straight UP off its 20 mm rear-right dovetail clears 12_upper_belt_cover overhead!
-  const pwmSeatZ = Math.min(34.0, Math.max(24.0, tableBottomZ - pwmCavH_Z - 14.0));
+  // Seated cleanly so lifting 23a straight UP off its 20 mm rear-right dovetail clears 12_upper_belt_cover overhead by >= 2.9 mm
+  // while keeping rear lap joiner bolts cleanly centered above 22a's lower cover-bolt boss!
+  const pwmSeatZ = Math.min(33.5, Math.max(24.0, tableBottomZ - pwmCavH_Z - 17.5));
   const pwmCavTopZ = pwmSeatZ + pwmCavH_Z;
   const pwmRoofTopZ = pwmCavTopZ + 4.7;
 
   const pwmFrontNoseY = Math.max(tableMaxY + 12.0, 67.0); // 12 mm behind worktable rear edge on ALL blade presets!
-  const pwmSlopeSpan = 48.0;                 // 45.0° front control slope -> 67.9 mm diagonal speed-dial faceplate!
+  const pwmSlopeSpan = 46.5;                 // 45.0° front control slope -> 65.8 mm diagonal speed-dial faceplate!
   const pwmSlopeBotZ = pwmRoofTopZ - pwmSlopeSpan;
   const pwmSlopeTopY = pwmFrontNoseY + pwmSlopeSpan;
   const pwmCavMinY = pwmSlopeTopY + 4.0;
@@ -2240,18 +2242,18 @@ export function computeSawKinematics(rawParams) {
     }
   ];
 
-  // 4× Perimeter M4 Side-Cover Bolts on 23a/23b (100% inside solid corners & outside RioRand cavity on ALL presets!)
+  // 4× Perimeter M4 Side-Cover Bolts on 23a/23b (100% inside solid corners, strictly clear of RioRand cavity & lower faceplate nut!)
   const pwmCoverBolts = [
     { y: pwmFrontNoseY + 7.5, z: pwmWireFloorZ + 7.5 },
-    { y: pwmFrontNoseY + 7.5, z: pwmSlopeBotZ - 8.0 },
+    { y: pwmFrontNoseY + 7.5, z: Math.max(pwmWireFloorZ + 21.0, pwmSlopeBotZ - 11.5) },
     { y: psuFrontOuterY - 6.0, z: pwmWireFloorZ + 7.5 },
     { y: psuFrontOuterY - 6.0, z: pwmRoofTopZ - 6.0 }
   ];
 
-  // Snap-in 30A Inline Blade Fuse Caddy inside 23a's lower dry front bay (centered cleanly between front & rear cover bosses!)
+  // Snap-in 30A Inline Blade Fuse Caddy inside 23a's lower dry bay (strictly behind 23d dovetail bolts for wrench access & 36 mm fuse length!)
   const fuseCaddy = {
-    yCenter: Math.max(pwmFrontNoseY + 34.0, 0.5 * (pwmFrontNoseY + 18.0 + pwmCavMinY)),
-    zCenter: pwmWireFloorZ + 11.0,
+    yCenter: Math.max(pwmCavMinY + 26.0, 0.5 * (pwmCavMinY + pwmCavMaxY) - 18.0),
+    zCenter: pwmWireFloorZ + 10.5,
     bodyLen: 36.0,
     bodyW: 16.5,
     bodyH: 13.0
@@ -2573,13 +2575,21 @@ function buildSawHardwareBom(params, kin, parts, validation) {
     ...(params.includeBeltCover ? [{ qty: 3, item: `M${params.boltSize} × ${beltCoverBoltLenMm} mm Stainless Hex Bolts + 3× M${params.boltSize} Hex Nuts (3-Point Bolted Belt Safety Cover into flush spine captive-nut pockets)` }] : []),
     ...(params.includeElectronicsBay
       ? [
-          { qty: 2, item: `M4 × 20 mm Stainless Hex Bolts + 2× M4 Hex Nuts (22d_dock_base_tie_bracket.stl clamping onto 01_water_sump_base's 2 EXISTING rear foot bores — zero sump re-print!)` },
-          { qty: 2, item: `M4 × 16 mm Stainless Hex Bolts + 2× M4 Hex Nuts (22d_dock_base_tie_bracket.stl floor lock inside 22a_psu_backpack_housing.stl)` },
-          { qty: 3, item: `M4 × 14 mm Stainless Hex Bolts + 3× M4 Hex Nuts (3-Point Triangulated Interlock joining 23a_pwm_control_pod.stl onto 22a_psu_backpack_housing.stl: 2× lower DC-bay X-bolts + 1× upper firewall ear Y-bolt)` },
+          ...(kin.rearAccessoryRail?.enabled
+            ? [
+                { qty: 4, item: `M4 × 12 mm Stainless Hex Bolts + 4× M4 Hex Nuts (4-Point Moment Lock for 22d_psu_dovetail_mount.stl onto 22a_psu_backpack_housing.stl front firewall — rock-solid 50 mm vertical PSU grip!)` },
+                { qty: 2, item: `M4 × 12 mm Stainless Hex Bolts + 2× M4 Hex Nuts (23d_pwm_dovetail_mount.stl onto 23a_pwm_control_pod.stl inner wall for independent Station 2 slide-off)` },
+                { qty: 2, item: `M4 × 14 mm Stainless Hex Bolts + 2× M4 Hex Nuts (Optional lower DC-bay joiner bolts tying 23a & 22a if desired)` }
+              ]
+            : [
+                { qty: 2, item: `M4 × 20 mm Stainless Hex Bolts + 2× M4 Hex Nuts (22d_dock_base_tie_bracket.stl clamping onto 01_water_sump_base's 2 EXISTING rear foot bores — zero sump re-print!)` },
+                { qty: 2, item: `M4 × 16 mm Stainless Hex Bolts + 2× M4 Hex Nuts (22d_dock_base_tie_bracket.stl floor lock inside 22a_psu_backpack_housing.stl)` },
+                { qty: 3, item: `M4 × 14 mm Stainless Hex Bolts + 3× M4 Hex Nuts (3-Point Triangulated Interlock joining 23a_pwm_control_pod.stl onto 22a_psu_backpack_housing.stl: 2× lower DC-bay X-bolts + 1× upper firewall ear Y-bolt)` }
+              ]),
           { qty: 6, item: `M4 × 14 mm Stainless Hex Bolts + 6× M4 Hex Nuts (22b_psu_rear_service_cover.stl ventilated rear cover into 22a captive nut bosses)` },
           ...(params.acEntryStyle === 'cord-clamp' ? [{ qty: 2, item: `M4 × 14 mm Stainless Hex Bolts + 2× M4 Hex Nuts (22c_ac_cord_strain_clamp.stl AC mains cord strain-relief saddle inside 22b)` }] : []),
           { qty: 4, item: `M4 × 12 mm Stainless Hex Bolts + 4× M4 Hex Nuts (23b_pwm_side_cover.stl ventilated right side cover into 23a)` },
-          { qty: 2, item: `M4 × 10 mm Stainless Hex Bolts + 2× M4 Hex Nuts (23c_speed_dial_faceplate.stl 45° safety-yellow speed control bezel into 23a)` }
+          { qty: 2, item: `M4 × 12 mm Stainless Hex Bolts + 2× M4 Hex Nuts (23c_speed_dial_faceplate.stl 45° safety-yellow speed control bezel into 23a — unified with M4×12 fastener pool!)` }
         ]
       : []),
     { qty: 0, item: `Zero O-Ring Needed — 13_sump_drain_plug.stl printed in TPU 95A HF features dual Ø10.44 mm interference sealing ribs + a tall dry-hand pull stem rising +16 mm ABOVE the waterline, draining out the anti-wick front-left pour spout! Plus 4× snap-in 20_anti_slip_foot.stl TPU feet on the same plate.` }
@@ -2829,9 +2839,9 @@ export function buildRingSawAssembly(rawParams = {}) {
     estFilamentGrams: bomData.estFilamentGrams,
     filamentBreakdown: bomData.filamentBreakdown,
     gaugeMeta: {
-      count: 15,
+      count: 19,
       hasTests: true,
-      summary: '9 standalone tolerance boards (incl. Bearing Snap-Fit) + 6 structural test kits'
+      summary: '11 standalone tolerance boards (incl. Snap-Fit, Bayonet & Drain Seal) + 8 structural test kits'
     },
     get gauge() { return getGauge(); },
     get packedPlates() { return getPackedPlates(); },

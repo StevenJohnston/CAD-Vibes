@@ -286,7 +286,7 @@ export const DEFAULT_PARAMS = {
   sumpWaterDepth: 14.0,       // Depth of bottom blade arc submerged in water bath
   tableWidth: 188.0,
   tableDepth: 270.0,          // Total front-to-back worktable depth (mm; default 270 mm = ~131 mm ahead of Taurus 3 blade)
-  tableThickness: 7.5,
+  tableThickness: 6.0,
   includeSplashHood: true,
   includeBeltCover: true,
   includeUpperStabilizer: true,
