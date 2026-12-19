@@ -20,7 +20,7 @@ import { buildRingSawAssembly } from './assembly.js';
 
 export const ringSawProject = {
   id: 'ring-saw',
-  version: '1.8.0',
+  version: '2.0.0',
   name: 'Stained Glass Ring Saw',
   shortName: 'Ring Saw',
   subtitle: 'Parametric 3D-Printable Mechanical Assembly (Z-up mm)',
@@ -98,6 +98,7 @@ export const ringSawProject = {
       titleColor: 'text-teal-400',
       sliders: [
         { key: 'tableWidth', label: 'Worktable Width', min: 150, max: 240, step: 2, unit: 'mm', decimals: 0 },
+        { key: 'tableDepth', label: 'Worktable Depth (Front-Back)', min: 160, max: 336, step: 2, unit: 'mm', decimals: 0 },
         { key: 'sumpWaterDepth', label: 'Blade Water Immersion', min: 8, max: 22, step: 1, unit: 'mm', decimals: 0 },
         { key: 'wallThickness', label: 'Sump Wall Thickness', min: 3.2, max: 6.0, step: 0.2, unit: 'mm', decimals: 1 },
         { key: 'tableThickness', label: 'Worktable Deck Thickness', min: 4.5, max: 8.5, step: 0.5, unit: 'mm', decimals: 1 },
@@ -180,6 +181,11 @@ export const ringSawProject = {
         label: 'Envelope:',
         value: `${m.overallWidthMm.toFixed(0)}×${m.overallDepthMm.toFixed(0)}×${m.overallHeightMm.toFixed(0)} mm`,
         colorClass: 'text-white'
+      },
+      {
+        label: 'Worktable:',
+        value: `${m.tableWidthMm.toFixed(0)}×${m.tableDepthMm.toFixed(0)} mm (${m.tableFrontReachMm.toFixed(0)} mm ahead of blade)`,
+        colorClass: 'text-teal-300'
       },
       {
         label: 'Open Ring Throat:',

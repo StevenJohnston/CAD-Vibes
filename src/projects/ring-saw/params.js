@@ -285,7 +285,8 @@ export const DEFAULT_PARAMS = {
   wallThickness: 4.0,
   sumpWaterDepth: 14.0,       // Depth of bottom blade arc submerged in water bath
   tableWidth: 188.0,
-  tableThickness: 6.0,
+  tableDepth: 270.0,          // Total front-to-back worktable depth (mm; default 270 mm = ~131 mm ahead of Taurus 3 blade)
+  tableThickness: 7.5,
   includeSplashHood: true,
   includeBeltCover: true,
   includeUpperStabilizer: true,
@@ -368,6 +369,7 @@ export function validateParams(raw = {}) {
   p.wallThickness = clamp(p.wallThickness, 2.8, 6.5, DEFAULT_PARAMS.wallThickness);
   p.sumpWaterDepth = clamp(p.sumpWaterDepth, 8.0, 22.0, DEFAULT_PARAMS.sumpWaterDepth);
   p.tableWidth = clamp(p.tableWidth, 145, 250, DEFAULT_PARAMS.tableWidth);
+  p.tableDepth = clamp(p.tableDepth, 155, 340, DEFAULT_PARAMS.tableDepth);
   p.tableThickness = clamp(p.tableThickness, 4.5, 9.0, DEFAULT_PARAMS.tableThickness);
   p.includeSplashHood = Boolean(p.includeSplashHood);
   p.includeBeltCover = Boolean(p.includeBeltCover);

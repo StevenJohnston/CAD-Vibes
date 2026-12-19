@@ -98,7 +98,8 @@ export function buildThroatArm(params, kin) {
     const zTop = kin.cframeTopZ;
     const yRear = kin.cframeRearY;
     const zMotorDeck = kin.tableBottomZ;               // Seated on dry rear chassis pedestal!
-    const zMotorTop = kin.zMotorTop;                   // Clears GT2 tensioner nut bridge & belt cover!
+    const zMotorTop = kin.zMotorTop;                   // GT2 tensioner tower roof height
+    const zMotorPodTop = kin.zMotorPodTop;             // Lowered structural roof over motor recess!
 
     // Primary C-Belt tensioner guideway (P5, 36 mm long-travel vertical pull-screw slot!)
     const tensSlotW = pt.slotW;
@@ -137,13 +138,17 @@ export function buildThroatArm(params, kin) {
       ? Math.min(zMouthTop, Math.min(stabGuideMinZ, stabGuideMaxZ) - 4.0 - 5.5)
       : (p6.z - 10.0);
 
-    // Sleek raised crown plateau around P5 tensioner + clean rear step enclosing P7/P8 while clearing the GT2 yellow knob!
+    // Sleek raised crown plateau around P5 tensioner + clean rear step enclosing P7/P8 & rear-upper bayonet pin!
     const ySpineRearUpper = Math.min(gt.y - 14.5, Math.max(pDrv.y + 18.0, p7.y + rBossIdler));
     const p5CrownHalfW = tensSlotW * 0.5 + 15.0;
     const yCrownRight = Math.min(ySpineRearUpper - 6.0, pt.y + p5CrownHalfW);
     const yCrownLeft = Math.max(kin.splashGuardBolts[1].y + 10.0, pt.y - p5CrownHalfW);
-    const zArchRearShoulder = Math.min(zTop - 14.0, Math.max(zMotorTop + 18.0, p5Base.z + 18.0));
-    const zP6Crown = Math.min(zTop - 2.0, Math.max(zP6Top + 6.0, kin.splashGuardBolts[1].z + 11.0));
+    const rearUpperPin = kin.splashGuardBolts.find(b => b.role === 'rear_upper') || null;
+    const zArchRearShoulder = Math.min(
+      zTop - 10.0,
+      Math.max(zMotorTop + 18.0, p5Base.z + 18.0, rearUpperPin ? (rearUpperPin.z + 11.5) : 0)
+    );
+    const zP6Crown = Math.min(zTop - 2.0, Math.max(zP6Top + 6.0, kin.splashGuardBolts[1].z + 11.5));
     const ySplashFrontTop = Math.max(yP6Front + 12.0, kin.splashGuardBolts[0].y - 5.0);
     const zSplashFrontTop = Math.min(zP6Crown - 3.0, Math.max(zP6Top + 2.0, kin.splashGuardBolts[0].z + 10.5));
 
@@ -159,7 +164,19 @@ export function buildThroatArm(params, kin) {
     const ySumpBridgeMid = 0.5 * (g1.y + g4.y);
     const zSumpBridgeCeil = Math.min(zG1Top, zG4Top) - 2.0;
     const yGt2RightFlat = Math.min(yRear - 15.0, gt.y + Math.max(12.5, gt2SlotW * 0.5 + 4.0));
-    const yGt2LeftFlat = Math.max(ySpineRearUpper + 1.0, gt.y - 12.2);
+    const yGt2LeftFlat = Math.max(
+      kin.fullSplashShroud.rearOutY + 1.8,
+      Math.min(gt.y - gt2SlotW * 0.5 - 0.8, gt.y - kin.fullSplashShroud.gt2KnobOuterR - 0.8)
+    );
+    const rSpineP7 = kin.fullSplashShroud.p7InR + kin.fullSplashShroud.wallT + 1.6;
+    const yP7SpineBack = Math.min(yGt2LeftFlat - 0.4, p7.y + rSpineP7);
+    const p7SpineArcPts = [];
+    for (const deg of [18, 36, 54, 72]) {
+      const a = (deg * Math.PI) / 180;
+      const py = Math.min(yP7SpineBack, p7.y + Math.cos(a) * rSpineP7);
+      const pz = p7.z + Math.sin(a) * rSpineP7;
+      if (pz > zMotorTop + 2.0) p7SpineArcPts.push({ x: py, y: pz, r: 0 });
+    }
     const yP5RightFlat = Math.min(yCrownRight - 2.0, pt.y + Math.max(13.5, tensSlotW * 0.5 + 4.0));
     const yP5LeftFlat = Math.max(yCrownLeft + 2.0, pt.y - Math.max(13.5, tensSlotW * 0.5 + 4.0));
 
@@ -191,16 +208,32 @@ export function buildThroatArm(params, kin) {
       { x: spTenonMaxY, y: zMotorDeck, r: 0 },
       // Flat rear deck shoulder resting flush on dry rear chassis deck (Z = tableBottomZ)
       { x: yRear, y: zMotorDeck, r: 0 },
-      // Smoothly rounded rear top corner of high-and-dry motor pod
-      { x: yRear, y: zMotorTop, r: 13 },
+      // Compact lowered motor-pod roof (trims dead upper-rear bulk above lowered 775 motor while keeping a >= 11.5 mm arch!)
+      ...(zMotorPodTop < zMotorTop - 4.0 && yRear > yGt2RightFlat + 16.0
+        ? [
+            { x: yRear, y: zMotorPodTop, r: 11 },
+            { x: Math.min(yRear - 12.0, yGt2RightFlat + Math.max(8.0, (zMotorTop - zMotorPodTop) * 0.80)), y: zMotorPodTop, r: 14 }
+          ]
+        : [
+            { x: yRear, y: zMotorTop, r: 13 }
+          ]
+      ),
       // Flat top land for Secondary GT2 Tensioner Knob & captive M5 nut bridge (r:0 exact anchors!)
       { x: yGt2RightFlat, y: zMotorTop, r: 0 },
       { x: gt.y + leadHW, y: zMotorTop, r: 0 },
       { x: gt.y - leadHW, y: zMotorTop, r: 0 },
       { x: yGt2LeftFlat, y: zMotorTop, r: 0 },
-      // Sweeping concave flying-buttress shoulder rising smoothly from motor pod up to P5 tensioner crown
-      { x: ySpineRearUpper - 6.0, y: zMotorTop, r: 16 },
-      { x: ySpineRearUpper - 8.0, y: zArchRearShoulder + 6.0, r: 28 },
+      // Unbroken P7 splash-shroud backing shoulder (100% seals upper-rear omega-wrap smoother idler P7 with ZERO gap!)
+      { x: yP7SpineBack, y: zMotorTop, r: 2 },
+      ...p7SpineArcPts,
+      ...(rearUpperPin
+        ? [
+            { x: rearUpperPin.y + 12.5, y: Math.min(zTop - 1.5, rearUpperPin.z + 12.0), r: 16 }
+          ]
+        : [
+            { x: ySpineRearUpper - 8.0, y: zArchRearShoulder + 6.0, r: 24 }
+          ]
+      ),
       { x: yCrownRight + 4.0, y: zTop, r: 20 },
       // Flat top land for Primary P5 Tensioner Knob (r:0 exact anchors!)
       { x: yP5RightFlat, y: zTop, r: 0 },
@@ -293,7 +326,7 @@ export function buildThroatArm(params, kin) {
       { x: pt.y - leadHW, y: zTop }
     ]);
 
-    // Secondary GT2 tensioner vertical guide slot + open-top (-X) captive M5 nut insertion window!
+    // Secondary GT2 tensioner vertical guide slot + face-up recessed flange pocket (recesses 12a 100% FLUSH inside spine!)
     const gt2SlotRect = ensureCCW2D([
       { x: gt.y - gt2SlotW * 0.5, y: gt2SlotZMin },
       { x: gt.y + gt2SlotW * 0.5, y: gt2SlotZMin },
@@ -302,6 +335,13 @@ export function buildThroatArm(params, kin) {
       { x: gt.y - leadHW, y: gt2SlotZMax },
       { x: gt.y - gt2SlotW * 0.5, y: gt2SlotZMax }
     ]);
+    const gt2FlangeRecessRect = ensureCCW2D([
+      { x: gt.y - gt.recessHalfW, y: gt.recessZMin },
+      { x: gt.y + gt.recessHalfW, y: gt.recessZMin },
+      { x: gt.y + gt.recessHalfW, y: gt.recessZMax },
+      { x: gt.y - gt.recessHalfW, y: gt.recessZMax }
+    ]);
+    const wGt2Rec = Math.min(kin.wCore0 - 0.6, gt.recessD);
 
     // Captive M5 hex-nut insertion window on Layer 0 (w = 0..wCore0, faces UP when flat-printed — zero overhangs!)
     const gt2NutWindow = ensureCCW2D([
@@ -442,6 +482,7 @@ export function buildThroatArm(params, kin) {
     const outerGuideHoles = [...vGuideCaptiveSlots, ...railHexes, ...(stabGuideTrack ? [stabGuideTrack] : [])];
 
     // Note: P_drive bore is emitted independently below, so h0..h4 contain all OTHER through/stepped holes!
+    const h0Rec = [...idlerBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2FlangeRecessRect, gt2NutWindow, ...coverHexes, ...mortiseHoles];
     const h0 = [...idlerBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...coverHexes, ...mortiseHoles];
     const h1 = [...idlerHexes, ...midGuideHoles, motorBodyRecess, ...coverHoles, ...mortiseHoles];
     const h3 = [...idlerHexes, ...outerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...coverHoles, ...mortiseHoles];
@@ -472,9 +513,9 @@ export function buildThroatArm(params, kin) {
       rk.rKeyIn + rk.keyChamf, rk.rKeyOut - rk.keyChamf, 8
     ));
 
-    // Bottom cap at w = 0 (prints at TOP Z_print = thick; includes driveBearingHole + bayonet pins & rail keys!)
+    // Bottom cap at w = 0 (prints at TOP Z_print = thick; includes driveBearingHole, flush GT2 flange pocket, 4× bayonet pins & rail keys!)
     const h0Cap = [
-      driveBearingHole, ...idlerBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow,
+      driveBearingHole, ...idlerBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2FlangeRecessRect, gt2NutWindow,
       ...(params.includeSplashHood ? bayonetNeckRings : []),
       ...coverHexes, ...mortiseHoles, ...railKeyBases
     ];
@@ -516,9 +557,15 @@ export function buildThroatArm(params, kin) {
       });
     }
 
-    // Layer 0 [0 .. wCore0]
-    mb.addWallLoop(spineOuterPoly, 0, wCore0, false);
-    h0.forEach(h => mb.addWallLoop(h, 0, wCore0, true));
+    // Layer 0a [0 .. wGt2Rec]: Flush recessed pocket for 12a_gt2_tensioner_block flange (prints face-UP — ZERO supports!)
+    mb.addWallLoop(spineOuterPoly, 0, wGt2Rec, false);
+    h0Rec.forEach(h => mb.addWallLoop(h, 0, wGt2Rec, true));
+    // Step at wGt2Rec: recessed GT2 flange pocket steps cleanly down to gt2SlotRect (-w -> upward floor when flat-printed!)
+    mb.addTriangulatedZ(gt2FlangeRecessRect, [gt2SlotRect], wGt2Rec, false);
+
+    // Layer 0b [wGt2Rec .. wCore0]
+    mb.addWallLoop(spineOuterPoly, wGt2Rec, wCore0, false);
+    h0.forEach(h => mb.addWallLoop(h, wGt2Rec, wCore0, true));
 
     // Transition at wCore0:
     //   - Both M5 leadscrew channels open (+w)
@@ -666,8 +713,8 @@ export function buildThroatArm(params, kin) {
               { x: Math.max(yBridgeRear, yLeftFootRear), y: zMotorDeck, r: 0 }
             ]
         ),
-        // Rounded upper-rear corner around P_drive outboard bearing collar -> sweeping concave fillet up to P5 tower!
-        { x: yBridgeRear, y: zDriveTop + 2.0, r: 10 },
+        // Concentric rounded upper-rear corner hugging P7 omega-wrap smoother idler cleanly inside splash shroud!
+        { x: yBridgeRear, y: zDriveTop, r: Math.min(16, Math.max(10, Math.floor(rBossIdler))) },
         { x: pt.y + p5BridgeHalfW + 14.0, y: pt.zMin + 12.0, r: 22 },
         { x: pt.y + p5BridgeHalfW, y: zP5TowerTop, r: 11 },
         { x: pt.y - p5BridgeHalfW, y: zP5TowerTop, r: 11 },
@@ -1011,14 +1058,14 @@ export function buildThroatArm(params, kin) {
   }
 
   // =========================================================================
-  // 4. PRINTABLE (Optional): 100% Tool-Free Slot-In & Slide-Down Full-Inside-C
-  //    270° Wet-Belt Splash Shroud (06_full_splash_shroud.stl — ZERO bolts, ZERO knobs!)
-  //    Covers BOTH the entire 270° outer wet C-belt (P6 -> full-stroke P5 -> P7 -> P_drive -> P8
-  //    -> rear overlap boot) AND the full inside C-arch (G3 -> G2 -> rising rear blade shield
-  //    strictly behind worktable & clear of diamond blade!) with a solid Full-C -X left sidewall
-  //    (with vertical stadium pass-through slot clearing P_drive's outboard collar!).
-  //    Attaches in 1 second with ONE hand: push +X onto 2× 45° mushroom bayonet pins on the spine,
-  //    then slide DOWN (-Z, 6.0 mm) to wedge-lock flush & seat the rear boot inside the deck curb!
+  // 4. PRINTABLE (Optional): 100% Tool-Free 4-Pin Full-Perimeter Rounded 270° Wet-Belt Splash Shroud
+  //    (06_full_splash_shroud.stl — ZERO bolts, ZERO knobs, ZERO rear motor spray gap!)
+  //    - Smooth round P6/blade-concentric front visor (pulls back ~23 mm of angular forward jut!)
+  //    - Continuous flowing curved upper arch over P6 -> P5 -> P7 (eliminates boxy sharp corners!)
+  //    - Full-depth FLUSH 0.15 mm rear wall seal ALL THE WAY DOWN behind P7, P_drive, and P8
+  //      (enabled by recessing 12a_gt2_tensioner_block flush inside the spine & slimming 12b knob!)
+  //    - 4 widely-spaced 45° self-tightening mushroom bayonet locks (Front-Low, Front-High,
+  //      Rear-Upper, & Rear-Lower) clamping the ENTIRE 270° perimeter dead-flat against the spine!
   //    Prints FLAT on its smooth -X sidewall at Z=0 (ZERO supports, <= 45.0° max overhang!).
   // =========================================================================
   if (params.includeSplashHood) {
@@ -1029,48 +1076,46 @@ export function buildThroatArm(params, kin) {
     const p7 = kin.p7;
     const pDrv = kin.pDrive;
     const pt = kin.primaryTensioner;
-    const [b0, b1] = kin.splashGuardBolts;
+    const allPins = kin.splashGuardBolts;
+    const b0 = allPins[0];
+    const b1 = allPins[1];
+    const bRearUp = allPins.find(b => b.role === 'rear_upper') || null;
+    const bRearLow = allPins.find(b => b.role === 'rear_lower') || null;
     const wallT = sh.wallT;
     const dropZ = sh.dropZ;
 
-    // Local print Z (= world X - sh.outerLeftX) strictly ascending breakpoints
+    // Local print Z (= world X - sh.outerLeftX) — UNBROKEN full depth wSide..wSpineRight around entire 270° perimeter!
     const wSide = sh.sideWallT;
     const wSpineRight = sh.roofRightX - sh.outerLeftX;
-    const wRearRight = sh.rearRightX - sh.outerLeftX;
 
-    // Decoupled 45° self-tightening bayonet keyhole pocket depths (independent of wRearRight!)
-    const wKeyFlareTop = wSpineRight - bn.neckH;                 // 2.2 mm locking neck flange
+    // Decoupled 45° self-tightening bayonet keyhole pocket depths (all 4 pins share exact vertical dropZ stroke!)
+    const wKeyFlareTop = wSpineRight - bn.neckH;                        // 2.2 mm locking neck flange
     const wKeyFlareBot = wKeyFlareTop - (bn.slotEntryR - bn.slotNeckR); // Exact 45.0° dovetail cone!
     const wKeyFloor = Math.max(wSide + 1.5, wSpineRight - (bn.totalH + 0.65)); // +0.65 mm blind pin-tip clearance!
 
     // Helper: 1-to-1 vertex-matched keyhole pair (full stadium -> locked keyhole) with EVERY loft facet <= 45.0°!
-    // Left & right entry-arc transitions share identical Y coords so horizontal shift is strictly [0 .. rEntry-rNeck] (0.0 mm² > 45°!).
     const makeKeyholePair = (cy, cz, drop, rEntry, rNeck, halfSegs = 16, transSegs = 4) => {
       const fullPts = [];
       const neckPts = [];
       const cosM = Math.max(0, Math.min(0.9999, rNeck / Math.max(1e-4, rEntry)));
       const aM = Math.acos(cosM);
-      // 1. Upper semicircle (0 .. PI): uniform radial offset rEntry -> rNeck (exact 45.0°)
       for (let i = 0; i <= halfSegs; i++) {
         const a = (i / halfSegs) * Math.PI;
         fullPts.push({ x: cy + Math.cos(a) * rEntry, y: cz + Math.sin(a) * rEntry });
         neckPts.push({ x: cy + Math.cos(a) * rNeck,  y: cz + Math.sin(a) * rNeck });
       }
-      // 2. Left straight-to-entry transition (PI - aM .. PI): identical Y, pure horizontal shift <= rEntry - rNeck (<= 45.0°!)
       for (let i = 0; i < transSegs; i++) {
         const a = (Math.PI - aM) + (i / transSegs) * aM;
         const y = (cz - drop) + Math.sin(a) * rEntry;
         fullPts.push({ x: cy - rEntry, y });
         neckPts.push({ x: cy + Math.cos(a) * rEntry, y });
       }
-      // 3. Lower entry semicircle (PI .. 2*PI): identical on both layers (0.0° vertical!)
       for (let i = 0; i <= halfSegs; i++) {
         const a = Math.PI + (i / halfSegs) * Math.PI;
-        const pt = { x: cy + Math.cos(a) * rEntry, y: (cz - drop) + Math.sin(a) * rEntry };
-        fullPts.push(pt);
-        neckPts.push({ x: pt.x, y: pt.y });
+        const p = { x: cy + Math.cos(a) * rEntry, y: (cz - drop) + Math.sin(a) * rEntry };
+        fullPts.push(p);
+        neckPts.push({ x: p.x, y: p.y });
       }
-      // 4. Right entry-to-straight transition (0 .. aM): identical Y, pure horizontal shift <= rEntry - rNeck (<= 45.0°!)
       for (let i = 1; i <= transSegs; i++) {
         const a = (i / transSegs) * aM;
         const y = (cz - drop) + Math.sin(a) * rEntry;
@@ -1080,38 +1125,97 @@ export function buildThroatArm(params, kin) {
       return { full: ensureCCW2D(fullPts), neck: ensureCCW2D(neckPts) };
     };
 
-    // Front visor arc around P6 (aEnd = 154° with inward 3.2 mm anti-drip lip -> aVisorTop = p6.theta - 4°)
-    const rVisorIn = kin.rOrbitIdler + kin.idlerBeltFlangeR + kin.primaryBeltT + 3.5;
-    const rVisorOut = rVisorIn + wallT;
-    const aEnd = kin.visorEndAngle;
-    const aVisorTop = p6.theta - (4 * Math.PI) / 180;
+    // Helper: fillets an OPEN chain of control points [{x, y, r}, ...] while keeping its first & last endpoints exact!
+    const filletOpenChain = (ctrlPts, segs = 6) => {
+      if (ctrlPts.length <= 2) return ctrlPts.map(p => ({ x: p.x, y: p.y }));
+      const out = [{ x: ctrlPts[0].x, y: ctrlPts[0].y }];
+      for (let i = 1; i < ctrlPts.length - 1; i++) {
+        const prev = ctrlPts[i - 1];
+        const cur = ctrlPts[i];
+        const next = ctrlPts[i + 1];
+        const rReq = cur.r || 0;
+        const v1x = prev.x - cur.x, v1y = prev.y - cur.y;
+        const v2x = next.x - cur.x, v2y = next.y - cur.y;
+        const l1 = Math.hypot(v1x, v1y);
+        const l2 = Math.hypot(v2x, v2y);
+        if (rReq <= 0.1 || l1 < 1e-3 || l2 < 1e-3) {
+          out.push({ x: cur.x, y: cur.y });
+          continue;
+        }
+        const u1x = v1x / l1, u1y = v1y / l1;
+        const u2x = v2x / l2, u2y = v2y / l2;
+        const dot = Math.max(-0.9999, Math.min(0.9999, u1x * u2x + u1y * u2y));
+        const ang = Math.acos(dot);
+        if (ang > Math.PI - 0.03 || ang < 0.03) {
+          out.push({ x: cur.x, y: cur.y });
+          continue;
+        }
+        const halfTan = Math.tan(ang * 0.5);
+        const maxTrim = Math.min(l1, l2) * 0.44;
+        const trim = Math.min(maxTrim, rReq / halfTan);
+        const rEff = trim * halfTan;
+        if (rEff < 0.15) {
+          out.push({ x: cur.x, y: cur.y });
+          continue;
+        }
+        const t1x = cur.x + u1x * trim, t1y = cur.y + u1y * trim;
+        const t2x = cur.x + u2x * trim, t2y = cur.y + u2y * trim;
+        const cross = u1x * u2y - u1y * u2x;
+        const n1x = cross > 0 ? -u1y : u1y;
+        const n1y = cross > 0 ? u1x : -u1x;
+        const cx = t1x + n1x * rEff;
+        const cy = t1y + n1y * rEff;
+        const a0 = Math.atan2(t1y - cy, t1x - cx);
+        let a1 = Math.atan2(t2y - cy, t2x - cx);
+        let da = a1 - a0;
+        if (cross > 0) {
+          while (da > 0) da -= Math.PI * 2;
+          while (da < -Math.PI * 2) da += Math.PI * 2;
+        } else {
+          while (da < 0) da += Math.PI * 2;
+          while (da > Math.PI * 2) da -= Math.PI * 2;
+        }
+        for (let k = 0; k <= segs; k++) {
+          const a = a0 + (k / segs) * da;
+          out.push({ x: cx + Math.cos(a) * rEff, y: cy + Math.sin(a) * rEff });
+        }
+      }
+      const last = ctrlPts[ctrlPts.length - 1];
+      out.push({ x: last.x, y: last.y });
+      return out;
+    };
+
+    // 1. Sleek Round P6 / Blade-Concentric Front Visor Arc (wraps P6 cleanly — cuts ~23 mm of angular forward jut!)
+    const rP6In = Math.max(kin.idlerBeltFlangeR + kin.primaryBeltT + 2.8, 20.6);
+    const rP6Out = rP6In + wallT;
+    const aP6Bot = (196 * Math.PI) / 180; // Curving smoothly back toward the blade while strictly clearing P6 at +6 mm lift!
+    const aP6Top = (128 * Math.PI) / 180;
     const visorSegs = 12;
 
     const tipLipPt = {
-      x: Math.cos(aEnd) * (rVisorIn - 3.2),
-      y: kin.bladeCenterZ + Math.sin(aEnd) * (rVisorIn - 3.2)
+      x: p6.y + Math.cos(aP6Bot) * (rP6In - 2.0),
+      y: p6.z + Math.sin(aP6Bot) * (rP6In - 2.0)
     };
-
     const visorOutArc = [];
     const visorInArc = [];
     for (let i = 0; i <= visorSegs; i++) {
-      const a = aEnd + (i / visorSegs) * (aVisorTop - aEnd);
-      visorOutArc.push({ x: Math.cos(a) * rVisorOut, y: kin.bladeCenterZ + Math.sin(a) * rVisorOut });
-      visorInArc.push({ x: Math.cos(a) * rVisorIn, y: kin.bladeCenterZ + Math.sin(a) * rVisorIn });
+      const a = aP6Bot + (i / visorSegs) * (aP6Top - aP6Bot);
+      visorOutArc.push({ x: p6.y + Math.cos(a) * rP6Out, y: p6.z + Math.sin(a) * rP6Out });
+      visorInArc.push({ x: p6.y + Math.cos(a) * rP6In, y: p6.z + Math.sin(a) * rP6In });
     }
 
-    // Upper-front bayonet mounting ear enclosing BOTH locked pins (b0, b1) AND -dropZ entry circles cleanly!
+    // Upper-front bayonet pad bounds enclosing BOTH b0 and b1 locked + -dropZ entry keyholes with >= 2.6 mm wall!
     const bdx = b1.y - b0.y;
     const bdz = b1.z - b0.z;
     const bLen = Math.hypot(bdx, bdz) || 1;
     const bux = bdx / bLen;
     const buz = bdz / bLen;
-    const bnx = -buz; // Outward upward-left unit normal
+    const bnx = -buz;
     const bnz = bux;
-    const padOut = bn.slotNeckR + 3.6;                         // >= 6.8 mm above pin centers
-    const padIn = dropZ * bnz + bn.slotEntryR + 2.4;           // Encloses -dropZ entry circles by >= 2.4 mm!
-    const padBack = dropZ * buz + bn.slotEntryR + 2.5;
-    const padFwd = bn.slotEntryR + 2.8;
+    const padOut = bn.slotNeckR + 4.0;
+    const padIn = dropZ * bnz + bn.slotEntryR + 2.6;
+    const padBack = dropZ * buz + bn.slotEntryR + 3.2;
+    const padFwd = bn.slotEntryR + 3.6;
     const ptEar = (b, du, dn) => ({ x: b.y + du * bux + dn * bnx, y: b.z + du * buz + dn * bnz });
 
     const earOut0 = ptEar(b0, -padBack, +padOut);
@@ -1119,53 +1223,59 @@ export function buildThroatArm(params, kin) {
     const earIn0 = ptEar(b0, -padBack, -padIn);
     const earIn1 = ptEar(b1, +padFwd, -padIn);
 
-    // Full-stroke P5 roof crown (clears P5 @ 36 mm lift AND stays strictly below 05_tensioner_knob flare even at +6.0 mm lift!)
+    // Full-stroke P5 roof crown (rounded top clearing P5 @ 36 mm lift & 05_tensioner_knob flare!)
     const yP5L = pt.y - (kin.idlerBeltFlangeR + 4.0);
     const yP5R = pt.y + (kin.idlerBeltFlangeR + 4.0);
     const zP5In = sh.p5InZ;
     const zP5Out = sh.p5OutZ;
 
-    // P7 upper-rear curved shoulder + clean radial split ahead of 12a/12b (at Y = ySplit <= sh.splitRearY)
+    // Upper-rear bayonet pad bounds around Pin #3 (bRearUp, between P5 & P7!)
+    const rearUpPadTop = bn.slotNeckR + 4.0;
+    const rearUpPadBot = dropZ + bn.slotEntryR + 2.8;
+    const rearUpPadY = bn.slotEntryR + 4.5;
+
+    // Smooth round P7 upper-rear shoulder sweeping down into the FULL-DEPTH flush rear wall!
     const rP7In = sh.p7InR;
     const rP7Out = rP7In + wallT;
     const yRearIn = p7.y + rP7In;
     const yRearOut = p7.y + rP7Out;
-    const ySplit = Math.min(sh.splitRearY, p7.y + rP7Out * 0.62);
-    const aSplit = Math.acos(Math.max(0.05, Math.min(0.92, (ySplit - p7.y) / rP7Out)));
-    const aP7Top = (82 * Math.PI) / 180;
-
-    const p7FrontOut = [];
-    const p7FrontIn = [];
-    for (let i = 0; i <= 4; i++) {
-      const a = aP7Top + (i / 4) * (aSplit - aP7Top);
-      p7FrontOut.push({ x: p7.y + Math.cos(a) * rP7Out, y: p7.z + Math.sin(a) * rP7Out });
-      p7FrontIn.push({ x: p7.y + Math.cos(a) * rP7In, y: p7.z + Math.sin(a) * rP7In });
-    }
-    const pSplitOut = p7FrontOut[p7FrontOut.length - 1];
-    const pSplitIn = p7FrontIn[p7FrontIn.length - 1];
-
-    const p7RearOut = [];
-    const p7RearIn = [];
-    for (let i = 1; i <= 6; i++) {
-      const a = aSplit + (i / 6) * (0 - aSplit);
-      p7RearOut.push({ x: p7.y + Math.cos(a) * rP7Out, y: p7.z + Math.sin(a) * rP7Out });
-      p7RearIn.push({ x: p7.y + Math.cos(a) * rP7In, y: p7.z + Math.sin(a) * rP7In });
+    const aP7Start = (68 * Math.PI) / 180;
+    const p7OutArc = [];
+    const p7InArc = [];
+    for (let i = 0; i <= 8; i++) {
+      const a = aP7Start + (i / 8) * (0 - aP7Start);
+      p7OutArc.push({ x: p7.y + Math.cos(a) * rP7Out, y: p7.z + Math.sin(a) * rP7Out });
+      p7InArc.push({ x: p7.y + Math.cos(a) * rP7In, y: p7.z + Math.sin(a) * rP7In });
     }
 
-    // Rear lower overlap boot (seats cleanly between sloped drain ramp & 3.6 mm rear catch curb!)
+    // Rear lower overlap boot + optional integral lower-rear bayonet lock boss (Pin #4, bRearLow!)
     const yBootIn = Math.max(yRearIn, sh.bootInY);
     const yBootOut = yBootIn + wallT;
     const zBootStep = sh.bootStepZ;
     const zBootBot = sh.bootBotZ;
     const hasBootStep = (yBootIn > yRearIn + 0.5);
 
-    const rearTailOut = hasBootStep
-      ? [
-          { x: yRearOut, y: zBootStep + wallT },
-          { x: yBootOut, y: zBootStep + wallT },
-          { x: yBootOut, y: zBootBot }
-        ]
-      : [{ x: yRearOut, y: zBootBot }];
+    const rearLowerOutPts = [];
+    if (bRearLow) {
+      const yEarOut = Math.max(yBootOut + 1.5, bRearLow.y + bn.slotEntryR + 2.8);
+      const zEarTop = Math.min(kin.gt2Tensioner.recessZMin - 2.6, bRearLow.z + bn.slotNeckR + 3.6);
+      const zEarBot = Math.max(zBootBot + 2.5, bRearLow.z - dropZ - bn.slotEntryR - 2.6);
+      rearLowerOutPts.push(
+        { x: yRearOut, y: Math.min(kin.gt2Tensioner.recessZMin - 0.6, zEarTop + 2.4), r: 2.5 },
+        { x: yEarOut,  y: zEarTop,       r: 3.5 },
+        { x: yEarOut,  y: zEarBot,       r: 4.0 },
+        { x: yBootOut, y: Math.max(zBootBot + 1.5, zEarBot - 4.0), r: 3.0 },
+        { x: yBootOut, y: zBootBot,      r: 0 }
+      );
+    } else if (hasBootStep) {
+      rearLowerOutPts.push(
+        { x: yRearOut, y: zBootStep + wallT, r: 3.0 },
+        { x: yBootOut, y: zBootStep + wallT, r: 3.0 },
+        { x: yBootOut, y: zBootBot,          r: 0 }
+      );
+    } else {
+      rearLowerOutPts.push({ x: yRearOut, y: zBootBot, r: 0 });
+    }
 
     const rearTailIn = hasBootStep
       ? [
@@ -1175,53 +1285,69 @@ export function buildThroatArm(params, kin) {
         ]
       : [{ x: yRearIn, y: zBootBot }];
 
-    // Outer 270° wall halves (100% vertex-matched along pSplitOut <-> pSplitIn!)
-    const frontOuterChain = [
-      ...visorOutArc,
-      earOut0,
-      earOut1,
-      { x: yP5L - 2.0, y: zP5Out },
-      { x: yP5R + 2.0, y: zP5Out },
-      ...p7FrontOut
+    // Smoothly filleted continuous upper arch flowing from P6 nose -> b0 -> b1 -> P5 crown -> bRearUp -> P7!
+    const upperArchOutCtrl = [
+      { x: visorOutArc[visorOutArc.length - 1].x, y: visorOutArc[visorOutArc.length - 1].y, r: 0 },
+      { x: earOut0.x, y: earOut0.y, r: 14 },
+      { x: earOut1.x, y: earOut1.y, r: 18 },
+      { x: yP5L - 6.0, y: zP5Out, r: 16 },
+      { x: yP5R + 6.0, y: zP5Out, r: 16 },
+      ...(bRearUp
+        ? [
+            { x: bRearUp.y + rearUpPadY, y: Math.min(zP5Out - 1.0, bRearUp.z + rearUpPadTop + 3.0), r: 18 }
+          ]
+        : []),
+      { x: p7OutArc[0].x, y: p7OutArc[0].y, r: 0 }
     ];
-    const frontInnerChain = [
+    const upperArchInCtrl = [
+      { x: visorInArc[visorInArc.length - 1].x, y: visorInArc[visorInArc.length - 1].y, r: 0 },
+      { x: earIn0.x, y: earIn0.y, r: 10 },
+      { x: earIn1.x, y: earIn1.y, r: 12 },
+      { x: yP5L, y: zP5In, r: 10 },
+      { x: yP5R, y: zP5In, r: 10 },
+      ...(bRearUp
+        ? [
+            { x: bRearUp.y - rearUpPadY * 0.5, y: bRearUp.z - rearUpPadBot, r: 10 },
+            { x: bRearUp.y + rearUpPadY * 0.7, y: bRearUp.z - rearUpPadBot, r: 10 }
+          ]
+        : []),
+      { x: p7InArc[0].x, y: p7InArc[0].y, r: 0 }
+    ];
+
+    const smoothUpperOut = filletOpenChain(upperArchOutCtrl, 6);
+    const smoothUpperIn = filletOpenChain(upperArchInCtrl, 5);
+    const smoothRearTailOut = filletOpenChain([
+      { x: p7OutArc[p7OutArc.length - 1].x, y: p7OutArc[p7OutArc.length - 1].y, r: 0 },
+      ...rearLowerOutPts
+    ], 4);
+
+    // Complete unbroken 270° outer & inner chains (100% flush to spineInnerX from visor tip all the way to rear deck curb!)
+    const fullOuterChain = [
+      ...visorOutArc,
+      ...smoothUpperOut.slice(1),
+      ...p7OutArc.slice(1),
+      ...smoothRearTailOut.slice(1)
+    ];
+    const fullInnerChain = [
       tipLipPt,
       ...visorInArc.slice(1),
-      earIn0,
-      earIn1,
-      { x: yP5L, y: zP5In },
-      { x: yP5R, y: zP5In },
-      ...p7FrontIn
+      ...smoothUpperIn.slice(1),
+      ...p7InArc.slice(1),
+      ...rearTailIn
     ];
-    const rearOuterChain = [...p7RearOut, ...rearTailOut];
-    const rearInnerChain = [...p7RearIn, ...rearTailIn];
 
     const wallBandSolid = ensureCCW2D([
-      ...frontOuterChain,
-      ...rearOuterChain,
-      ...[...rearInnerChain].reverse(),
-      ...[...frontInnerChain].reverse()
-    ]);
-    const frontWallSolidPoly = ensureCCW2D([
-      ...frontOuterChain,
-      ...[...frontInnerChain].reverse()
-    ]);
-    const rearWallCapPoly = ensureCCW2D([
-      pSplitOut,
-      ...rearOuterChain,
-      ...[...rearInnerChain].reverse(),
-      pSplitIn
+      ...fullOuterChain,
+      ...[...fullInnerChain].reverse()
     ]);
 
     // FULL INSIDE-C SPLASH LINER (spans w = wSide .. wSpineRight right along G3 -> G2 -> rising rear blade!)
-    // Strictly behind 02_removable_worktable (Y >= tableMaxY + 0.6), strictly in front of diamond blade
-    // & C-frame inner mouth (Y <= yInnerSpine - 0.8), and strictly clear of G2/G3 bosses even at +6.0 mm lift!
     const rVBoss = 13.0;
     const rBossIdler = Math.max(15.5, kin.idlerBeltPulleyR + 2.5, kin.idlerSocketR + 4.8);
     const yInnerSpine = Math.max(kin.tableMaxY + 4.0, kin.p3.y - rBossIdler);
     const zG3Ceil = kin.g3.z - rVBoss;
     const zG2Ceil = kin.g2.z - rVBoss;
-    const dropClr = dropZ + 1.3; // +1.3 mm spare vertical clearance at full +6.0 mm bayonet lift!
+    const dropClr = dropZ + 1.3;
     const linerT = 2.4;
 
     const yLinerRearOut = Math.min(yInnerSpine - 0.8, kin.bladeInnerR - 1.6);
@@ -1246,22 +1372,22 @@ export function buildThroatArm(params, kin) {
       { x: yLinerRearOut, y: zLinerBot }
     ];
     const innerCInChain = [
-      { x: yLinerG3L,     y: zLinerG3In },
+      { x: yLinerG3L,       y: zLinerG3In },
       { x: yLinerG3R - 0.6, y: zLinerG3In },
       { x: yLinerG2L - 0.6, y: zLinerG2In },
       { x: yLinerG2R - 1.4, y: zLinerG2In },
-      { x: yLinerRearIn,  y: zLinerCorner - 1.0 },
-      { x: yLinerRearIn,  y: zLinerBot }
+      { x: yLinerRearIn,    y: zLinerCorner - 1.0 },
+      { x: yLinerRearIn,    y: zLinerBot }
     ];
     const innerCLinerPoly = ensureCCW2D([
       ...innerCOutChain,
       ...[...innerCInChain].reverse()
     ]);
 
-    // Full-C -X Left Sidewall (covers ENTIRE C-frame from P6 visor -> P5 -> P7 -> P8 -> rear boot -> full inside C!)
-    const zP6SkirtBot = Math.max(tipLipPt.y + 2.0, p6.z - kin.idlerBeltFlangeR - 2.0);
+    // Full-C -X Left Sidewall (covers ENTIRE C-frame from rounded P6 visor -> P5 -> P7 -> P8 -> rear boot -> full inside C!)
+    const zP6SkirtBot = Math.min(tipLipPt.y - 2.0, p6.z - kin.idlerBeltFlangeR - 2.0);
     const ySkirtBootFront = Math.min(yBootIn - 3.2, yRearIn - 2.5);
-    const p6UnderPt = { x: p6.y - 12.0, y: zP6SkirtBot };
+    const p6UnderPt = { x: p6.y - 8.0, y: zP6SkirtBot };
     const deckStepPt = { x: ySkirtBootFront, y: zLinerBot };
     const bootFrontBotPt = { x: ySkirtBootFront, y: zBootBot };
 
@@ -1276,15 +1402,13 @@ export function buildThroatArm(params, kin) {
     ];
 
     const sideWallPoly = ensureCCW2D([
-      ...frontOuterChain,
-      ...rearOuterChain,
+      ...fullOuterChain,
       ...[...fullInnerCChain].reverse()
     ]);
 
-    // Exact transition cavity cap at w = wSide (exact 100% vertex-matched partition of sideWallPoly!)
-    const fullInnerWallChain = [...frontInnerChain, ...rearInnerChain];
+    // Exact transition cavity cap at w = wSide (100% vertex-matched partition of sideWallPoly!)
     const midCavityPoly = ensureCCW2D([
-      ...fullInnerWallChain,
+      ...fullInnerChain,
       bootFrontBotPt,
       deckStepPt,
       ...[...innerCOutChain].reverse(),
@@ -1301,12 +1425,12 @@ export function buildThroatArm(params, kin) {
       16
     );
 
-    // 2× Decoupled 45° self-tightening bayonet keyhole slots at (b0, b1) (0.0 mm² > 45°!)
-    const keyPairs = [b0, b1].map(b => makeKeyholePair(b.y, b.z, dropZ, bn.slotEntryR, bn.slotNeckR, 16, 4));
+    // All 4 decoupled 45° self-tightening bayonet keyhole slots (Front-Low, Front-High, Rear-Upper, Rear-Lower — 0.0 mm² > 45°!)
+    const keyPairs = allPins.map(b => makeKeyholePair(b.y, b.z, dropZ, bn.slotEntryR, bn.slotNeckR, 16, 4));
     const keyFullPolys = keyPairs.map(kp => kp.full);
     const keyNeckPolys = keyPairs.map(kp => kp.neck);
 
-    // Crisp engraved downward cut-direction marker ("DN") on the smooth outer -X face (w = 0, flat on bed!)
+    // Crisp engraved downward cut-direction marker ("DN") on smooth outer -X face (w = 0, flat on bed!)
     const earMidY = 0.5 * (b0.y + b1.y);
     const earMidZ = 0.5 * (b0.z + b1.z);
     const earAngle = Math.atan2(bdz, bdx);
@@ -1315,7 +1439,7 @@ export function buildThroatArm(params, kin) {
       ? rawDnLoops
       : [];
 
-    // ---- 100% SUPPORT-FREE WATERTIGHT Z-STACK (w = 0 on -X outer face -> wSpineRight at spineInnerX!) ----
+    // ---- 100% SUPPORT-FREE WATERTIGHT Z-STACK (w = 0 on -X outer face -> wSpineRight flush at spineInnerX!) ----
 
     // Layer 0 [0 .. wSide]: Solid Full-C -X left sidewall w/ P_drive vertical stadium pass-through slot!
     mb.addTriangulatedZ(sideWallPoly, [pDriveCollarSlot, ...dnLoops], 0, false);
@@ -1330,13 +1454,11 @@ export function buildThroatArm(params, kin) {
     mb.addWallLoop(innerCLinerPoly, wSide, wSpineRight, false);
     mb.addTriangulatedZ(innerCLinerPoly, [], wSpineRight, true);
 
-    // Outer 270° Perimeter Wall: Layer 1 [wSide .. wRearRight] -> step at wRearRight -> Layer 2 [wRearRight .. wSpineRight]
-    mb.addWallLoop(wallBandSolid, wSide, wRearRight, false);
-    mb.addTriangulatedZ(rearWallCapPoly, [], wRearRight, true);
-    mb.addWallLoop(frontWallSolidPoly, wRearRight, wSpineRight, false);
-    mb.addTriangulatedZ(frontWallSolidPoly, keyNeckPolys, wSpineRight, true);
+    // Unbroken Full-Depth 270° Perimeter Wall [wSide .. wSpineRight] (ZERO rear gap — seals flush behind P7/P_drive/P8!)
+    mb.addWallLoop(wallBandSolid, wSide, wSpineRight, false);
+    mb.addTriangulatedZ(wallBandSolid, keyNeckPolys, wSpineRight, true);
 
-    // 2× Decoupled 45° Self-Tightening Bayonet Keyhole Pockets [wKeyFloor .. wSpineRight] (ZERO supports!)
+    // 4× Decoupled 45° Self-Tightening Bayonet Keyhole Pockets [wKeyFloor .. wSpineRight] (ZERO supports!)
     keyFullPolys.forEach((fullP, i) => {
       const neckP = keyNeckPolys[i];
       mb.addTriangulatedZ(fullP, [], wKeyFloor, true);
@@ -1349,13 +1471,13 @@ export function buildThroatArm(params, kin) {
 
     parts.push(createPart({
       id: 'upper_splash_hood',
-      name: 'Tool-Free Slot-In/Slide-Down Full-Inside-C 270° Wet-Belt Splash Shroud',
+      name: `Tool-Free ${allPins.length}-Point Rounded Full-Inside-C 270° Wet-Belt Splash Shroud`,
       category: 'throat',
       filename: '06_full_splash_shroud.stl',
       mesh: mb,
       printable: true,
       qty: 1,
-      ...partFilamentSpec('ABS_BLACK', 'Tough waterproof heat-resistant ABS Full-C enclosure sealing BOTH the 270° outer wet C-belt AND the full inside C-arch (G3 -> G2 -> rising rear blade), with zero bolts or knobs!'),
+      ...partFilamentSpec('ABS_BLACK', 'Tough waterproof heat-resistant ABS Full-C enclosure sealing BOTH the 270° outer wet C-belt (flush 0.15 mm rear seal shielding the 775 motor!) AND the full inside C-arch via 4 self-tightening 45° bayonet locks!'),
       opacity: 0.90,
       cutawayGroup: true,
       assemblyTransform: {
@@ -1363,7 +1485,7 @@ export function buildThroatArm(params, kin) {
         rotation: SIDE_PROFILE_POS
       },
       explodedOffset: [-58, 0, 12],
-      printOrientationNote: 'ABS — Black (40101). Print FLAT on its smooth -X outer left sidewall at Z=0 (3–4 walls, 20% gyroid, ZERO supports — 45° self-tightening bayonet keyholes print cleanly!). Hold 6 mm high, push straight RIGHT (+X) onto the spine\'s 2 mushroom bayonet pins, and slide DOWN 6 mm to lock with ZERO tools, bolts, or knobs!'
+      printOrientationNote: `ABS — Black (40101). Print FLAT on its smooth -X outer left sidewall at Z=0 (3–4 walls, 20% gyroid, ZERO supports!). Hold 6 mm high, push straight RIGHT (+X) onto all ${allPins.length} mushroom bayonet pins on the spine, and slide DOWN 6 mm to wedge-seal flush along the entire 270° perimeter & rear motor bulkhead!`
     }));
   }
 

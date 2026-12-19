@@ -1413,9 +1413,9 @@ function buildTestSection4MotorAndGt2(params, kin) {
     const hh = (gt.blockBotH + gt.blockTopH) * 0.5;
     const flangeT = gt.flangeT;
     const hexD = 3.2;
-    const totalW = flangeT + kin.spineThick + 0.35;
-    const flangePoly = makeRoundedRect2D(0, 0, (hw + gt.flangePadY) * 2, (gt.blockBotH + gt.blockTopH + 4.0), 1.8, 4);
-    const wLeadLocal = kin.leadCenterX - (kin.spineInnerX - flangeT);
+    const totalW = (kin.spineOuterX + 0.35) - gt.blockStartX;
+    const flangePoly = makeRoundedRect2D(0, 0, (hw + gt.flangePadY) * 2, (gt.blockBotH + gt.blockTopH + gt.flangePadZ * 2), 1.8, 4);
+    const wLeadLocal = kin.leadCenterX - gt.blockStartX;
     const wSeat0 = Math.max(hexD + 0.8, wLeadLocal - 3.0);
     const wSeat1 = Math.min(totalW - 0.8, wLeadLocal + 3.0);
     const seatTopHW = Math.min(hw - 1.8, 3.2);
@@ -1463,22 +1463,22 @@ function buildTestSection4MotorAndGt2(params, kin) {
       name: 'GT2 Sliding Tensioner Block (w/ M5 Thrust Dimple)',
       mesh: mb,
       color: 0x0ea5e9,
-      assemblyTransform: { position: [kin.spineInnerX - flangeT, gtRelY, zGtBlock], rotation: SIDE_PROFILE_POS },
+      assemblyTransform: { position: [gt.blockStartX, gtRelY, zGtBlock], rotation: SIDE_PROFILE_POS },
       explodedOffset: [-28, 0, 0]
     }));
   }
 
   // 3. GT2 Knurled M5 Tensioner Knob (12b)
   {
-    const knobH = 9.0;
+    const knobH = 12.0;
     const stemH = 3.0;
     const mb = new ManifoldMeshBuilder();
     addKnurledKnob(mb, {
       outerR: kin.fullSplashShroud.gt2KnobOuterR,
-      fluteDepth: 1.2,
-      flutes: 14,
+      fluteDepth: 0.85,
+      flutes: 12,
       height: knobH,
-      stemR: 5.8,
+      stemR: Math.min(5.5, kin.fullSplashShroud.gt2KnobOuterR - 1.1),
       stemHeight: stemH,
       boreR: 2.75,
       hexAF: 8.35,

@@ -240,7 +240,26 @@ export function buildElectronicsBay(params, kin) {
     dct.minZ = dcWinZ0;
     dct.maxZ = dcWinZ1;
 
-    // Two separate front pass-through mortise slots for 22d's twin rear tongues (keeps AC/DC barrier 100% UNBROKEN!)
+    const br = kin.rearAccessoryRail;
+    const useRearDovetail = Boolean(br && br.enabled);
+
+    // Independent Rear 45° Dovetail Mount Bolts (2× M4 in dry lower AC/DC bays, strictly clear of AC/DC barrier & bosses!)
+    const dtHead0X = useRearDovetail ? (br.centerX - (br.headHalfX + tol)) : 0;
+    const dtHead1X = useRearDovetail ? (br.centerX + (br.headHalfX + tol)) : 0;
+    const psuDoveBoltL_X = useRearDovetail
+      ? Math.min(bX0 - 4.8, Math.max(cx0 + botBossW + 3.5, dtHead0X - 9.0))
+      : safeD0x;
+    const psuDoveBoltR_X = useRearDovetail
+      ? Math.max(bX1 + 4.8, Math.min(cx1 - botBossW - 3.5, dtHead1X + 9.0))
+      : safeD1x;
+    const psuDoveBoltZ = useRearDovetail
+      ? Math.min(zSeat - 7.5, Math.max(zBossTop + 5.5, br.zRailBot + 8.0))
+      : (zFloor + 12.0);
+    el.psuDovetailBolts = useRearDovetail
+      ? [{ x: psuDoveBoltL_X, z: psuDoveBoltZ }, { x: psuDoveBoltR_X, z: psuDoveBoltZ }]
+      : [];
+
+    // Two separate front pass-through mortise slots for legacy 22d tie bracket (used only if rear rail disabled!)
     const slotL_x0 = Math.max(cx0 + botBossW + 1.0, safeD0x - 6.8);
     const slotL_x1 = Math.min(bX0 - 1.0, safeD0x + 6.8);
     const slotR_x0 = Math.max(bX1 + 1.0, safeD1x - 6.8);
@@ -252,6 +271,7 @@ export function buildElectronicsBay(params, kin) {
     const tieSlotZ1 = zFloor + tie.thickZ + 0.45;
     const tieSlotL = makeRect(slotL_x0, slotL_x1, tieSlotZ0, tieSlotZ1);
     const tieSlotR = makeRect(slotR_x0, slotR_x1, tieSlotZ0, tieSlotZ1);
+    const psuDoveHoles = el.psuDovetailBolts.map(b => makeCircle2D(b.x, b.z, m4R, 24));
     const upperEarHole = makeCircle2D(el.joinUpperBoltY.x, el.joinUpperBoltY.z, m4R, 24);
 
     // Master split coordinates shared across EVERY layer polygon -> ZERO T-junctions!
@@ -490,16 +510,21 @@ export function buildElectronicsBay(params, kin) {
     const coverNutHexes = psu.coverBolts.map(b => makeHex2D(b.x, b.z, m4Hex));
 
     // ---- EMIT 100% WATERTIGHT MANIFOLD Z-STACK FOR 22a_psu_backpack_housing.stl ----
-    // Layer 0 [0 .. wallT]: Front firewall + front-right joiner ear + twin tie-bracket mortise slots
-    mb.addTriangulatedZ(outerWithFrontEar, [tieSlotL, tieSlotR, upperEarHole], 0, false);
-    mb.addWallLoop(outerWithFrontEar, 0, wallT, false);
-    mb.addWallLoop(tieSlotL, 0, wallT, true);
-    mb.addWallLoop(tieSlotR, 0, wallT, true);
-    mb.addWallLoop(upperEarHole, 0, wallT, true);
-
-    // Step at wallT: Front-right ear caps off (+w), cavity opens (+w) strictly around twin tie-bracket slots!
-    mb.addTriangulatedZ(frontEarCap, [upperEarHole], wallT, true);
-    mb.addTriangulatedZ(cavClosed, [tieSlotL, tieSlotR], wallT, true);
+    // Layer 0 [0 .. wallT]: Front firewall (either independent 2× M4 rear dovetail cleat bores OR legacy tie-bracket slots!)
+    if (useRearDovetail) {
+      mb.addTriangulatedZ(outerClosed, psuDoveHoles, 0, false);
+      mb.addWallLoop(outerClosed, 0, wallT, false);
+      psuDoveHoles.forEach(h => mb.addWallLoop(h, 0, wallT, true));
+      mb.addTriangulatedZ(cavClosed, psuDoveHoles, wallT, true);
+    } else {
+      mb.addTriangulatedZ(outerWithFrontEar, [tieSlotL, tieSlotR, upperEarHole], 0, false);
+      mb.addWallLoop(outerWithFrontEar, 0, wallT, false);
+      mb.addWallLoop(tieSlotL, 0, wallT, true);
+      mb.addWallLoop(tieSlotR, 0, wallT, true);
+      mb.addWallLoop(upperEarHole, 0, wallT, true);
+      mb.addTriangulatedZ(frontEarCap, [upperEarHole], wallT, true);
+      mb.addTriangulatedZ(cavClosed, [tieSlotL, tieSlotR], wallT, true);
+    }
 
     // Band 1 [wallT .. wB1_0]: Closed walls + unified cavity
     mb.addWallLoop(outerClosed, wallT, wB1_0, false);
@@ -788,12 +813,97 @@ export function buildElectronicsBay(params, kin) {
   }
 
   // =========================================================================
-  // 4. PRINTABLE: Flat Structural Base Tie Bracket (22d_dock_base_tie_bracket.stl)
-  //    ABS-GF Red — Prints 100% FLAT on Z=0!
-  //    Twin rear tongues slide cleanly into 22a's AC & DC floor slots while keeping
-  //    the internal solid AC/DC isolation barrier 100% unbroken!
+  // 4. PRINTABLE: Independent Rear 45° Female Dovetail PSU Mount Cleat (22d_psu_dovetail_mount.stl)
+  //    (Falls back to legacy 22d_dock_base_tie_bracket.stl only if rear dovetail rail is disabled!)
+  //    ABS-GF Red — Prints 100% FLAT on its back mounting plate Z=0 (ZERO supports, ZERO bridges!).
+  //    Bolts onto 22a's front firewall (2× M4×12 w/ flush recessed hex pockets) and slides straight DOWN
+  //    onto Station 3 (the elongated 50 mm rear back-wall 45° dovetail rail on 01_water_sump_base.stl)!
   // =========================================================================
-  {
+  if (kin.rearAccessoryRail && kin.rearAccessoryRail.enabled && el.psuDovetailBolts?.length === 2) {
+    const br = kin.rearAccessoryRail;
+    const mb = new ManifoldMeshBuilder();
+    const xHead0 = br.centerX - (br.headHalfX + tol);
+    const xHead1 = br.centerX + (br.headHalfX + tol);
+    const xNeck0 = br.centerX - (br.neckHalfX + tol);
+    const xNeck1 = br.centerX + (br.neckHalfX + tol);
+    const bL = el.psuDovetailBolts[0];
+    const bR = el.psuDovetailBolts[1];
+    const xBody0 = Math.min(xHead0 - 4.8, bL.x - 6.8);
+    const xBody1 = Math.max(xHead1 + 4.8, bR.x + 6.8);
+    const zBot = br.zRailBot;
+    const zSlotTop = br.zRailTop + tol;
+    const zTop = br.zRailTop + 4.0; // Solid 4.0 mm top gravity stop roof!
+
+    const wSlotFloor = Math.max(3.0, psu.frontOuterY - (br.wallY + br.depth + tol));
+    const wTotal = psu.frontOuterY - (br.wallY + 0.25); // wTotal - wSlotFloor = exact 5.50 mm 45° rise!
+    const wHexStart = Math.max(wSlotFloor + 0.5, wTotal - 4.2); // Recesses 2.8 mm M4 hex bolt heads sub-flush!
+
+    // Include collinear split vertices at (xHead0, zBot) and (xHead1, zBot) so layer 0 matches uWide & slotFloorRect with ZERO T-junctions!
+    const backPlate = ensureCCW2D([
+      { x: xBody0, y: zBot },
+      { x: xHead0, y: zBot },
+      { x: xHead1, y: zBot },
+      { x: xBody1, y: zBot },
+      { x: xBody1, y: zTop },
+      { x: xBody0, y: zTop }
+    ]);
+    const slotFloorRect = makeRect(xHead0, xHead1, zBot, zSlotTop);
+    const makeRearDoveU = (s0, s1) => ensureCCW2D([
+      { x: xBody0, y: zBot },
+      { x: s0,     y: zBot },
+      { x: s0,     y: zSlotTop },
+      { x: s1,     y: zSlotTop },
+      { x: s1,     y: zBot },
+      { x: xBody1, y: zBot },
+      { x: xBody1, y: zTop },
+      { x: xBody0, y: zTop }
+    ]);
+    const uWide = makeRearDoveU(xHead0, xHead1);
+    const uHex = makeRearDoveU(
+      xHead0 + ((wHexStart - wSlotFloor) / (wTotal - wSlotFloor)) * (xNeck0 - xHead0),
+      xHead1 + ((wHexStart - wSlotFloor) / (wTotal - wSlotFloor)) * (xNeck1 - xHead1)
+    );
+    const uNarrow = makeRearDoveU(xNeck0, xNeck1);
+
+    const boltHoles = el.psuDovetailBolts.map(b => makeCircle2D(b.x, b.z, m4R, 24));
+    const boltHexes = el.psuDovetailBolts.map(b => makeHex2D(b.x, b.z, m4Hex));
+
+    // Layer 0 [0 .. wSlotFloor]: Solid back mounting plate flat on Z_print = 0 with 2 laser-round M4 bores!
+    mb.addTriangulatedZ(backPlate, boltHoles, 0, false);
+    mb.addWallLoop(backPlate, 0, wSlotFloor, false);
+    boltHoles.forEach(h => mb.addWallLoop(h, 0, wSlotFloor, true));
+    // Step at wSlotFloor: female dovetail floor opens UPWARD (+w -> 0° overhang!)
+    mb.addTriangulatedZ(slotFloorRect, [], wSlotFloor, true);
+
+    // Layer 1 [wSlotFloor .. wHexStart]: Lower 45° female dovetail loft + M4 shank bores
+    addLoftWallLoop(mb, uWide, uHex, wSlotFloor, wHexStart, false);
+    boltHoles.forEach(h => mb.addWallLoop(h, wSlotFloor, wHexStart, true));
+    // Step at wHexStart: M4 bores widen UPWARD into sub-flush hex-head pockets (0° overhang!)
+    boltHexes.forEach((hx, i) => mb.addTriangulatedZ(hx, [boltHoles[i]], wHexStart, true));
+
+    // Layer 2 [wHexStart .. wTotal]: Upper 45° female dovetail loft + flush hex pockets + front face cap!
+    addLoftWallLoop(mb, uHex, uNarrow, wHexStart, wTotal, false);
+    boltHexes.forEach(hx => mb.addWallLoop(hx, wHexStart, wTotal, true));
+    mb.addTriangulatedZ(uNarrow, boltHexes, wTotal, true);
+    mb.ensureOutwardWinding();
+
+    parts.push(createPart({
+      id: 'psu_rear_dovetail_mount',
+      name: `Independent Rear 45° Dovetail PSU Mount Cleat (${br.railH.toFixed(0)} mm Grip)`,
+      category: 'electronics',
+      filename: '22d_psu_dovetail_mount.stl',
+      mesh: mb,
+      printable: true,
+      qty: 1,
+      ...partFilamentSpec('ABS_GF_RED', 'Ultra-stiff glass-filled ABS universal female 45° dovetail cleat bolting onto 22a (or any future PSU box!) and sliding tool-free straight DOWN onto the elongated rear dovetail rail on 01_water_sump_base.stl!'),
+      assemblyTransform: {
+        position: [0, psu.frontOuterY, 0],
+        rotation: FRONT_PROFILE_NEG
+      },
+      explodedOffset: [0, 32, 18],
+      printOrientationNote: 'ABS-GF — Red (41200). Print dead-flat on its back plate at Z=0 (5 walls, 40% gyroid, ZERO supports & ZERO bridges!). Drop 2× M4×12 bolts into the recessed hex pockets, bolt flat to 22a\'s front firewall, and slide the PSU backpack straight DOWN onto the rear rail.'
+    }));
+  } else {
     const mb = new ManifoldMeshBuilder();
     const tZ = tie.thickZ; // 6.0 mm
     const bL = tie.baseBolts[0];
@@ -806,7 +916,6 @@ export function buildElectronicsBay(params, kin) {
     const armR_x0 = kin.sumpRightOuterX + 0.5;
     const armR_x1 = Math.max(bR.x + 4.8, Math.min(psu.outerMaxX - 1.2, el.footRRef - 0.3));
 
-    // Twin rear anchor tongues sliding cleanly through 22a's twin front mortise slots (clearing AC/DC barrier!)
     const tL0 = tie.slotL.x0 + tol;
     const tL1 = tie.slotL.x1 - tol;
     const tR0 = tie.slotR.x0 + tol;
@@ -1162,7 +1271,24 @@ export function buildElectronicsBay(params, kin) {
     const pwmBoltCircles = pwm.coverBolts.map(b => makeCircle2D(b.y, b.z, m4R, 22));
     const pwmNutHexes = pwm.coverBolts.map(b => makeHex2D(b.y, b.z, m4Hex));
 
-    const innerWallHoles = [dcTunnelHole, ...joinBoltHoles, motWireHole];
+    // Independent Rear-Right 45° Dovetail Mount Bores on 23a's flat inner left wall (strictly inside open front-lower dry bay!)
+    const rsr = kin.rearSideAccessoryRail;
+    const usePwmDovetail = Boolean(rsr && rsr.enabled);
+    const pwmDoveBoltZ = usePwmDovetail
+      ? Math.min(rsr.zRailTop - 5.2, Math.max(rsr.zRailBot + 5.2, frontBossZ1 + 5.0, zFloor + fH + 5.5))
+      : 34.0;
+    const pwmDoveBoltY0 = usePwmDovetail
+      ? Math.max(frontBossY1 + m4R + 2.2, rsr.centerY - 8.5)
+      : 0;
+    const pwmDoveBoltY1 = usePwmDovetail
+      ? Math.min(yCav0 - m4R - 2.2, rsr.centerY + 8.5)
+      : 0;
+    const pwmDoveValid = usePwmDovetail && (pwmDoveBoltY1 - pwmDoveBoltY0 >= 10.0) && (pwmDoveBoltZ < inBotPt.y - 3.5);
+    el.pwmDovetailBolts = pwmDoveValid
+      ? [{ y: pwmDoveBoltY0, z: pwmDoveBoltZ }, { y: pwmDoveBoltY1, z: pwmDoveBoltZ }]
+      : [];
+    const pwmDoveHoles = el.pwmDovetailBolts.map(b => makeCircle2D(b.y, b.z, m4R, 24));
+    const innerWallHoles = [dcTunnelHole, ...joinBoltHoles, motWireHole, ...pwmDoveHoles];
 
     // ---- EMIT 100% WATERTIGHT MANIFOLD Z-STACK FOR 23a_pwm_control_pod.stl ----
     mb.addTriangulatedZ(outerSideClosed, innerWallHoles, 0, false);
@@ -1212,8 +1338,95 @@ export function buildElectronicsBay(params, kin) {
         rotation: SIDE_PROFILE_POS
       },
       explodedOffset: [64, 16, 0],
-      printOrientationNote: 'ABS — Black (40101). Print flat on its inner left wall at Z=0 (4 walls, 25% gyroid, ZERO SUPPORTS!). Bolts onto 22a_psu_backpack_housing.stl via 3× M4×14 bolts forming one rigid L-shaped dry dock.'
+      printOrientationNote: 'ABS — Black (40101). Print flat on its inner left wall at Z=0 (4 walls, 25% gyroid, ZERO SUPPORTS!). Bolts onto 23d_pwm_dovetail_mount.stl (2× M4×12) to slide independently straight DOWN onto Station 2 (the rear-right 45° dovetail rail)!'
     }));
+
+    // =========================================================================
+    // 5b. PRINTABLE: Independent Rear-Right 45° Female Dovetail PWM Mount Cleat
+    //     (23d_pwm_dovetail_mount.stl — ABS-GF Red, prints FLAT on its mounting face Z=0, ZERO supports!)
+    //     Bridges across footR above Z = 25.5 mm so 23a_pwm_control_pod slides independently straight DOWN
+    //     onto Station 2 (rear-right universal 45° dovetail rail) with ZERO rear-foot bolts or PSU coupling!
+    // =========================================================================
+    if (pwmDoveValid) {
+      const mbC = new ManifoldMeshBuilder();
+      const yHead0 = rsr.centerY - (rsr.headHalfY + tol);
+      const yHead1 = rsr.centerY + (rsr.headHalfY + tol);
+      const yNeck0 = rsr.centerY - (rsr.neckHalfY + tol);
+      const yNeck1 = rsr.centerY + (rsr.neckHalfY + tol);
+      const yBody0 = yHead0 - 4.8;
+      const yBody1 = yHead1 + 4.8;
+      const zBotC = rsr.zRailBot;
+      const zSlotTopC = rsr.zRailTop + tol;
+      const zTopC = rsr.zRailTop + 4.0; // Solid 4.0 mm top gravity stop roof!
+
+      const wSlotFloor = pwm.innerWallX - (rsr.wallX + rsr.depth + tol); // 8.25 mm solid spacer bridging past footR!
+      const wTotal = pwm.innerWallX - (rsr.wallX + 0.25);                // wTotal - wSlotFloor = exact 5.50 mm 45° rise!
+      const wHexStart = Math.max(3.6, wSlotFloor - 4.2);                 // Sub-flush hex pockets inside dovetail floor!
+
+      // Include collinear split vertices at (yHead0, zBotC) and (yHead1, zBotC) so layers 0-1 match uWide & slotFloor with ZERO T-junctions!
+      const backRect = ensureCCW2D([
+        { x: yBody0, y: zBotC },
+        { x: yHead0, y: zBotC },
+        { x: yHead1, y: zBotC },
+        { x: yBody1, y: zBotC },
+        { x: yBody1, y: zTopC },
+        { x: yBody0, y: zTopC }
+      ]);
+      const slotFloor = makeRect(yHead0, yHead1, zBotC, zSlotTopC);
+      const makeSideDoveU = (s0, s1) => ensureCCW2D([
+        { x: yBody0, y: zBotC },
+        { x: s0,     y: zBotC },
+        { x: s0,     y: zSlotTopC },
+        { x: s1,     y: zSlotTopC },
+        { x: s1,     y: zBotC },
+        { x: yBody1, y: zBotC },
+        { x: yBody1, y: zTopC },
+        { x: yBody0, y: zTopC }
+      ]);
+      const uWide = makeSideDoveU(yHead0, yHead1);
+      const uNarrow = makeSideDoveU(yNeck0, yNeck1);
+
+      const bCircles = el.pwmDovetailBolts.map(b => makeCircle2D(b.y, b.z, m4R, 24));
+      const bHexes = el.pwmDovetailBolts.map(b => makeHex2D(b.y, b.z, m4Hex));
+
+      // Layer 0 [0 .. wHexStart]: Solid mounting flange flat on Z_print = 0 with 2 laser-round M4 bores
+      mbC.addTriangulatedZ(backRect, bCircles, 0, false);
+      mbC.addWallLoop(backRect, 0, wHexStart, false);
+      bCircles.forEach(h => mbC.addWallLoop(h, 0, wHexStart, true));
+      // Step at wHexStart: M4 bores widen UPWARD into sub-flush hex-head pockets (0° overhang!)
+      bHexes.forEach((hx, i) => mbC.addTriangulatedZ(hx, [bCircles[i]], wHexStart, true));
+
+      // Layer 1 [wHexStart .. wSlotFloor]: Spacer block + flush hex pockets
+      mbC.addWallLoop(backRect, wHexStart, wSlotFloor, false);
+      bHexes.forEach(hx => mbC.addWallLoop(hx, wHexStart, wSlotFloor, true));
+      // Step at wSlotFloor: female dovetail floor opens UPWARD around hex pockets (0° overhang!)
+      mbC.addTriangulatedZ(slotFloor, bHexes, wSlotFloor, true);
+
+      // Layer 2 [wSlotFloor .. wTotal]: Exact 45.0° Female Dovetail Cheeks + Solid 4.0 mm Top Gravity Stop!
+      addLoftWallLoop(mbC, uWide, uNarrow, wSlotFloor, wTotal, false);
+      mbC.addTriangulatedZ(uNarrow, [], wTotal, true);
+      mbC.ensureOutwardWinding();
+      // Mirror local X so SIDE_PROFILE_NEG maps (-Y, Z, w) -> (pwm.innerWallX - w, +Y, +Z)!
+      mbC.transformInPlace((x, y, z) => [-x, y, z]);
+      mbC.ensureOutwardWinding();
+
+      parts.push(createPart({
+        id: 'pwm_side_dovetail_mount',
+        name: 'Independent Rear-Right 45° Dovetail PWM Mount Cleat',
+        category: 'electronics',
+        filename: '23d_pwm_dovetail_mount.stl',
+        mesh: mbC,
+        printable: true,
+        qty: 1,
+        ...partFilamentSpec('ABS_GF_RED', 'Ultra-stiff glass-filled ABS universal female 45° dovetail cleat bolting onto 23a_pwm_control_pod.stl so the PWM bay slides independently straight DOWN onto Station 2 (rear-right dovetail rail) with zero rear-foot bolts!'),
+        assemblyTransform: {
+          position: [pwm.innerWallX, 0, 0],
+          rotation: SIDE_PROFILE_NEG
+        },
+        explodedOffset: [42, 16, 18],
+        printOrientationNote: 'ABS-GF — Red (41200). Print dead-flat on its back plate at Z=0 (5 walls, 40% gyroid, ZERO supports & ZERO bridges!). Drop 2× M4×12 bolts into the recessed hex pockets, bolt flat to 23a\'s inner left wall, and slide 23a straight DOWN onto the rear-right rail.'
+      }));
+    }
   }
 
   // =========================================================================
@@ -1405,6 +1618,215 @@ export function buildElectronicsBay(params, kin) {
         printOrientationNote: 'TPU 95A HF — Red (51200). Print flat on its wide bottom pad at Z=0 (100% walls, ZERO SUPPORTS — exact 45° dovetail flare!). Slide snugly into the underside tracks of 22a and 23a.'
       }));
     });
+  }
+
+  // =========================================================================
+  // 8b. PRINTABLE: Tool-Free Slide-Down Vertical 45° Dovetail Modular Control Pod
+  //     (24_side_control_pod.stl — ABS Black, prints 100% FLAT on its outer +X faceplate Z=0, ZERO supports!)
+  //     Slides straight DOWN onto 01_water_sump_base.stl's front-right vertical 45° male dovetail rail
+  //     (beneath the right worktable wing) until it seats solidly on the top gravity stop — locked dead-solid
+  //     against outward pull, fore/aft push, and downward switch force, yet lifts straight off in 1 second!
+  //     Holds BOTH a standard mini rocker/toggle power switch (13×19.2 mm) AND the RioRand B100K speed dial (Ø7.5 mm)!
+  // =========================================================================
+  if (kin.sideAccessoryRail && kin.sideAccessoryRail.enabled) {
+    const sr = kin.sideAccessoryRail;
+    const mb = new ManifoldMeshBuilder();
+    const xW = sr.wallX;
+    const xSlotFace = xW + 0.25;                   // 0.25 mm clean clearance off sump sidewall
+    const xSlotFloor = xW + sr.depth + tol;        // Clears 5.5 mm male dovetail outer face
+    const dovetailRise = xSlotFloor - xSlotFace;   // Exact 5.50 mm matching 5.50 mm 45° cheek shift!
+    const yMin = sr.centerY - sr.podLenY * 0.5;
+    const yMax = sr.centerY + sr.podLenY * 0.5;
+    const zBot = sr.zCorbelBot + 1.5;
+    const zTop = sr.zRailTop + 3.5;                // 3.5 mm solid top gravity stop roof!
+    const zSlotBot = sr.zRailBot;                  // Dovetail cheeks start here so +20 mm lift clears wing underside!
+    const zSlotTop = sr.zRailTop + tol;
+    const yHead0 = sr.centerY - (sr.headHalfY + tol);
+    const yHead1 = sr.centerY + (sr.headHalfY + tol);
+    const yNeck0 = sr.centerY - (sr.neckHalfY + tol);
+    const yNeck1 = sr.centerY + (sr.neckHalfY + tol);
+
+    const wallT = 3.2;
+    const panelT = 3.2;
+    const yCav0 = yMin + wallT;
+    const yCav1 = yMax - wallT;
+    const zCav0 = zBot + wallT;
+    const zCav1 = zTop - wallT;
+    const zCavMid = 0.5 * (zCav0 + zCav1);
+    const cavHalfH = 0.5 * (zCav1 - zCav0);
+    const wireHalfH = Math.min(6.5, cavHalfH - 3.0);
+    const zWire0 = Math.max(zSlotBot + 0.6, zCavMid - wireHalfH);
+    const zWire1 = Math.min(zCav1 - 1.5, zCavMid + wireHalfH);
+
+    // W-stack along inward -X: w = 0 is outer +X control faceplate, w = wTotal is inner dovetail mouth at xSlotFace!
+    const wWireStart = 10.0;
+    const wTaperBot = 23.0;                         // ~20 mm deep full-width switch & potentiometer bay!
+    const wTaperTop = wTaperBot + Math.ceil(cavHalfH); // <=45° self-closing pitched back cavity (ZERO bridge!)
+    const wSlotFloor = wTaperTop + 3.4;             // 3.4 mm solid bulkhead behind female dovetail slot
+    const wTotal = wSlotFloor + dovetailRise;       // Exact 45.0° female dovetail cheeks!
+    const xPodOut = xSlotFace + wTotal;
+
+    // Shared outer perimeter polygons in (u = Y_saw, v = Z_saw) with exact matching split vertices!
+    const podOuter = ensureCCW2D([
+      { x: yMin, y: zBot },
+      { x: yMax, y: zBot },
+      { x: yMax, y: zSlotBot },
+      { x: yMax, y: zWire0 },
+      { x: yMax, y: zWire1 },
+      { x: yMax, y: zTop },
+      { x: yMin, y: zTop },
+      { x: yMin, y: zSlotBot }
+    ]);
+    const cavRect = ensureCCW2D([
+      { x: yCav0, y: zCav0 },
+      { x: yCav1, y: zCav0 },
+      { x: yCav1, y: zWire0 },
+      { x: yCav1, y: zWire1 },
+      { x: yCav1, y: zCav1 },
+      { x: yCav0, y: zCav1 }
+    ]);
+    const wirePortFloor = ensureCCW2D([
+      { x: yCav1, y: zWire0 },
+      { x: yMax,  y: zWire0 },
+      { x: yMax,  y: zWire1 },
+      { x: yCav1, y: zWire1 }
+    ]);
+    const makeOpenShell = (zC0, zC1, zW0, zW1) => ensureCCW2D([
+      { x: yMin,  y: zBot },
+      { x: yMax,  y: zBot },
+      { x: yMax,  y: zSlotBot },
+      { x: yMax,  y: zW0 },
+      { x: yCav1, y: zW0 },
+      { x: yCav1, y: zC0 },
+      { x: yCav0, y: zC0 },
+      { x: yCav0, y: zC1 },
+      { x: yCav1, y: zC1 },
+      { x: yCav1, y: zW1 },
+      { x: yMax,  y: zW1 },
+      { x: yMax,  y: zTop },
+      { x: yMin,  y: zTop },
+      { x: yMin,  y: zSlotBot }
+    ]);
+    const shellOpenFull = makeOpenShell(zCav0, zCav1, zWire0, zWire1);
+    const apexEps = 0.25;
+    const shellOpenApex = makeOpenShell(zCavMid - apexEps, zCavMid + apexEps, zCavMid - apexEps, zCavMid + apexEps);
+    const apexCapStrip = ensureCCW2D([
+      { x: yCav0, y: zCavMid - apexEps },
+      { x: yCav1, y: zCavMid - apexEps },
+      { x: yMax,  y: zCavMid - apexEps },
+      { x: yMax,  y: zCavMid + apexEps },
+      { x: yCav1, y: zCavMid + apexEps },
+      { x: yCav0, y: zCavMid + apexEps }
+    ]);
+    const podSolidBulkhead = ensureCCW2D([
+      { x: yMin, y: zBot },
+      { x: yMax, y: zBot },
+      { x: yMax, y: zSlotBot },
+      { x: yMax, y: zCavMid - apexEps },
+      { x: yMax, y: zCavMid + apexEps },
+      { x: yMax, y: zTop },
+      { x: yMin, y: zTop },
+      { x: yMin, y: zSlotBot }
+    ]);
+
+    // Inverted-U female 45° dovetail bracket (exact 10-vertex 1-to-1 loft matching podSolidBulkhead's rear split vertices -> ZERO T-junctions!)
+    const makeDoveBracket = (s0, s1) => ensureCCW2D([
+      { x: yMin, y: zSlotBot },
+      { x: s0,   y: zSlotBot },
+      { x: s0,   y: zSlotTop },
+      { x: s1,   y: zSlotTop },
+      { x: s1,   y: zSlotBot },
+      { x: yMax, y: zSlotBot },
+      { x: yMax, y: zCavMid - apexEps },
+      { x: yMax, y: zCavMid + apexEps },
+      { x: yMax, y: zTop },
+      { x: yMin, y: zTop }
+    ]);
+    const bracketWide = makeDoveBracket(yHead0, yHead1);
+    const bracketNarrow = makeDoveBracket(yNeck0, yNeck1);
+
+    // Exact partition complement of bracketWide inside podSolidBulkhead at w = wSlotFloor (ZERO T-junctions!)
+    const slotFloorStepPoly = ensureCCW2D([
+      { x: yMin,   y: zBot },
+      { x: yMax,   y: zBot },
+      { x: yMax,   y: zSlotBot },
+      { x: yHead1, y: zSlotBot },
+      { x: yHead1, y: zSlotTop },
+      { x: yHead0, y: zSlotTop },
+      { x: yHead0, y: zSlotBot },
+      { x: yMin,   y: zSlotBot }
+    ]);
+    // Exact matching outer bulkhead contour at w = wSlotFloor (splits match podSolidBulkhead & bracketWide!)
+    const podBulkheadTop = ensureCCW2D([
+      { x: yMin, y: zBot },
+      { x: yMax, y: zBot },
+      { x: yMax, y: zSlotBot },
+      { x: yMax, y: zTop },
+      { x: yMin, y: zTop },
+      { x: yMin, y: zSlotBot }
+    ]);
+
+    // Right-hand operator faceplate cutouts (flat on Z_print = 0 -> laser-round & crisp!):
+    //   1. Front (-Y side): Standard mini rectangular rocker power switch (13.0 × 19.2 mm snap-in cutout, KCD1-101)
+    //   2. Rear (+Y side):  RioRand detachable B100K rotary speed dial bore (Ø7.5 mm)
+    const switchY = yCav0 + (yCav1 - yCav0) * 0.28;
+    const potY = yCav0 + (yCav1 - yCav0) * 0.72;
+    const switchCutout = makeRoundedRect2D(switchY, zCavMid, 13.0, 19.2, 1.0, 3);
+    const potCutout = makeCircle2D(potY, zCavMid, pwm.potHoleR, 28);
+    const panelCutouts = [switchCutout, potCutout];
+
+    // Layer 0 [0 .. panelT]: Flat outer right-hand control faceplate with power switch + speed dial cutouts
+    mb.addTriangulatedZ(podOuter, panelCutouts, 0, false);
+    mb.addWallLoop(podOuter, 0, panelT, false);
+    panelCutouts.forEach(h => mb.addWallLoop(h, 0, panelT, true));
+    mb.addTriangulatedZ(cavRect, panelCutouts, panelT, true);
+
+    // Layer 1 [panelT .. wWireStart]: Enclosed switch/pot bay walls
+    mb.addWallLoop(podOuter, panelT, wWireStart, false);
+    mb.addWallLoop(cavRect, panelT, wWireStart, true);
+    // Open rear +Y wire exit channel UPWARD (+w -> 0° overhang!)
+    mb.addTriangulatedZ(wirePortFloor, [], wWireStart, true);
+
+    // Layer 2 [wWireStart .. wTaperBot]: Full-depth wiring bay with open rear wire pass-through toward PWM pod
+    mb.addWallLoop(shellOpenFull, wWireStart, wTaperBot, false);
+
+    // Layer 3 [wTaperBot .. wTaperTop]: <=45° self-closing pitched inner back cavity (ZERO bridge!)
+    addLoftWallLoop(mb, shellOpenFull, shellOpenApex, wTaperBot, wTaperTop, false);
+    mb.addTriangulatedZ(apexCapStrip, [], wTaperTop, false);
+
+    // Layer 4 [wTaperTop .. wSlotFloor]: Solid 3.4 mm bulkhead backing the female dovetail slot!
+    // (Collapse the 0.5 mm apex slit vertices cleanly to podBulkheadTop across the bulkhead wall)
+    mb.addWallLoop(podSolidBulkhead, wTaperTop, wSlotFloor, false);
+    // Step at wSlotFloor: lower clearance recess + female dovetail floor open UPWARD (+w -> 0° overhang!)
+    // Cap exact complement polygon using podSolidBulkhead's rear split vertices if needed — simpler: use matching 6-vertex podBulkheadTop!
+    mb.addTriangulatedZ(slotFloorStepPoly, [], wSlotFloor, true);
+
+    // Layer 5 [wSlotFloor .. wTotal]: Exact 45.0° Female Vertical Dovetail Cheeks + Solid 3.5 mm Top Gravity Stop!
+    addLoftWallLoop(mb, bracketWide, bracketNarrow, wSlotFloor, wTotal, false);
+    mb.addTriangulatedZ(bracketNarrow, [], wTotal, true);
+
+    mb.ensureOutwardWinding();
+    // Mirror local X so SIDE_PROFILE_NEG = [PI/2, -PI/2, 0] maps (-Y, Z, w) -> (xPodOut - w, +Y, +Z)!
+    mb.transformInPlace((x, y, z) => [-x, y, z]);
+    mb.ensureOutwardWinding();
+
+    parts.push(createPart({
+      id: 'side_control_pod',
+      name: 'Slide-Down Vertical 45° Dovetail Side Control Pod (Power Switch + Speed Dial)',
+      category: 'electronics',
+      filename: '24_side_control_pod.stl',
+      mesh: mb,
+      printable: true,
+      qty: 1,
+      ...partFilamentSpec('ABS_BLACK', 'Modular tool-free control pod with a deep 5.5 mm 45° female dovetail channel sliding straight DOWN onto 01_water_sump_base\'s front-right vertical dovetail rail — rock-solid against switch/dial forces and lifts off in 1 second to swap or customize!'),
+      cutawayGroup: true,
+      assemblyTransform: {
+        position: [xPodOut, 0, 0],
+        rotation: SIDE_PROFILE_NEG
+      },
+      explodedOffset: [64, -14, 18],
+      printOrientationNote: 'ABS — Black (40101). Print dead-flat on its right-hand control faceplate at Z=0 (4 walls, 20% gyroid, ZERO supports — 45° female dovetail cheeks print at the top!). Hold under the right worktable wing, align over the sump\'s front-right vertical dovetail rail, and slide straight DOWN until it seats on the top stop.'
+    }));
   }
 
   // =========================================================================

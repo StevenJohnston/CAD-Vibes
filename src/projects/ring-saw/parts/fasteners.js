@@ -511,8 +511,8 @@ export function buildFasteners(params, kin) {
       [10, 4, 34]
     ));
 
-    // M4 idler axle hex bolt (head flush-recessed at hexD = 3.2 mm inside 12a, shank -> +X through 12d + 624ZZ + Nyloc nut)
-    const xHeadSeat = kin.spineInnerX - gt.flangeT + 3.2;
+    // M4 idler axle hex bolt (head flush-recessed at hexD = 3.2 mm inside flush-recessed 12a, shank -> +X through 12d + 624ZZ + Nyloc nut)
+    const xHeadSeat = gt.blockStartX + 3.2;
     const xNutSeat = gt.bearingStartX + gt.bearingW;
     const axleShankLen = (xNutSeat + spec4.nylocH + 1.5) - xHeadSeat;
     const axleBoltMesh = buildHexBoltMesh(4.0, axleShankLen, { hexRot: Math.PI / 6 });
@@ -752,48 +752,86 @@ export function buildFasteners(params, kin) {
     const m4_12 = buildHexBoltMesh(4.0, 12.0, { hexRot: Math.PI / 6 });
     const m4_10 = buildHexBoltMesh(4.0, 10.0, { hexRot: Math.PI / 6 });
 
-    // 11a. 2× M4×20 Base Tie-Bracket Bolts pushed UP from underneath 01_water_sump_base rear foot sockets
-    //      into standard M4 hex nuts seating flat on top of 22d_dock_base_tie_bracket.stl!
-    tie.baseBolts.forEach((b, idx) => {
-      parts.push(makeBoltPart(
-        `ref_dock_base_bolt_${idx + 1}`,
-        `Dock-to-Sump Rear Foot Hex Bolt #${idx + 1} (M4×20)`,
-        m4_20,
-        [b.x, b.y, 1.8],
-        ROT_POS_Z,
-        [0, 20, -48]
-      ));
-      parts.push(makeNutPart(
-        `ref_dock_base_nut_${idx + 1}`,
-        `Dock-to-Sump Hex Nut #${idx + 1} (M4)`,
-        m4Nut,
-        [b.x, b.y, psu.chamberFloorZ + tie.thickZ],
-        ROT_POS_Z,
-        [0, 26, -12]
-      ));
-    });
+    // 11a–11b. Independent Rear & Rear-Right Dovetail Mount Cleat Bolts (OR legacy 22d tie bracket bolts!)
+    if (el.psuDovetailBolts && el.psuDovetailBolts.length > 0) {
+      el.psuDovetailBolts.forEach((b, idx) => {
+        parts.push(makeBoltPart(
+          `ref_psu_dovetail_bolt_${idx + 1}`,
+          `PSU Rear Dovetail Cleat Bolt #${idx + 1} (M4×12)`,
+          m4_12,
+          [b.x, psu.frontOuterY - 4.2, b.z],
+          ROT_POS_Y,
+          [0, 32, 18]
+        ));
+        parts.push(makeNutPart(
+          `ref_psu_dovetail_nut_${idx + 1}`,
+          `PSU Rear Dovetail Cleat Nut #${idx + 1} (M4)`,
+          m4Nut,
+          [b.x, psu.frontInnerY, b.z],
+          ROT_POS_Y,
+          [0, 62, 18]
+        ));
+      });
+    } else {
+      tie.baseBolts.forEach((b, idx) => {
+        parts.push(makeBoltPart(
+          `ref_dock_base_bolt_${idx + 1}`,
+          `Dock-to-Sump Rear Foot Hex Bolt #${idx + 1} (M4×20)`,
+          m4_20,
+          [b.x, b.y, 1.8],
+          ROT_POS_Z,
+          [0, 20, -48]
+        ));
+        parts.push(makeNutPart(
+          `ref_dock_base_nut_${idx + 1}`,
+          `Dock-to-Sump Hex Nut #${idx + 1} (M4)`,
+          m4Nut,
+          [b.x, b.y, psu.chamberFloorZ + tie.thickZ],
+          ROT_POS_Z,
+          [0, 26, -12]
+        ));
+      });
+      tie.dockBolts.forEach((b, idx) => {
+        parts.push(makeBoltPart(
+          `ref_dock_floor_bolt_${idx + 1}`,
+          `PSU Dock Floor Tie Bolt #${idx + 1} (M4×16)`,
+          m4_16,
+          [b.x, b.y, psu.chamberFloorZ + tie.thickZ],
+          ROT_NEG_Z,
+          [0, 48, 12]
+        ));
+        parts.push(makeNutPart(
+          `ref_dock_floor_nut_${idx + 1}`,
+          `PSU Dock Floor Tie Nut #${idx + 1} (M4)`,
+          m4Nut,
+          [b.x, b.y, 2.2],
+          ROT_POS_Z,
+          [0, 48, -36]
+        ));
+      });
+    }
+    if (el.pwmDovetailBolts && el.pwmDovetailBolts.length > 0) {
+      el.pwmDovetailBolts.forEach((b, idx) => {
+        parts.push(makeBoltPart(
+          `ref_pwm_dovetail_bolt_${idx + 1}`,
+          `PWM Side Dovetail Cleat Bolt #${idx + 1} (M4×12)`,
+          m4_12,
+          [pwm.innerWallX - 4.0, b.y, b.z],
+          ROT_POS_X,
+          [42, 16, 18]
+        ));
+        parts.push(makeNutPart(
+          `ref_pwm_dovetail_nut_${idx + 1}`,
+          `PWM Side Dovetail Cleat Nut #${idx + 1} (M4)`,
+          m4Nut,
+          [pwm.cavMinX, b.y, b.z],
+          ROT_POS_X,
+          [72, 16, 18]
+        ));
+      });
+    }
 
-    // 11b. 2× M4×16 Floor-Lock Bolts clamping 22d_dock_base_tie_bracket onto 22a's Z=10.5 mm dry floor
-    tie.dockBolts.forEach((b, idx) => {
-      parts.push(makeBoltPart(
-        `ref_dock_floor_bolt_${idx + 1}`,
-        `PSU Dock Floor Tie Bolt #${idx + 1} (M4×16)`,
-        m4_16,
-        [b.x, b.y, psu.chamberFloorZ + tie.thickZ],
-        ROT_NEG_Z,
-        [0, 48, 12]
-      ));
-      parts.push(makeNutPart(
-        `ref_dock_floor_nut_${idx + 1}`,
-        `PSU Dock Floor Tie Nut #${idx + 1} (M4)`,
-        m4Nut,
-        [b.x, b.y, 2.2],
-        ROT_POS_Z,
-        [0, 48, -36]
-      ));
-    });
-
-    // 11c. 3-Point Triangulated M4×14 Interlock Bolts joining 23a_pwm_control_pod to 22a_psu_backpack_housing
+    // 11c. Optional Lower M4×14 Interlock Bolts (and legacy upper firewall ear bolt only if rear dovetail disabled)
     el.joinLowerBoltsX.forEach((b, idx) => {
       parts.push(makeBoltPart(
         `ref_dock_join_x_bolt_${idx + 1}`,
@@ -812,22 +850,24 @@ export function buildFasteners(params, kin) {
         [-6, 40, 0]
       ));
     });
-    parts.push(makeBoltPart(
-      'ref_dock_join_upper_bolt',
-      'PSU-to-PWM Upper Firewall Ear Bolt (M4×14)',
-      m4_14,
-      [el.joinUpperBoltY.x, psu.frontInnerY, el.joinUpperBoltY.z],
-      ROT_NEG_Y,
-      [34, 68, 0]
-    ));
-    parts.push(makeNutPart(
-      'ref_dock_join_upper_nut',
-      'PSU-to-PWM Upper Firewall Ear Nut (M4)',
-      m4Nut,
-      [el.joinUpperBoltY.x, psu.frontOuterY - 7.5, el.joinUpperBoltY.z],
-      ROT_POS_Y,
-      [34, 34, 0]
-    ));
+    if (!(el.psuDovetailBolts && el.psuDovetailBolts.length > 0)) {
+      parts.push(makeBoltPart(
+        'ref_dock_join_upper_bolt',
+        'PSU-to-PWM Upper Firewall Ear Bolt (M4×14)',
+        m4_14,
+        [el.joinUpperBoltY.x, psu.frontInnerY, el.joinUpperBoltY.z],
+        ROT_NEG_Y,
+        [34, 68, 0]
+      ));
+      parts.push(makeNutPart(
+        'ref_dock_join_upper_nut',
+        'PSU-to-PWM Upper Firewall Ear Nut (M4)',
+        m4Nut,
+        [el.joinUpperBoltY.x, psu.frontOuterY - 7.5, el.joinUpperBoltY.z],
+        ROT_POS_Y,
+        [34, 34, 0]
+      ));
+    }
 
     // 11d. 6× M4×14 Bolts + Captive Hex Nuts for 22b_psu_rear_service_cover.stl
     psu.coverBolts.forEach((b, idx) => {

@@ -952,7 +952,7 @@ export function buildMotorMount(params, kin) {
     const y0 = Math.min(kin.pDrive.y - rDrvClear, bFrontTop.y - 6.0);
     const y1 = Math.max(kin.motorY + gt.motorSlotTravel + rMotClear + 2.0, bRearTop.y + 6.0);
     // Keep bottom cleanly clear of the flush rear base top deck (Z = tableBottomZ) while enclosing BOTH
-    // the high 60T driven pulley AND the lowered motor 20T pinion cleanly!
+    // the high 60T driven pulley AND the lowered motor 20T pinion cleanly with a tapered low-profile roof!
     const z0 = Math.max(
       kin.tableBottomZ + 2.0,
       Math.min(
@@ -961,57 +961,94 @@ export function buildMotorMount(params, kin) {
         bRearBot.z - 5.5
       )
     );
-    const z1 = Math.min(
-      kin.zMotorTop - 0.6,
+    const z1Front = Math.max(
+      kin.pDrive.z + rDrvClear + 1.5,
+      bFrontTop.z + 5.8
+    );
+    const z1Rear = Math.min(
+      kin.zMotorPodTop - 0.6,
       Math.max(
-        kin.pDrive.z + rDrvClear + 1.5,
         kin.motorZ + rMotClear + 1.5,
-        gt.zMax + gt.idlerFlangeR + wallT + 1.8,
-        bRearTop.z + 5.5,
-        bFrontTop.z + 5.5
+        bRearTop.z + 5.8
       )
     );
+    const z1Mid = Math.min(
+      kin.zMotorTop - 0.8,
+      Math.max(
+        z1Rear,
+        gt.zMax + gt.idlerFlangeR + wallT + 1.8
+      )
+    );
+    const z1 = Math.max(z1Front, z1Mid, z1Rear);
 
     // Notched inner cavity leaves 3 solid full-depth perimeter mounting boss pads around
-    // bRearTop, bRearBot, and bFrontTop while clearing the 20T & 60T pulleys by >= 4.5 mm,
-    // plus a sleek 45° elevated front-bottom relief clearing 02_removable_worktable on ALL bearing presets!
+    // bRearTop, bRearBot, and bFrontTop while clearing the 20T & 60T pulleys & GT2 idler,
+    // plus a sleek 45° elevated front-bottom relief clearing 02_removable_worktable on ALL presets!
     const inY0 = y0 + wallT;
     const inY1 = y1 - wallT;
     const inZ0 = z0 + wallT;
-    const inZ1 = z1 - wallT;
+    const inZ1Front = z1Front - wallT;
+    const inZ1Mid = z1Mid - wallT;
+    const inZ1Rear = z1Rear - wallT;
     const bossPad = 5.2; // >= 3.0 mm solid wall around M4 through-bore!
     const notchRearY = Math.min(inY1 - 4.0, bRearTop.y - bossPad);
-    const notchRearTopZ = Math.min(inZ1 - 4.0, bRearTop.z - bossPad);
+    const notchRearTopZ = Math.min(inZ1Rear - 3.5, bRearTop.z - bossPad);
     const notchRearBotZ = Math.max(inZ0 + 4.0, bRearBot.z + bossPad);
     const notchFrontY = Math.max(inY0 + 4.0, bFrontTop.y + bossPad);
-    const notchFrontTopZ = Math.min(inZ1 - 4.0, bFrontTop.z - bossPad);
+    const notchFrontTopZ = Math.min(inZ1Front - 3.5, bFrontTop.z - bossPad);
 
     const zFrontBot = Math.min(kin.pDrive.z - rDrvClear - 1.5, Math.max(z0, kin.tableTopZ + 3.5));
     const yStepStart = Math.max(y0 + 14.0, kin.tableMaxY + 4.5, kin.sumpRearWallOuterY + 2.0);
     const yStepEnd = yStepStart + Math.max(8.0, zFrontBot - z0);
     const needFrontRelief = (zFrontBot > z0 + 1.0) && (yStepEnd < notchRearY - 12.0) && (zFrontBot + wallT < notchFrontTopZ - 10.0);
 
-    const outerCover = needFrontRelief
-      ? ensureCCW2D(filletPolygon2D([
-          { x: y0,         y: zFrontBot, r: 5.0 },
-          { x: yStepStart, y: zFrontBot, r: 5.0 },
-          { x: yStepEnd,   y: z0,        r: 5.0 },
-          { x: y1,         y: z0,        r: 6.0 },
-          { x: y1,         y: z1,        r: 6.0 },
-          { x: y0,         y: z1,        r: 6.0 }
-        ], 5))
-      : makeRoundedRect2D(
-          0.5 * (y0 + y1),
-          0.5 * (z0 + z1),
-          y1 - y0,
-          z1 - z0,
-          6.0,
-          6
-        );
+    // Sleek tapered upper roof following the 60T -> GT2 idler -> lowered 20T motor pod slope!
+    const useTaperedRoof = (z1Front > z1Rear + 5.0) && (notchRearY - notchFrontY > 45.0);
+    const yRoofFrontEnd = Math.max(notchFrontY + 8.0, Math.min(gt.y - gt.idlerFlangeR - 4.0, kin.pDrive.y + rDrvClear * 0.72));
+    const yRoofGt2Knee = Math.max(yRoofFrontEnd + 10.0, Math.min(notchRearY - 14.0, gt.y + gt.idlerFlangeR + 3.5));
+    const yRoofRearStart = Math.min(notchRearY - 4.0, Math.max(yRoofGt2Knee + 8.0, yRoofGt2Knee + (z1Mid - z1Rear) * 1.15));
+
+    const outerRoofPts = useTaperedRoof
+      ? [
+          { x: y1,             y: z1Rear,  r: 6.0 },
+          { x: yRoofRearStart, y: z1Rear,  r: 8.0 },
+          ...(z1Mid > z1Rear + 2.5 ? [{ x: yRoofGt2Knee, y: z1Mid, r: 8.0 }] : []),
+          ...(z1Front > z1Mid + 2.5 ? [{ x: yRoofFrontEnd, y: z1Front, r: 8.0 }] : []),
+          { x: y0,             y: z1Front, r: 6.0 }
+        ]
+      : [
+          { x: y1, y: z1, r: 6.0 },
+          { x: y0, y: z1, r: 6.0 }
+        ];
+
+    const outerCover = ensureCCW2D(filletPolygon2D([
+      ...(needFrontRelief
+        ? [
+            { x: y0,         y: zFrontBot, r: 5.0 },
+            { x: yStepStart, y: zFrontBot, r: 5.0 },
+            { x: yStepEnd,   y: z0,        r: 5.0 }
+          ]
+        : [{ x: y0, y: z0, r: 6.0 }]),
+      { x: y1, y: z0, r: 6.0 },
+      ...outerRoofPts
+    ], 5));
 
     const inZFrontBot = zFrontBot + wallT;
     const inStepStart = yStepStart + 1.4;
     const inStepEnd = yStepEnd + 1.4;
+
+    const innerRoofPts = useTaperedRoof
+      ? [
+          { x: notchRearY,              y: inZ1Rear },
+          { x: yRoofRearStart - 1.5,    y: inZ1Rear },
+          ...(z1Mid > z1Rear + 2.5 ? [{ x: yRoofGt2Knee - 1.5, y: inZ1Mid }] : []),
+          ...(z1Front > z1Mid + 2.5 ? [{ x: yRoofFrontEnd - 1.5, y: inZ1Front }] : []),
+          { x: notchFrontY,             y: inZ1Front }
+        ]
+      : [
+          { x: notchRearY,  y: z1 - wallT },
+          { x: notchFrontY, y: z1 - wallT }
+        ];
 
     const innerCavity = ensureCCW2D([
       ...(needFrontRelief
@@ -1026,15 +1063,14 @@ export function buildMotorMount(params, kin) {
       { x: inY1,        y: notchRearBotZ },
       { x: inY1,        y: notchRearTopZ },
       { x: notchRearY,  y: notchRearTopZ },
-      { x: notchRearY,  y: inZ1 },
-      { x: notchFrontY, y: inZ1 },
+      ...innerRoofPts,
       { x: notchFrontY, y: notchFrontTopZ },
       { x: inY0,        y: notchFrontTopZ }
     ]);
 
     const coverBoltHoles = kin.beltCoverBolts.map(b => makeCircle2D(b.y, b.z, kin.boltHoleR, 22));
 
-    // Align the 3 cooling vent slots along the tilted secondary GT2 belt axis (clipped cleanly inside innerCavity!)
+    // Align the 3 cooling vent slots along the tilted secondary GT2 belt axis (clipped cleanly inside tapered innerCavity!)
     const dyBelt = kin.motorY - kin.pDrive.y;
     const dzBelt = kin.motorZ - kin.pDrive.z;
     const lenBelt = Math.max(1.0, Math.hypot(dyBelt, dzBelt));
@@ -1045,7 +1081,7 @@ export function buildMotorMount(params, kin) {
     const safeY0 = Math.max(inY0 + 5.0, notchFrontY + 3.0, needFrontRelief ? (inStepEnd + 4.0) : inY0);
     const safeY1 = notchRearY - 4.5;
     const safeZ0 = inZ0 + 5.0;
-    const safeZ1 = inZ1 - 5.0;
+    const safeZ1 = Math.min(inZ1Front, inZ1Rear) - 5.0;
     const clipSegToBox = (ax, ay, bx, by, xMin, xMax, yMin, yMax) => {
       let t0 = 0, t1 = 1;
       const dx = bx - ax, dy = by - ay;
@@ -1143,24 +1179,23 @@ export function buildMotorMount(params, kin) {
     const gt2IdlerSpinRatio = kin.drivenPulleyPitchR / (gt.idlerR + 0.7);
     const gt2BoltLen = Math.max(40, Math.ceil((kin.zMotorTop - (gt.zMin + gt.blockTopH) + 9.0) / 5) * 5);
 
-    // 2b-i. Sliding Carriage Block (12a_gt2_tensioner_block.stl)
-    //       Slim 2.0 mm -X flange + flush-recessed 3.2 mm M4 hex bolt-head socket stays 100% clear of P7/P8,
-    //       plus a centered 0.8 mm M5 leadscrew thrust-seat dimple on top so the steel bolt self-centers positively!
+    // 2b-i. Flush-Recessed Sliding Carriage Block (12a_gt2_tensioner_block.stl)
+    //       2.0 mm -X retention flange nests 100% sub-flush inside 03_cframe_drive_spine's 2.3 mm recessed pocket
+    //       so 06_full_splash_shroud seals flush (0.15 mm) right behind P7/P_drive/P8 with ZERO motor spray gap!
     const gt2LeadDimpleDepth = 0.8;
     {
       const mb = new ManifoldMeshBuilder();
       const flangeT = gt.flangeT;
-      const hexD = 3.2; // Recessed cleanly into body so the 2.8 mm M4 hex head stays 100% flush inside X = spineInnerX - 2.0!
+      const hexD = 3.2; // Recessed cleanly into body so the 2.8 mm M4 hex head stays 100% inside X >= spineInnerX!
       const blockW = gt.slotW - 2 * tol;
       const blockH = gt.blockBotH + gt.blockTopH;
-      const blockThick = kin.spineThick + 0.35; // 0.35 mm proud on +X side so M4 axle clamps spacer without binding spine!
-      const totalW = flangeT + blockThick;
+      const totalW = (kin.spineOuterX + 0.35) - gt.blockStartX; // 0.35 mm proud on +X side so M4 axle clamps spacer without binding spine!
 
-      const flangeRect = makeRoundedRect2D(0, 0, blockW + gt.flangePadY * 2, blockH + 4.0, 2.0, 4);
+      const flangeRect = makeRoundedRect2D(0, 0, blockW + gt.flangePadY * 2, blockH + gt.flangePadZ * 2, 1.8, 4);
       const m4Bore = makeCircle2D(0, 0, kin.m4HoleR, 28);
       const m4Hex = makeHex2D(0, 0, kin.m4HexAF);
 
-      const wLeadLocal = kin.leadCenterX - (kin.spineInnerX - flangeT);
+      const wLeadLocal = kin.leadCenterX - gt.blockStartX;
       const wSeat0 = Math.max(hexD + 0.8, wLeadLocal - 3.0);
       const wSeat1 = Math.min(totalW - 0.8, wLeadLocal + 3.0);
       const hw = blockW * 0.5;
@@ -1229,28 +1264,28 @@ export function buildMotorMount(params, kin) {
         qty: 1,
         ...partFilamentSpec('ABS_BLACK', 'Smooth unfilled ABS slides cleanly in the ABS-GF rear spine track right next to the warm motor with zero creep.'),
         assemblyTransform: {
-          position: [kin.spineInnerX - flangeT, gt.y, gt.zActive],
+          position: [gt.blockStartX, gt.y, gt.zActive],
           rotation: SIDE_PROFILE_POS
         },
         explodedOffset: [-26, 4, 24],
-        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (4 walls, -X flange & M4 hex socket down, ZERO supports). Top 0.8 mm centered thrust-seat dimple positively locates the M5 tensioning leadscrew.'
+        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (4 walls, recessed -X flange & M4 hex socket down, ZERO supports). Nests flush inside 03_cframe_drive_spine\'s 2.3 mm pocket so 06_full_splash_shroud seals tight behind the pulleys!'
       }));
     }
 
-    // 2b-ii. Knurled M5 Top GT2 Belt Tensioner Knob (12b_gt2_tensioner_knob.stl)
-    //        Press an M5×45 hex bolt head into the top socket; threads down through the captive M5 nut
-    //        in the rear spine top bridge, pushing 12a downward into the GT2 belt as you turn clockwise!
+    // 2b-ii. Sleek Tall Knurled M5 Top GT2 Belt Tensioner Knob (12b_gt2_tensioner_knob.stl)
+    //        Slim Ø14.5 mm × 12 mm tall fluted grip stays strictly right of spineInnerX so 06_full_splash_shroud
+    //        seals flush top-to-bottom AND lifts +6.0 mm off without ever touching the GT2 knob!
     {
       const mb = new ManifoldMeshBuilder();
-      const knobH = 9.0;
+      const knobH = 12.0;
       const stemH = 3.0;
       const hexD = 4.2;
       addKnurledKnob(mb, {
         outerR: kin.fullSplashShroud.gt2KnobOuterR,
-        fluteDepth: 1.2,
-        flutes: 14,
+        fluteDepth: 0.85,
+        flutes: 12,
         height: knobH,
-        stemR: 5.8,
+        stemR: Math.min(5.5, kin.fullSplashShroud.gt2KnobOuterR - 1.1),
         stemHeight: stemH,
         boreR: 2.75,
         hexAF: 8.35,
