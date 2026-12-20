@@ -1031,10 +1031,10 @@ export function computeSawKinematics(rawParams) {
   const drivenPulleyFlangeR = drivenPulleyPitchR - 0.254 + 2.2;
   const gearRatio = p.drivenPulleyTeeth / p.motorPulleyTeeth;
 
-  // Auto-flip 20T motor pulley hub inboard on short-shaft motors (<14.5 mm, e.g. 550-DC 13 mm)
-  // while keeping >= +1.0 mm clearance past the 4.5 mm motor pilot boss and >= 3.1 mm shaft engagement in the set-screw hub!
-  const motorPulleyHubInboard = p.motorShaftLength < 14.5;
-  const beltPlaneX = spineOuterX + (motorPulleyHubInboard ? 10.9 : 7.5);
+  // Exact metal GT2 motor pulley geometry (e.g. 16.0 mm total width = 7.5 mm mounting hub + 8.5 mm toothed section!)
+  // Supports BOTH orientations cleanly by auto-aligning beltPlaneX, 60T driven pulley, spacers, shaft & belt cover:
+  //   - 'teeth-near': Toothed section inboard toward motor, 7.5 mm hub outboard (compact belt plane, lowest bearing load!)
+  //   - 'teeth-far' : 7.5 mm hub inboard toward motor, toothed section outboard (deep root shaft grip, zero chamfer risk!)
   const drivenFlangeBot = 1.6;
   const drivenBeltSlotW = p.beltWidth + 1.0;
   const drivenTopBevel = 2.2;
@@ -1043,7 +1043,48 @@ export function computeSawKinematics(rawParams) {
   const drivenBeltCenterZ = drivenFlangeBot + drivenBeltSlotW * 0.5;
   const drivenPulleyHubH = 2.6;
   const driveShaftCollarW = 7.0; // Positive M3 set-screw D-bore axial locking collar (zero CA glue!)
-  const beltCoverOuterX = beltPlaneX + (drivenPulleyBodyW - drivenBeltCenterZ) + drivenPulleyHubH + 0.05 + driveShaftCollarW + 4.8; // Clears driven pulley + M3 locking collar by >= 1.6 mm inside 3.2 mm cover wall!
+
+  const motorBossEndX = motorMountFaceX + p.motorBossLength;
+  const motorShaftEndX = motorBossEndX + p.motorShaftLength;
+  const motorPulleyHubW = p.motorPulleyHubWidth;
+  const motorPulleyToothedW = Math.max(p.beltWidth + 1.2, p.motorPulleyTotalWidth - motorPulleyHubW);
+  const motorPulleyFlangeT = Number(Math.max(0.8, Math.min(1.4, (motorPulleyToothedW - (p.beltWidth + 0.5)) * 0.5)).toFixed(2));
+  const motorPulleyBeltSlotW = Number((motorPulleyToothedW - 2 * motorPulleyFlangeT).toFixed(2));
+  const motorPulleyBeltCenterLocal = Number((motorPulleyFlangeT + motorPulleyBeltSlotW * 0.5).toFixed(3));
+  const motorPulleyHubInboard = p.motorPulleyOrientation === 'teeth-far';
+  const minBeltPlaneForDriven = spineOuterX + drivenBeltCenterZ + 1.80; // Guarantees >= 1.9 mm 08b spacer & >= 1.1 mm 12d flange!
+  const beltPlaneX = Number((motorPulleyHubInboard
+    ? Math.max(minBeltPlaneForDriven, motorBossEndX + 0.75 + motorPulleyHubW + motorPulleyBeltCenterLocal)
+    : Math.max(minBeltPlaneForDriven, motorBossEndX + 0.75 + motorPulleyBeltCenterLocal)
+  ).toFixed(2));
+  const motorPulleyMinX = motorPulleyHubInboard
+    ? (beltPlaneX - (motorPulleyToothedW - motorPulleyBeltCenterLocal) - motorPulleyHubW)
+    : (beltPlaneX - motorPulleyBeltCenterLocal);
+  const motorPulleyMaxX = motorPulleyMinX + p.motorPulleyTotalWidth;
+  const motorPulleySetScrewX = motorPulleyHubInboard
+    ? (motorPulleyMinX + motorPulleyHubW * 0.5)
+    : (motorPulleyMaxX - motorPulleyHubW * 0.5);
+  const motorPulleySpec = {
+    totalW: p.motorPulleyTotalWidth,
+    hubW: motorPulleyHubW,
+    toothedW: motorPulleyToothedW,
+    flangeT: motorPulleyFlangeT,
+    beltSlotW: motorPulleyBeltSlotW,
+    beltCenterLocal: motorPulleyBeltCenterLocal,
+    hubInboard: motorPulleyHubInboard,
+    bossEndX: motorBossEndX,
+    shaftEndX: motorShaftEndX,
+    minX: Number(motorPulleyMinX.toFixed(2)),
+    maxX: Number(motorPulleyMaxX.toFixed(2)),
+    setScrewX: Number(motorPulleySetScrewX.toFixed(2)),
+    bossClearanceMm: Number((motorPulleyMinX - motorBossEndX).toFixed(2)),
+    shaftEngagementMm: Number((Math.min(motorShaftEndX, motorPulleyMaxX) - Math.max(motorBossEndX, motorPulleyMinX)).toFixed(2)),
+    setScrewFromTipMm: Number((motorShaftEndX - motorPulleySetScrewX).toFixed(2))
+  };
+  const beltCoverOuterX = Math.max(
+    beltPlaneX + (drivenPulleyBodyW - drivenBeltCenterZ) + drivenPulleyHubH + 0.05 + driveShaftCollarW + 4.8,
+    motorPulleyMaxX + 4.8
+  ); // Clears driven 60T pulley + M3 locking collar AND metal motor pulley hub by >= 1.6 mm inside 3.2 mm cover wall!
   const shaftFlatDepth = Math.min(1.0, Math.max(0.55, p.bearingID * 0.11)); // Positive D-flat torque lock on drive shaft & both pulleys!
 
   // Dedicated GT2 Backside Idler Tensioner (uses 1× on-hand 624ZZ 4×13×5 mm bearing inside support-free 45° flanged roller!)
@@ -1098,13 +1139,34 @@ export function computeSawKinematics(rawParams) {
   const fullBayWallT = Math.max(4.0, wallT);
   const vaultNutHalfY = boltHexAF * 0.5 + 0.15;
   const vaultCornerPadX = boltHexCircumR + 1.0;
-  const rearDeckOuterMarginX = Math.max(vaultCornerPadX + fullBayWallT + 0.2, 10.8);
+  const rearDeckOuterMarginX = Math.max(vaultCornerPadX + fullBayWallT + 0.2, 9.4);
 
-  const motorCradleWidthX = 16.0;
-  const motorCradleEarOffsetX = motorCradleWidthX * 0.5 + 4.5;
-  const rawMotorCradleCenterX = motorMountFaceX - p.motorLength + 12.5;
+  // Place 11_motor_rear_cradle & 11b_motor_clamp_strap cleanly BEHIND the motor's side cooling vents (e.g. 17..25 mm from rear
+  // on the 70 mm 775 DC motor -> cradle sits at 1..15 mm from rear with +2.0 mm open air margin before the vents = 0% blockage!)
+  const motorRearX = motorMountFaceX - p.motorLength;
+  const hasMotorVents = p.motorVentWidth > 0.5 && p.motorVentFromRear >= 11.5;
+  const motorVentMinX = motorRearX + p.motorVentFromRear;
+  const motorVentMaxX = motorVentMinX + p.motorVentWidth;
+  const motorCradleWidthX = hasMotorVents
+    ? Number(Math.min(16.0, Math.max(11.0, p.motorVentFromRear - 3.0)).toFixed(1))
+    : 16.0;
+  const motorCradleEarOffsetX = motorCradleWidthX * 0.5 + 4.3;
+  const rawMotorCradleCenterX = hasMotorVents
+    ? (motorRearX + 1.0 + motorCradleWidthX * 0.5)
+    : (motorRearX + 12.5);
   const maxMotorCradleCenterX = spineInnerX - p.slidingClearance - motorCradleEarOffsetX - vaultCornerPadX - 2.8;
   const clampedMotorCradleCenterX = Math.min(rawMotorCradleCenterX, maxMotorCradleCenterX);
+  const motorVentSpec = {
+    enabled: hasMotorVents,
+    motorRearX: Number(motorRearX.toFixed(2)),
+    ventMinX: Number(motorVentMinX.toFixed(2)),
+    ventMaxX: Number(motorVentMaxX.toFixed(2)),
+    cradleMinX: Number((clampedMotorCradleCenterX - motorCradleWidthX * 0.5).toFixed(2)),
+    cradleMaxX: Number((clampedMotorCradleCenterX + motorCradleWidthX * 0.5).toFixed(2)),
+    cradleVentClearanceMm: hasMotorVents
+      ? Number((motorVentMinX - (clampedMotorCradleCenterX + motorCradleWidthX * 0.5)).toFixed(2))
+      : null
+  };
   const minDeckBoltX = clampedMotorCradleCenterX - motorCradleEarOffsetX;
   const motorCradleBoltOffsetY = p.motorOD * 0.5 + 6.8;
   const cradleLipOutYEst = motorCradleBoltOffsetY + (boltHexAF * 0.5 + 0.15) + 0.5 + 1.3 + p.slidingClearance + 2.4;
@@ -1120,8 +1182,8 @@ export function computeSawKinematics(rawParams) {
     beltRearAtDeckY = p3.y + tClimb * (p8.y - p3.y) + idlerBeltFlangeR;
   }
   const sumpInnerMaxY = Math.ceil(Math.max(p3.y + idlerBeltFlangeR + 4.5, beltRearAtDeckY + 4.5));
-  const sumpRearWallOuterY = sumpInnerMaxY + Math.max(4.5, wallT + 0.5);
-  const spineSlotMinY = sumpRearWallOuterY + 5.0; // >= 10.5 mm waterproof solid wall from wet sump!
+  const sumpRearWallOuterY = sumpInnerMaxY + Math.max(5.0, wallT + 1.0);
+  const spineSlotMinY = sumpRearWallOuterY + 4.5; // >= 9.5 mm waterproof solid wall + rear glue seam ahead of C-frame mortises!
   const leftSlotMinY = spineSlotMinY;
   const cradleBodyOverlapsLeftBridgeX = (clampedMotorCradleCenterX + motorCradleWidthX * 0.5) > (leftBridgeOuterX - 1.5);
   const cradleEarOverlapsLeftBridgeX = (clampedMotorCradleCenterX + motorCradleEarOffsetX + 4.5) > (leftBridgeOuterX - 1.5);
@@ -1329,27 +1391,49 @@ export function computeSawKinematics(rawParams) {
     engaged: secondaryBelt.engaged
   };
 
-  // 8. Monolithic 100% Support-Free Waterproof Water Sump (Stepped Compact Front Tub + 45° Corbelled Wings)
+  // 8. Monolithic 100% Support-Free Waterproof Water Sump (Parameterized Width & Front-Extended Depth!)
   //    & Integrated Rear Mortise Chassis (Dual-Chamber 43° Lightening Vault + Raised Sump Drip Dams + Baffle Slot!)
-  // Compact symmetric front wet sump tub (saves ~550 g PETG vs carrying the full rear motor width forward!)
-  const sumpInnerMinX = -Math.max(29.0, Math.abs(leftBridgeOuterX) + 14.5);
-  const sumpInnerMaxX = spineOuterX + 4.7; // Lower jaw of C-Frame dips cleanly inside seamless wet tub (4.9 mm right wet wall!)
-  const sumpLeftOuterX = Math.floor((sumpInnerMinX - Math.max(4.5, wallT)) * 2) / 2; // Symmetric ~-33.5 mm wet tub wall!
+  const minSumpInnerMinX = -Math.max(29.0, Math.abs(leftBridgeOuterX) + 14.5);
+  const minSumpInnerMaxX = spineOuterX + 4.7; // Lower jaw of C-Frame dips cleanly inside seamless wet tub!
+  const minSumpLeftOuterX = Math.floor((minSumpInnerMinX - Math.max(4.5, wallT)) * 2) / 2;
+  const minSumpRightOuterX = Math.ceil(Math.max(
+    minSumpInnerMaxX + wallT,
+    spineOuterX + p.slidingClearance + 9.25
+  ) * 2) / 2;
+  const minSumpOuterW = minSumpRightOuterX - minSumpLeftOuterX;
+  const extraSumpW = Math.max(0, p.sumpWidth - minSumpOuterW);
+  // Distribute extra user width symmetrically around blade plane (keeping crisp 0.5 mm rounding!)
+  const extraLeftW = extraSumpW <= 0.55
+    ? Number(extraSumpW.toFixed(2))
+    : Number((Math.round(extraSumpW * 0.5 * 2) / 2).toFixed(2));
+  const extraRightW = Number(Math.max(0, extraSumpW - extraLeftW).toFixed(2));
+  const sumpLeftOuterX = Number((minSumpLeftOuterX - extraLeftW).toFixed(2));
+  const sumpRightOuterX = Number((minSumpRightOuterX + extraRightW).toFixed(2));
+  const sumpInnerMinX = Number((minSumpInnerMinX - extraLeftW).toFixed(2));
+  const sumpInnerMaxX = Number((minSumpInnerMaxX + extraRightW).toFixed(2));
   const rearChassisLeftX = Math.floor(Math.min(
     sumpLeftOuterX,
     motorMountFaceX - p.motorLength - 5.5,
     minDeckBoltX - rearDeckOuterMarginX
   ) * 2) / 2;
-  const sumpRightOuterX = Math.ceil(Math.max(
-    sumpInnerMaxX + wallT,
-    spineOuterX + p.slidingClearance + 9.25
-  ) * 2) / 2;
 
-  const sumpInnerMinY = Math.floor(Math.min(
+  // Front-extended water bath depth (all added depth extends FORWARD ahead of the cutting blade to catch splash!)
+  const splitTenonDepthPre = 7.0;
+  const maxBaseBedSpanPre = Math.max(p.bedWidth, p.bedDepth) - 6.0;
+  const maxReachFrontYPre = Math.ceil((sumpRearWallOuterY + splitTenonDepthPre) - maxBaseBedSpanPre + 0.9);
+  const minSumpInnerMinY = Math.floor(Math.min(
     p1.y - idlerBeltPulleyR - primaryBeltT - 2.2,
     pinchLowBridgeFrontY - 5.5
   ));
-  const sumpOuterMinY = sumpInnerMinY - wallT;
+  const minSumpOuterMinY = minSumpInnerMinY - wallT;
+  const desiredSumpOuterMinY = Math.round(sumpRearWallOuterY - p.sumpDepth);
+  const sumpOuterMinY = Math.max(maxReachFrontYPre, Math.min(minSumpOuterMinY, desiredSumpOuterMinY));
+  const sumpInnerMinY = sumpOuterMinY + wallT;
+  const sumpOuterWidthMm = Number((sumpRightOuterX - sumpLeftOuterX).toFixed(1));
+  const sumpOuterDepthMm = Number((sumpRearWallOuterY - sumpOuterMinY).toFixed(1));
+  const sumpInnerWidthMm = Number((sumpInnerMaxX - sumpInnerMinX).toFixed(1));
+  const sumpInnerDepthMm = Number((sumpInnerMaxY - sumpInnerMinY).toFixed(1));
+  const sumpFrontAheadBladeMm = Number((frontCutY - sumpInnerMinY).toFixed(1));
 
   // Ensure rear chassis extends far enough behind lowered motor to maintain >= 4.8 mm solid spine web
   // around the lower-rear belt-cover mounting bolt (which clamps at tableBottomZ + 7.5 mm)!
@@ -1403,7 +1487,8 @@ export function computeSawKinematics(rawParams) {
 
   // 9. Parametric Worktable Envelope (User-Adjustable Front-to-Back Depth w/ Adaptive Tapered Cantilever Beams & Rear 45° Slot-In Mount!),
   //    Integral Corbelled Support Wings, Sloped Sump Interior Floor, 3-Station Universal 45° Vertical Dovetail Rails, & 45° Throat Insert
-  const tableHalfW = Math.max(p.tableWidth * 0.5, Math.abs(sumpLeftOuterX) + 32.0, sumpRightOuterX + 32.0);
+  // Guarantee >= 36 mm lateral worktable overhang past wider water baths so twin rear wing catch pockets always stay intact!
+  const tableHalfW = Math.max(p.tableWidth * 0.5, Math.abs(sumpLeftOuterX) + 36.0, sumpRightOuterX + 36.0);
   // Rear edge of worktable stops cleanly in front of the rear ring blade & belt spine!
   const tableMaxY = Math.floor(rearCutY - 6.5);
   // Front edge extends per `p.tableDepth` (clamped only against the front water sump rim so the front locating skirt always fits!)
@@ -1505,10 +1590,81 @@ export function computeSawKinematics(rawParams) {
     railH: sideRailH,
     podLenY: 56.0
   };
-  // Station 2 (Rear-Right Side Rail) & Station 3 (Elongated Rear Back-Wall PSU Rail) finalized right after mortise cross-bolts!
-  const rearDovetailMaxZ = Math.min(railWingBotEst - 2.0, sideRailZRailBot + 50.0); // Elongated up to 50 mm tall (2.5× side rail)!
-  const rearDovetailFitsBed = ((rearChassisOuterY + sideRailDepth) - (sumpOuterMinY - 0.9)) <= Math.max(p.bedWidth, p.bedDepth);
-  const rearBackCenterX = Number((0.5 * (rearChassisLeftX + sumpRightOuterX)).toFixed(2));
+  // Station 2 (Rear-Right Side Rail on 01_water_sump_base) & Station 3 (Elongated Rear Back-Wall PSU Rail on 01b_rear_chassis_base)!
+  // Two-Piece Split Anti-Tip Base Geometry (keeps 100% of wet water bath unbroken while slotting rear motor chassis via twin 45° dovetails
+  // so 01_water_sump_base extends forward as far as the printer bed allows — virtually eliminating forward tipping!):
+  const splitSeamY = sumpRearWallOuterY;
+  const splitGlueGapY = 0.12;
+  const splitRearStartY = splitSeamY + splitGlueGapY;
+  const splitTenonDepth = 7.0;
+  const splitSlotDepth = splitTenonDepth + p.slidingClearance;
+  const splitNeckHalfX = 5.5;
+  const splitUndercut = 3.5; // Exact 0.50 X/Y cheek flare slope over 7.0 mm depth
+  const splitHeadHalfX = splitNeckHalfX + splitUndercut;
+  const splitCheekSlope = splitUndercut / splitTenonDepth;
+  const splitSlotNeckHalfX = Number((splitNeckHalfX + splitCheekSlope * splitGlueGapY + p.slidingClearance).toFixed(3));
+  const splitSlotHeadHalfX = Number((splitSlotNeckHalfX + splitCheekSlope * splitSlotDepth).toFixed(3));
+  const splitSpanW = sumpRightOuterX - sumpLeftOuterX;
+  const splitMidX = 0.5 * (sumpLeftOuterX + sumpRightOuterX);
+  const splitOffsetX = Math.min(splitSpanW * 0.27, splitSpanW * 0.5 - splitSlotHeadHalfX - 5.2);
+  const splitTenonXs = [
+    Number((splitMidX - splitOffsetX).toFixed(2)),
+    Number((splitMidX + splitOffsetX).toFixed(2))
+  ];
+  const zSlotFloorRef = tableBottomZ - 34.0;
+  const splitStage1Rise = Math.ceil((splitSlotHeadHalfX - splitSlotNeckHalfX) * 1.06 * 10) / 10;
+  const splitStage2Rise = Math.ceil(splitSlotDepth * 1.05 * 10) / 10;
+  const splitSlotRoofTopZ = zSlotFloorRef - 1.2;
+  const splitSlotRoofMidZ = splitSlotRoofTopZ - splitStage2Rise;
+  const splitSlotRoofBotZ = splitSlotRoofMidZ - splitStage1Rise;
+  // Finish entire 2-stage male tenon lead-in taper strictly BELOW splitSlotRoofBotZ (+0.8 mm glue overflow pocket & 0.00 mm3 collision!)
+  const splitTenonTipTopZ = splitSlotRoofBotZ - 0.8;
+  const splitTenonMidZ = splitTenonTipTopZ - 3.5;
+  const splitTenonStraightTopZ = splitTenonMidZ - 3.5;
+
+  const splitRearTipY = splitSeamY + splitTenonDepth;
+  const maxBaseBedSpan = maxBaseBedSpanPre; // 334 mm usable length on 340 mm H2S bed!
+  const maxReachFrontY = maxReachFrontYPre;
+  const targetFrontBaseY = Math.max(tableMinY + 9.0, maxReachFrontY);
+  const hasFrontBaseExt = (sumpOuterMinY - targetFrontBaseY) >= 24.0;
+  const frontBaseMinY = hasFrontBaseExt ? targetFrontBaseY : sumpOuterMinY;
+  const baseSplit = {
+    enabled: true,
+    seamY: splitSeamY,
+    glueGapY: splitGlueGapY,
+    rearStartY: splitRearStartY,
+    tenonDepth: splitTenonDepth,
+    slotDepth: splitSlotDepth,
+    neckHalfX: splitNeckHalfX,
+    undercut: splitUndercut,
+    headHalfX: splitHeadHalfX,
+    slotNeckHalfX: splitSlotNeckHalfX,
+    slotHeadHalfX: splitSlotHeadHalfX,
+    tenonXs: splitTenonXs,
+    slotRoofBotZ: splitSlotRoofBotZ,
+    slotRoofMidZ: splitSlotRoofMidZ,
+    slotRoofTopZ: splitSlotRoofTopZ,
+    tenonStraightTopZ: splitTenonStraightTopZ,
+    tenonMidZ: splitTenonMidZ,
+    tenonTipTopZ: splitTenonTipTopZ,
+    rearTipY: splitRearTipY,
+    hasFrontBaseExt,
+    frontBaseMinY,
+    frontExtMm: Math.max(0, sumpOuterMinY - frontBaseMinY)
+  };
+
+  const rearDovetailMaxZ = Math.min(railWingBotEst - 2.0, splitSlotRoofBotZ - 0.5, sideRailZRailBot + 50.0);
+  const rearDovetailFitsBed = ((rearChassisOuterY + sideRailDepth) - splitRearStartY) <= Math.max(p.bedWidth, p.bedDepth);
+  const psuMinXEst = (Math.max(sumpRightOuterX + 11.5, tableWings.rightX - 11.0) + 1.0) - (p.psuWidth + 1.2 + 7.2);
+  const rawRearBackCenterX = 0.5 * (rearChassisLeftX + sumpRightOuterX);
+  const rearBackCenterX = Number(Math.min(
+    sumpRightOuterX - sideRailHeadHalfY - 6.5,
+    Math.max(
+      rearChassisLeftX + sideRailHeadHalfY + 6.5,
+      p.includeElectronicsBay ? (psuMinXEst + 38.5) : -1e9,
+      rawRearBackCenterX
+    )
+  ).toFixed(2));
   const rearAccessoryRail = {
     enabled: rearDovetailFitsBed && (rearDovetailMaxZ - sideRailZRailBot >= 28.0) && ((sumpRightOuterX - rearChassisLeftX) >= (sideRailHeadHalfY * 2 + 16.0)),
     wallY: rearChassisOuterY,
@@ -1655,10 +1811,12 @@ export function computeSawKinematics(rawParams) {
   const spineCrossBoltLen = Math.ceil(((sumpRightOuterX - (spineNutX1 - boltNutH)) + 2.5) / 5) * 5;
   const spineTipX0 = Math.max(leftSlotX1 + 2.5, Math.min(spineNutX0 - tipClearD, sumpRightOuterX - spineCrossBoltLen - 1.2));
 
-  // Support-free 48° corbelled bottom lightening cavity under rear chassis (tapers to <= 8 mm bridged apex — ZERO supports!)
+  // Support-free 48° corbelled bottom lightening cavity under separate 01b_rear_chassis_base (strictly behind twin female dovetail slots!)
+  const rearLeftStepEndY = splitRearStartY + Math.max(8.0, (sumpLeftOuterX - rearChassisLeftX) * 0.72);
   const fullBayMinX = rearChassisLeftX + fullBayWallT;
   const fullBayMaxX = sumpRightOuterX - fullBayWallT;
-  const fullBayMinY = sumpRearWallOuterY + 1.0;
+  const fullBayMinY = Math.max(splitRearStartY + splitSlotDepth + 4.2, rearLeftStepEndY + 2.0);
+  const rightBayMinY = splitRearStartY + splitSlotDepth + 4.2;
   const fullBayMaxY = rearChassisOuterY - fullBayWallT;
 
   const rearDeckMinY = sumpRearWallOuterY + 1.5;
@@ -1688,21 +1846,11 @@ export function computeSawKinematics(rawParams) {
   );
   const yLeftFootRear = Math.min(maxLeftFootForCradleY, Math.max(leftSlotMaxY + 0.8, Math.min(maxLeftFootForShroudY, leftSlotMaxY + 1.0)));
 
-  // Layer 1 Splash Defense: Full-Width 4.0 mm Raised Waterproof Sump-Rim Drip Dams (Left Wing & Right Rim)
-  // + Integral Forward-Sloping Rear Sump-Return Drain Ramp in the center wet-belt channel (0° overhang!)
-  // Catches 100% of water draining off the inside rear wall of 06_full_splash_shroud.stl and funnels it straight back into the wet sump!
+  // Layer 1 Splash Defense: Full-Width 4.0 mm Raised Waterproof Sump-Rim Drip Dams (on 01_water_sump_base ahead of glue seam)
+  // + Integral Forward-Sloping Rear Sump-Return Drain Ramp spanning cleanly across the glue seam back into the wet sump!
   const damYMin = sumpInnerMaxY + 0.9;
-  const damYMax = sumpRearWallOuterY - 0.6;
-  const yStep1Ref = sumpRearWallOuterY;
-  const yStep0Ref = Math.max(tableWings.maxY + 6.0, yStep1Ref - Math.max(8.0, sumpLeftOuterX - rearChassisLeftX));
-  let xOuterLeftAtDam = sumpLeftOuterX;
-  if (rearChassisLeftX < sumpLeftOuterX - 0.5 && yStep1Ref > yStep0Ref + 0.5) {
-    if (damYMin >= yStep1Ref) xOuterLeftAtDam = rearChassisLeftX;
-    else if (damYMin > yStep0Ref) {
-      xOuterLeftAtDam = sumpLeftOuterX + ((damYMin - yStep0Ref) / (yStep1Ref - yStep0Ref)) * (rearChassisLeftX - sumpLeftOuterX);
-    }
-  }
-  const leftDamX0 = xOuterLeftAtDam + 2.5;
+  const damYMax = splitSeamY - 0.5;
+  const leftDamX0 = sumpLeftOuterX + 2.5;
   const leftDamX1 = leftBridgeOuterX - 0.8;
   const rightDamX0 = spineOuterX + 0.8;
   const rightDamX1 = sumpRightOuterX - 1.5;
@@ -1857,15 +2005,14 @@ export function computeSawKinematics(rawParams) {
     }
   ];
 
-  // Station 2: Rear-Right Side Universal 45° Vertical Dovetail Rail (identical 24 -> 35 mm × 5.5 mm standard!)
-  // Centered cleanly in the open flat zone between the rear worktable wing (tableWings.maxY) & first cross-bolt (b0y - chHW)!
+  // Station 2: Rear-Right Side Universal 45° Vertical Dovetail Rail (100% on 01_water_sump_base ahead of glue seam!)
   const rearSideClearMinY = tableWings.maxY + 4.0 + sideRailHeadHalfY + 2.5;
-  const rearSideClearMaxY = (b0y - chHW) - sideRailHeadHalfY - 2.5;
+  const rearSideClearMaxY = Math.min((b0y - chHW) - sideRailHeadHalfY - 2.5, splitSeamY - sideRailHeadHalfY - 4.0);
   const rearSideCenterY = Math.round(0.5 * (rearSideClearMinY + rearSideClearMaxY));
   const rearSideAccessoryRail = {
     enabled: sideAccessoryRail.enabled && (rearSideClearMaxY >= rearSideClearMinY - 1.0),
     wallX: sumpRightOuterX,
-    centerY: Math.max(tableWings.maxY + sideRailHeadHalfY + 3.0, Math.min((b0y - chHW) - sideRailHeadHalfY - 2.0, rearSideCenterY)),
+    centerY: Math.max(tableWings.maxY + sideRailHeadHalfY + 3.0, Math.min(rearSideClearMaxY, rearSideCenterY)),
     neckHalfY: sideRailNeckHalfY,
     headHalfY: sideRailHeadHalfY,
     depth: sideRailDepth,
@@ -1925,6 +2072,7 @@ export function computeSawKinematics(rawParams) {
     minX: fullBayMinX,
     maxX: fullBayMaxX,
     minY: fullBayMinY,
+    rightMinY: rightBayMinY,
     maxY: fullBayMaxY,
     cornerR: 4.0,
     vaultMinX,
@@ -2430,11 +2578,11 @@ export function computeSawKinematics(rawParams) {
     leftBridgeInnerX, leftBridgeWall, leftBridgeThick, leftBridgeOuterX, leftBridgeDriveOuterX, leftBridgeDrivePocketD, leftBridgeDriveSnapMetrics,
     axleHeadSeatX, axleNutSeatX,
     motorPulleyPitchR, motorPulleyFlangeR, drivenPulleyPitchR, drivenPulleyFlangeR, gearRatio,
-    motorPulleyHubInboard, beltPlaneX, drivenFlangeBot, drivenBeltSlotW, drivenTopBevel, drivenTopRim, drivenPulleyBodyW, drivenBeltCenterZ, drivenPulleyHubH, driveShaftCollarW, beltCoverOuterX, shaftFlatDepth, motorBeltLengthMm, motorBeltCenterDist, motorY, motorZ,
+    motorPulleyHubInboard, motorPulleySpec, motorVentSpec, beltPlaneX, drivenFlangeBot, drivenBeltSlotW, drivenTopBevel, drivenTopRim, drivenPulleyBodyW, drivenBeltCenterZ, drivenPulleyHubH, driveShaftCollarW, beltCoverOuterX, shaftFlatDepth, motorBeltLengthMm, motorBeltCenterDist, motorY, motorZ,
     secondaryBelt, gt2Tensioner,
     wallT, sumpInnerMinX, sumpInnerMaxX, sumpLeftOuterX, rearChassisLeftX, sumpRightOuterX,
     sumpInnerMinY, sumpOuterMinY, sumpInnerMaxY, sumpRearWallOuterY, rearChassisOuterY,
-    drainPort, sumpCradle, sumpFloorSlope, sideAccessoryRail, rearSideAccessoryRail, rearAccessoryRail, worktableRearSlots, tableWings, rearAccessBay, rearSumpDams, fullSplashShroud,
+    drainPort, sumpCradle, sumpFloorSlope, baseSplit, sideAccessoryRail, rearSideAccessoryRail, rearAccessoryRail, worktableRearSlots, tableWings, rearAccessBay, rearSumpDams, fullSplashShroud,
     cframeTopZ, zMotorTop, zMotorPodTop, cframeRearY, rearDeckMinY, yBridgeRear,
     cframeMortise, motorCradle, stabStemWidth, stabShoulderDepth, stabClampOuterX,
     bearingPocketR, shaftClearanceR, shaftSnugR, driveShaftUndersize, printedDriveShaftR, boltHoleR, boltHexAF,
@@ -2471,11 +2619,16 @@ export function computeSawKinematics(rawParams) {
         beltCoverOuterX - rearChassisLeftX,
         p.includeElectronicsBay ? (pwmOuterMaxX - Math.min(-tableHalfW, psuOuterMinX)) : 0
       ),
-      overallDepthMm: (p.includeElectronicsBay ? psuCoverOuterY : rearChassisOuterY) - tableMinY,
+      overallDepthMm: (p.includeElectronicsBay ? psuCoverOuterY : rearChassisOuterY) - Math.min(tableMinY, frontBaseMinY - 0.9),
       overallHeightMm: Math.max(cframeTopZ + 29.0, p.includeElectronicsBay ? psuRoofOuterZ + 4.0 : 0),
       tableWidthMm: tableHalfW * 2,
       tableDepthMm,
-      tableFrontReachMm
+      tableFrontReachMm,
+      sumpOuterWidthMm,
+      sumpOuterDepthMm,
+      sumpInnerWidthMm,
+      sumpInnerDepthMm,
+      sumpFrontAheadBladeMm
     },
     warnings
   };
@@ -2540,7 +2693,7 @@ function buildSawHardwareBom(params, kin, parts, validation) {
   const hardwareBom = [
     { qty: 1, item: `Diamond Ring Blade — Ø${params.bladeOD.toFixed(1)} × ${params.bladeThickness.toFixed(2)}×${params.bladeRadialHeight.toFixed(2)} mm (${params.bladeProfile || 'round'}, 100% open center!)` },
     { qty: 1, item: `Flipped GT2-1140mm Primary C-Loop Drive Belt (1140mm GT-2, ${params.primaryBeltWidth} mm wide, ${kin.primaryBeltPitch} mm pitch, blade slit on TOOTHED side!) — fits ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)} mm loop; exterior ${m.primaryDriveTeeth}T P_drive engages ${m.primaryDriveWrapDeg.toFixed(0)}° / ~${m.primaryDriveEngagedTeeth} teeth via twin smooth omega-wrap idlers P7 & P8!` },
-    { qty: 1, item: `${params.motorName} Motor (Ø${params.motorOD} × ${params.motorLength} mm, mounted high & dry +${m.motorAboveWaterMm.toFixed(0)} mm above waterline!)` },
+    { qty: 1, item: `${params.motorName} Motor (Ø${params.motorOD} × ${params.motorLength} mm body, M${Math.round(params.motorMountBolt)}×${params.motorMountPitch} mm mount, +${params.motorBossLength} mm Ø${params.motorBossOD} boss, +${params.motorShaftLength} mm Ø${params.motorShaftOD} shaft; mounted high & dry +${m.motorAboveWaterMm.toFixed(0)} mm above waterline w/ rear side vents 100% unobstructed!)` },
     ...(params.includeElectronicsBay
       ? [
           { qty: 1, item: `Henxlco AC 100–240V to DC 24V 10A 240W Switching Power Supply (Amazon B083QLZXPX, ${params.psuLength.toFixed(0)} × ${params.psuWidth.toFixed(0)} × ${params.psuHeight.toFixed(0)} mm — VERIFY side switch is set to 110V before powering on!)` },
@@ -2551,7 +2704,7 @@ function buildSawHardwareBom(params, kin, parts, validation) {
           { qty: 1, item: `16AWG Silicone Stranded Hookup Wire (Red/Black, ~1.5 m — PSU +V/-V through 30A inline fuse to PWM P+/P-, and PWM M+/M- up rear corridor to 775 motor; always plug into a GFCI-protected outlet!)` }
         ]
       : [{ qty: 1, item: `12V–24V DC PWM Speed Controller & Power Supply (5A–10A)` }]),
-    { qty: 1, item: `GT2 ${params.motorPulleyTeeth}T Aluminum Motor Pulley (Ø${params.motorShaftOD} mm bore, ${params.beltWidth} mm belt — B07JKT5BZQ compatible${kin.motorPulleyHubInboard ? '; mount set-screw hub INBOARD toward motor for short shaft!' : ''})` },
+    { qty: 1, item: `GT2 ${params.motorPulleyTeeth}T Metal Motor Pulley (Ø${params.motorShaftOD} mm bore, ${params.motorPulleyTotalWidth.toFixed(1)} mm total width / ${params.motorPulleyHubWidth.toFixed(1)} mm hub — mounted ${kin.motorPulleyHubInboard ? 'HUB INBOARD (teeth far from motor, deep root shaft grip)' : 'TEETH NEAR MOTOR (hub outboard, compact belt plane)'}, teeth aligned dead-center on X=${kin.beltPlaneX.toFixed(1)} mm!)` },
     { qty: 1, item: `GT2-${kin.motorBeltLengthMm}mm Closed-Loop Secondary Timing Belt (${params.beltWidth} mm wide; fits ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)} mm via GT2 top knob + ±${kin.gt2Tensioner.motorSlotTravel} mm motor slots!)` },
     { qty: 11, item: `${params.bearingName} Bearings (2× right spine + 1× left bridge outboard P_drive + 6× dry idlers P1/P4–P8 + 2× submerged sump idlers P2/P3 — use Stainless 440C / Hybrid Ceramic 2RS or marine-grease packed for P2 & P3!)` },
     { qty: total624Qty, item: `624ZZ Bearings (4 × 13 × 5 mm, On-Hand Kit — ${pinchQty}× front pinch guides + ${kin.vGuideStations.length}× inside V-guides G1–G4 [all raised +7.7 mm above static waterline!] + 1× Secondary GT2 Tensioner Idler)` },
@@ -2702,7 +2855,7 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
       `  * ${f.spec.label.padEnd(32)} ~${String(f.grams).padStart(4)} g (${String(f.count).padStart(2)} parts) — ${f.spec.printTip}`
     ),
     '  * Layer Height:           0.20 mm structural / 0.16 mm for ABS gears, idlers, TPU V-tires & Board 9 Snap-Fit Gauge',
-    '  * Supports:               ZERO SUPPORTS ON ANY PART IN THE ENTIRE RING SAW (100% support-free, including 01_water_sump_base.stl via its 48° vaulted underside motor-bolt access bay and bridged anti-rotation nut ceiling!).',
+    '  * Supports:               ZERO SUPPORTS ON ANY PART IN THE ENTIRE RING SAW (100% support-free, including both halves of the split anti-tip base: 01_water_sump_base.stl with its extended front piers & twin 45° rear dovetails, and 01b_rear_chassis_base.stl with its 2-stage <=44° self-closing female glue slots & 43° vaulted underside motor-bolt access bay!).',
     `  * Calibration First:      Print Board 9 (Bearing Snap-Fit Gauge) in ABS Black (40101) & TPU 95A HF (51200) plus Boards 1–8 in calibration/ before printing full plates.`,
     '',
     'MODULAR CALIBRATION BOARDS & STRUCTURAL TEST KITS (calibration/):',
@@ -2724,6 +2877,7 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     ...hardwareBom.map(h => `  - [${h.qty}x] ${h.item}`),
     '',
     'ASSEMBLY SEQUENCE:',
+    '  0. BOND TWO-PIECE ANTI-TIP BASE: Dry-fit 01b_rear_chassis_base.stl straight DOWN (-Z) onto the twin 45° vertical dovetail glue tenons on the rear of monolithic waterproof 01_water_sump_base.stl until both halves sit dead-flush on a flat surface (Z=0). Apply PETG-safe 2-part epoxy, SCIGRIP 16, or medium CA glue across the twin dovetail cheeks and flat bulkhead seam, slide 01b straight down until fully seated, wipe squeeze-out along the rear sump-return ramp, and let cure (water bath stays 100% seamless & unbroken with ZERO glue touching water!).',
     '  1. Press 2× bearings into 03_cframe_drive_spine.stl and 1× outboard bearing into 03b_cframe_left_bridge.stl (P_drive), 1× bearing into each of the 8 smooth flanged belt idler pulleys (09a..09h: P1–P8), 1× 624ZZ into each of the 4 support-free TPU V-groove guard rollers (17a..17d), and 1× 624ZZ into 12c_gt2_tensioner_idler.stl.',
     '  2. Assemble BOTH adjustable tensioners into 03_cframe_drive_spine.stl:',
     '       a) Primary C-Belt Tensioner (P5): Drop an M5×60 hex bolt head into the side T-pocket of 04_upper_tensioner_block.stl (stud pointing UP), slide the block into the upper arch slot from the +X side guiding the stud through the top bridge, add an M5 washer, press an M5 hex nut into the tall enclosed ABS 05_tensioner_knob.stl, and spin the knob onto the stud (turn CW to pull P5 UP — stud stays 100% hidden inside the grip across normal tension!).',
@@ -2734,21 +2888,21 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
       ? `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X captive hex pockets of 03_cframe_drive_spine.stl and stack all 8 smooth belt idlers (P1–P4, P5 on 04_upper_tensioner_block.stl, P6, and rear omega-wrap idlers P7 & P8) with stepped Ø${params.bearingID}→M${Math.round(idlerDia)} bushings (10a_*) + left spacers (10b_*), drive left spacer (07b), 4× support-free V-guide rollers (17a..d + 18a..h spacers), and the two main L-channel belt guide rails (19a, 19c) from the open -X side.`
       : `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X captive hex pockets of 03_cframe_drive_spine.stl and stack all 8 smooth belt idlers (P1–P8) with right/left inner-race spacers, drive left spacer (07b), 4× support-free V-guide rollers (17a..d + 18a..h), and the two main L-channel belt guide rails (19a, 19c) from the open -X side.`,
     '  6. Back off 05_tensioner_knob.stl so P5 drops down, press 19a and 19c onto 03_cframe_drive_spine\'s 4 curved arc registration keys so they stay locked in place, slip the FLIPPED 1140 mm GT2 primary belt (toothed+slitted face OUTWARD toward blade & P_drive; smooth back INWARD on all 8 smooth idlers!) onto its single-pass path inside the curved L-channel belt guide rails (inner blade arc P1 -> 19a rail -> P4 -> 19c rail -> P6; outer return P6 -> P5 -> P7 -> around exterior toothed P_drive ~205° CCW omega wrap -> P8 -> P3 -> P2 -> P1), nest the diamond ring blade into the center slit, and snap the two left cheek caps (19b, 19d) onto the continuous curved step-lap tongues of 19a and 19c.',
-    '  7. Slide 03b_cframe_left_bridge.stl onto the protruding M4×30 bolts and drive shaft from -X, zip all Nyloc nuts tight using a standard 7 mm socket in the Ø14 mm socket pockets (all +X bolt heads are held captive automatically!), and tension the C-belt via 05_tensioner_knob.stl. Drop 3× standard M4 hex nuts straight DOWN from the top deck into the 3 captive anti-rotation nut drop slots in 01_water_sump_base.stl, then drop the entire assembled C-frame straight DOWN into the 34 mm deep rear mortise slots (with its bottom belly simultaneously seating into the 7.5 mm sump floor cradle rails under P2!). Insert the 3× horizontal M4 cross-bolts from the right exterior wall of the base straight through the monolithic base walls and C-frame tenons into the captive nuts and tighten. Drop 11_motor_rear_cradle.stl straight down onto the raised 45° rear-deck V-rail (low-CG upright print, zero supports!), drop 2× M4×20 bolts down from the top, start 2× M4 hex/Nyloc nuts onto the protruding shanks from the open 43° vaulted underside bay (the 7.65 mm vaulted ceiling automatically locks the nuts anti-rotation as you tighten from above!), slide 2× M4 hex nuts into the cradle\'s outer-Y pockets, and clamp 11b_motor_clamp_strap.stl with 2× M4×20 bolts!',
+    '  7. Slide 03b_cframe_left_bridge.stl onto the protruding M4×30 bolts and drive shaft from -X, zip all Nyloc nuts tight using a standard 7 mm socket in the Ø14 mm socket pockets (all +X bolt heads are held captive automatically!), and tension the C-belt via 05_tensioner_knob.stl. Drop 3× standard M4 hex nuts straight DOWN from the top deck into the 3 captive anti-rotation nut drop slots in 01b_rear_chassis_base.stl, then drop the entire assembled C-frame straight DOWN into the 34 mm deep rear mortise slots (with its bottom belly simultaneously seating into 01_water_sump_base\'s 7.5 mm sump floor cradle rails under P2!). Insert the 3× horizontal M4 cross-bolts from the right exterior wall of 01b_rear_chassis_base straight through the mortise walls and C-frame tenons into the captive nuts and tighten. Drop 11_motor_rear_cradle.stl straight down onto the raised 45° rear-deck V-rail (low-CG upright print, zero supports!), drop 2× M4×20 bolts down from the top, start 2× M4 hex/Nyloc nuts onto the protruding shanks from the open 43° vaulted underside bay (the 7.65 mm vaulted ceiling automatically locks the nuts anti-rotation as you tighten from above!), slide 2× M4 hex nuts into the cradle\'s outer-Y pockets, and clamp 11b_motor_clamp_strap.stl with 2× M4×20 bolts!',
     '  8. Mount 2× 624ZZ pinch bearings onto 14_under_table_pinch_bridge.stl, drop the bridge flush into the sump top-rim saddle notches, and slide the right slotted bearing to ~0.1 mm clearance from the blade face before tightening.',
     `  9. Attach 06_full_splash_shroud.stl with ZERO tools and ZERO bolts: hold it 6 mm high, push straight RIGHT (+X) over all ${kin.splashGuardBolts.length} integral 45° mushroom bayonet pins on 03_cframe_drive_spine.stl, and slide straight DOWN (-Z) 6 mm until it wedge-seals flush (0.15 mm) along the entire 270° perimeter & rear motor shield and its rear boot seats inside the catch curb! Snap tapered 12_upper_belt_cover.stl onto the spine's 3 matching 45° locating sockets and bolt via its 3 corner bosses; and install the adjustable upper stabilizer (15a + 15b + 15c).`,
-    ` 10. Push the 4× snap-in TPU 20_anti_slip_foot.stl feet into the underside base sockets and push the tall dry-hand TPU 13_sump_drain_plug.stl into the front-left Ø10.0 mm drain port (sump floor slopes gently toward the drain!). To install the ${kin.tableDepthMm.toFixed(0)} mm deep (${(kin.tableFrontReachMm / 10).toFixed(1)} cm forward-reach) 02_removable_worktable.stl (NO front legs needed!), tilt the front slightly up, slide its twin 45° underside rear locking tongues back into the twin 45° undercut catch slots in the left & right sump wings until seated, then push the front straight down so its front U-channel & inner lock tabs seat snugly over the front sump rim. Drop 16_worktable_throat_insert.stl into the 45° seat, slide 24_side_control_pod.stl straight DOWN onto Station 1 (front-right vertical 45° dovetail rail) if desired, fill to the molded interior sump fill ledge, spin by hand, and test at low RPM!`,
+    ` 10. Push the 4× snap-in TPU 20_anti_slip_foot.stl feet into the underside base sockets (2× forward anti-tip feet on 01_water_sump_base + 2× rear feet on 01b_rear_chassis_base!) and push the tall dry-hand TPU 13_sump_drain_plug.stl into the front-left Ø10.0 mm drain port (sump floor slopes gently toward the drain!). To install the ${kin.tableDepthMm.toFixed(0)} mm deep (${(kin.tableFrontReachMm / 10).toFixed(1)} cm forward-reach) 02_removable_worktable.stl, tilt the front slightly up, slide its twin 45° underside rear locking tongues back into the twin 45° undercut catch slots in the left & right sump wings until seated, then push the front straight down so it seats solidly onto the front sump rim and twin front anti-tip support piers. Drop 16_worktable_throat_insert.stl into the 45° seat, slide 24_side_control_pod.stl straight DOWN onto Station 1 (front-right vertical 45° dovetail rail) if desired, fill to the molded interior sump fill ledge, spin by hand, and test at low RPM!`,
     ...(params.includeElectronicsBay
       ? [
           ' 11. INDEPENDENT SLIDE-ON DRY POWER & PWM SPEED BAY (3-Station Universal 45° Vertical Dovetail System!):',
-          '       a) Slide the 4× TPU 20b_dock_tpu_foot_*.stl dovetail pads into the underside tracks of 22a_psu_backpack_housing.stl and 23a_pwm_control_pod.stl. Keep all 4 round sump TPU feet installed on 01_water_sump_base.stl (every foot sits dead-level at Z=-3.0 mm!).',
-          '       b) Bolt 22d_psu_dovetail_mount.stl onto the front wall of 22a_psu_backpack_housing.stl (2× M4×12) and slide the PSU backpack independently straight DOWN onto Station 3 (the elongated 50 mm rear back-wall 45° dovetail rail!). Bolt 23d_pwm_dovetail_mount.stl onto the inner left wall of 23a_pwm_control_pod.stl (2× M4×12) and slide the PWM speed bay independently straight DOWN onto Station 2 (the rear-right 45° dovetail rail!)—either module can be installed or lifted off separately in 1 second!',
+          '       a) Slide the 4× TPU 20b_dock_tpu_foot_*.stl dovetail pads into the underside tracks of 22a_psu_backpack_housing.stl and 23a_pwm_control_pod.stl. Keep all 4 round sump TPU feet installed on 01_water_sump_base & 01b_rear_chassis_base (every foot sits dead-level at Z=-3.0 mm!).',
+          '       b) Bolt 22d_psu_dovetail_mount.stl onto the front wall of 22a_psu_backpack_housing.stl (4× M4×12) and slide the PSU backpack independently straight DOWN onto Station 3 (the elongated rear back-wall 45° dovetail rail on 01b_rear_chassis_base!). Bolt 23d_pwm_dovetail_mount.stl onto the inner left wall of 23a_pwm_control_pod.stl (2× M4×12) and slide the PWM speed bay independently straight DOWN onto Station 2 (the rear-right 45° dovetail rail on 01_water_sump_base!)—either module can be installed or lifted off separately in 1 second!',
           '       c) CRITICAL — BEFORE POWERING ON: Verify the Henxlco 24V 10A PSU\'s recessed side selector switch is pushed to 110V (visible through 22a\'s left 110V window!). Seat the PSU vertically in 22a (solid metal backplate toward saw, perforated mesh toward rear, screw terminals DOWN at Z=42 mm so L/N/GND sit inside the isolated LEFT AC chamber and -V/+V sit in the RIGHT DC chamber!).',
           params.acEntryStyle === 'iec-c14-switched'
             ? '       d) Snap the switched & fused IEC C14 inlet into 22b_psu_rear_service_cover.stl\'s left AC panel cutout, crimp insulated spade terminals to 16AWG L/N/GND leads, and land them securely on the PSU\'s L, N, and GND (earth) terminals behind the AC/DC isolation barrier.'
             : '       d) Feed a grounded 3-prong 16AWG/18AWG AC power cord through 22b_psu_rear_service_cover.stl\'s left-rear cord port, clamp its outer jacket tightly under 22c_ac_cord_strain_clamp.stl (2× M4×14), and wire Live (Black) -> L, Neutral (White) -> N, Earth Ground (Green) -> GND behind the AC/DC isolation barrier.',
           '       e) Route 16AWG Red (+24V) & Black (-24V) leads from PSU +V / -V through the enclosed right bulkhead tunnel into 23a_pwm_control_pod.stl. Splice the RioRand\'s included inline 30A blade fuse holder onto the +24V wire and snap it into the lower front fuse caddy. Slide the RioRand PWM module vertically into 23a (perforated green cover facing right +X, terminals facing front -Y, Run/Stop/Brake slide switch at TOP-FRONT), wire P+ (fused +24V), P- (-24V), and route M+/M- out the rear-top grommet notch along 22a\'s front zip-tie clips up to the 775 DC motor (swap M+/M- if blade spins upward instead of downward at the front cut!).',
-          '       f) Detach the RioRand\'s 15 cm B100K rotary potentiometer, mount its threaded bushing through the Ø7.5 mm bore of yellow 23c_speed_dial_faceplate.stl with its washer/nut/knob, plug its 3-pin cable into the RioRand PCB, bolt on 23c (2× M4×10), 23b_pwm_side_cover.stl (4× M4×12), and 22b_psu_rear_service_cover.stl (6× M4×14). ALWAYS plug into a GFCI-protected bench outlet and set the RioRand Run/Stop/Brake switch to STOP (or switch off main AC power) when not cutting!'
+          '       f) Detach the RioRand\'s 15 cm B100K rotary potentiometer, mount its threaded bushing through the Ø7.5 mm bore of yellow 23c_speed_dial_faceplate.stl with its washer/nut/knob, plug its 3-pin cable into the RioRand PCB, bolt on 23c (2× M4×12), 23b_pwm_side_cover.stl (4× M4×12), and 22b_psu_rear_service_cover.stl (6× M4×14). ALWAYS plug into a GFCI-protected bench outlet and set the RioRand Run/Stop/Brake switch to STOP (or switch off main AC power) when not cutting!'
         ]
       : []),
     ''

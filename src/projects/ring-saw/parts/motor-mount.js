@@ -1446,18 +1446,56 @@ export function buildMotorMount(params, kin) {
   }
 
   // =========================================================================
-  // 3. NON-PRINTED REFERENCE: 775 DC Motor (Lowered & Dry behind Full 270° Splash Shroud!)
+  // 3. NON-PRINTED REFERENCE: 775 DC Motor (Ø42 × 70 mm, +5 mm Ø17.5 boss, +16 mm Ø5 shaft,
+  //    with recessed 8 mm side cooling vents 17..25 mm from rear — 100% uncovered by cradle!)
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
-    addCylinder(mb, 0, 0, -params.motorLength, 0, params.motorOD * 0.5, 40, 1.5, 1.0);
-    addCylinder(mb, 0, 0, 0, 4.5, params.motorBossOD * 0.5, 28, 0, 0.4);
-    addCylinder(mb, 0, 0, 4.5, 4.5 + params.motorShaftLength, params.motorShaftOD * 0.5, 20, 0, 0.3);
+    const motorR = params.motorOD * 0.5;
+    const L = params.motorLength;
+    const bossL = params.motorBossLength;
+    const ventFromRear = params.motorVentFromRear || 0;
+    const ventW = params.motorVentWidth || 0;
+    const hasVents = ventW > 1.0 && ventFromRear > 2.5 && (ventFromRear + ventW) < (L - 2.5);
+
+    if (hasVents) {
+      const segs = 48;
+      const zBack = -L;
+      const zRearBev = -L + 1.5;
+      const zV0 = -L + ventFromRear;
+      const zV1 = zV0 + ventW;
+      const zFrontBev = -1.0;
+      const rRear = makeCircle2D(0, 0, motorR - 1.5, segs);
+      const rOuter = makeCircle2D(0, 0, motorR, segs);
+      const rFront = makeCircle2D(0, 0, motorR - 1.0, segs);
+      const ventDepth = Math.min(2.6, motorR * 0.14);
+      const rVented = [];
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const m = i % 12; // 4 symmetric side cooling vent slots at 0°, 90°, 180°, 270°
+        const inVent = m <= 2 || m >= 10;
+        const r = inVent ? (motorR - ventDepth) : motorR;
+        rVented.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+      }
+      mb.addTriangulatedZ(rRear, [], zBack, false);
+      addLoftWallLoop(mb, rRear, rOuter, zBack, zRearBev, false);
+      mb.addWallLoop(rOuter, zRearBev, zV0, false);
+      addLoftWallLoop(mb, rOuter, rVented, zV0, zV0 + 0.3, false);
+      mb.addWallLoop(rVented, zV0 + 0.3, zV1 - 0.3, false);
+      addLoftWallLoop(mb, rVented, rOuter, zV1 - 0.3, zV1, false);
+      mb.addWallLoop(rOuter, zV1, zFrontBev, false);
+      addLoftWallLoop(mb, rOuter, rFront, zFrontBev, 0, false);
+      mb.addTriangulatedZ(rFront, [], 0, true);
+    } else {
+      addCylinder(mb, 0, 0, -L, 0, motorR, 40, 1.5, 1.0);
+    }
+    addCylinder(mb, 0, 0, 0, bossL, params.motorBossOD * 0.5, 28, 0, 0.4);
+    addCylinder(mb, 0, 0, bossL, bossL + params.motorShaftLength, params.motorShaftOD * 0.5, 20, 0, 0.3);
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
       id: 'ref_motor_775',
-      name: `${params.motorName} Motor (Ø${params.motorOD} × ${params.motorLength} mm — Above Waterline)`,
+      name: `${params.motorName} Motor (Ø${params.motorOD} × ${L} mm, +${bossL} mm boss, +${params.motorShaftLength} mm shaft${hasVents ? `, ${ventW} mm vents @ ${ventFromRear} mm` : ''})`,
       category: 'hardware',
       filename: 'ref_motor.stl',
       mesh: mb,
@@ -1475,12 +1513,16 @@ export function buildMotorMount(params, kin) {
   }
 
   // =========================================================================
-  // 4. NON-PRINTED REFERENCE: 20T Aluminum GT2 Motor Pulley (B07JKT5BZQ!)
+  // 4. NON-PRINTED REFERENCE: On-Hand Metal GT2 Motor Pulley (16 mm total: 7.5 mm hub + 8.5 mm teeth!)
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
-    const beltSlotW = params.beltWidth + 1.0;
-    const flangeT = 1.4;
+    const mp = kin.motorPulleySpec;
+    const beltSlotW = mp.beltSlotW;
+    const flangeT = mp.flangeT;
+    const nominalOuterR = (params.motorPulleyTeeth * 2.0) / (Math.PI * 2) - 0.254;
+    const flangeR = nominalOuterR + 1.8;
+    const hubR = Math.min(flangeR - 0.55, Math.max(params.motorShaftOD * 0.5 + 3.0, 6.2));
     addToothedPulley(mb, {
       teeth: params.motorPulleyTeeth,
       pitch: 2.0,
@@ -1489,19 +1531,19 @@ export function buildMotorMount(params, kin) {
       flangeThick: flangeT,
       flangeMargin: 1.8,
       boreR: params.motorShaftOD * 0.5,
-      hubR: Math.max(params.motorShaftOD * 0.5 + 3.0, 6.2),
-      hubHeight: 4.5,
+      hubR,
+      hubHeight: mp.hubW,
       flangeSegs: 40,
       boreSegs: 24
     });
     mb.ensureOutwardWinding();
     mb.shiftToBedOrigin(true);
 
-    const localBeltCenterZ = flangeT + beltSlotW * 0.5;
-    const flipInboard = Boolean(kin.motorPulleyHubInboard);
+    const localBeltCenterZ = mp.beltCenterLocal;
+    const flipInboard = Boolean(mp.hubInboard);
     parts.push(createPart({
       id: 'ref_motor_gt2_pulley',
-      name: `Motor GT2 Pulley (${params.motorPulleyTeeth}T, Ø${params.motorShaftOD} mm bore${flipInboard ? ', Hub Inboard' : ''})`,
+      name: `Metal GT2 Motor Pulley (${params.motorPulleyTeeth}T, Ø${params.motorShaftOD} mm bore, ${mp.totalW.toFixed(1)} mm W / ${mp.hubW.toFixed(1)} mm hub — ${flipInboard ? 'Teeth Far / Hub Inboard' : 'Teeth Near / Hub Outboard'})`,
       category: 'hardware',
       filename: 'ref_motor_gt2_pulley.stl',
       mesh: mb,

@@ -132,37 +132,60 @@ export const BEARING_PRESETS = {
 
 export const MOTOR_PRESETS = {
   '775-dc': {
-    label: '775 DC Motor (Ø42 mm, M4×29, Ø5 shaft)',
+    label: '775 DC Motor (Ø42 × 70 mm, M4×29, +5 mm boss, +16 mm Ø5 shaft)',
     motorName: '775 DC 12–24V',
     motorOD: 42.0,
-    motorLength: 66.5,
+    motorLength: 70.0,
     motorBossOD: 17.5,
+    motorBossLength: 5.0,
     motorMountPitch: 29.0,
     motorShaftOD: 5.0,
     motorShaftLength: 16.0,
-    motorMountBolt: 4.0
+    motorMountBolt: 4.0,
+    motorVentFromRear: 17.0,
+    motorVentWidth: 8.0,
+    motorPulleyOrientation: 'teeth-near'
   },
   '550-dc': {
-    label: '550 DC Motor (Ø36 mm, M3×25, Ø3.17 shaft)',
+    label: '550 DC Motor (Ø36 × 57 mm, M3×25, Ø3.17 shaft)',
     motorName: '550 DC 12V',
     motorOD: 36.0,
     motorLength: 57.0,
     motorBossOD: 13.0,
+    motorBossLength: 3.5,
     motorMountPitch: 25.0,
     motorShaftOD: 3.17,
     motorShaftLength: 13.0,
-    motorMountBolt: 3.0
+    motorMountBolt: 3.0,
+    motorVentFromRear: 14.0,
+    motorVentWidth: 6.0,
+    motorPulleyOrientation: 'teeth-far'
   },
   'bldc-3536': {
-    label: 'BLDC 3536 Outrunner (Ø35 mm, M3×25, Ø5 shaft)',
+    label: 'BLDC 3536 Outrunner (Ø35 × 36 mm, M3×25, Ø5 shaft)',
     motorName: 'BLDC 3536',
     motorOD: 35.0,
     motorLength: 36.0,
     motorBossOD: 14.0,
+    motorBossLength: 3.0,
     motorMountPitch: 25.0,
     motorShaftOD: 5.0,
     motorShaftLength: 15.0,
-    motorMountBolt: 3.0
+    motorMountBolt: 3.0,
+    motorVentFromRear: 0.0,
+    motorVentWidth: 0.0,
+    motorPulleyOrientation: 'teeth-near'
+  }
+};
+
+export const MOTOR_PULLEY_ORIENTATION_PRESETS = {
+  'teeth-near': {
+    label: 'Teeth Near Motor (Hub Outboard — Compact Belt Plane)',
+    motorPulleyOrientation: 'teeth-near'
+  },
+  'teeth-far': {
+    label: 'Teeth Far from Motor (Hub Inboard — Deep Shaft Grip)',
+    motorPulleyOrientation: 'teeth-far'
   }
 };
 
@@ -262,10 +285,13 @@ export const DEFAULT_PARAMS = {
   boltSize: 4.0,
   useM4IdlerBushings: true,   // 3D-print stepped Ø8->M4 idler bushings + cap washers to replace expensive M8 idler bolts!
 
-  // Belt Pulleys, Dual Adjustable Tensioners & Secondary Motor GT2 Reduction (compatible with B07JKT5BZQ 20T 5mm-bore pulley)
+  // Belt Pulleys, Dual Adjustable Tensioners & Secondary Motor GT2 Reduction (16 mm metal 20T pulley: 7.5 mm hub + 8.5 mm toothed!)
   driveWheelOD: 32.0,         // Pitch diameter of exterior TOOTHED rear primary drive gear (P_drive, CCW ~205 deg wrap!)
   idlerWheelOD: 28.0,         // Groove diameter of the 8× SMOOTH flanged interior C-belt idlers (P1–P8, rolling on smooth belt back!)
-  motorPulleyTeeth: 20,       // 20T aluminum GT2 pulley on 5mm motor shaft
+  motorPulleyTeeth: 20,       // On-hand 20T metal GT2 pulley on 5mm motor shaft
+  motorPulleyTotalWidth: 16.0,// Total axial width of metal GT2 pulley (7.5 mm mounting hub + 8.5 mm toothed section!)
+  motorPulleyHubWidth: 7.5,   // Shaft-clamping set-screw hub width on metal GT2 pulley
+  motorPulleyOrientation: 'teeth-near', // 'teeth-near' (compact belt line) | 'teeth-far' (hub inboard, deep root shaft grip!)
   drivenPulleyTeeth: 60,      // 60T printed GT2 pulley on high-and-dry P_drive shaft (3:1 reduction)
   beltWidth: 6.0,             // Secondary motor GT2 timing belt width
   primaryTensionerPosMm: 18.0,// Live preview travel of P5 primary C-belt tensioner (0..36 mm stroke, mid-travel = 18 mm -> ~1140 mm belt!)
@@ -274,15 +300,20 @@ export const DEFAULT_PARAMS = {
   // Motor Dimensions (775 DC mounted high & dry at the rear, above the waterline!)
   motorName: '775 DC 12–24V',
   motorOD: 42.0,
-  motorLength: 66.5,
-  motorBossOD: 17.5,
-  motorMountPitch: 29.0,
+  motorLength: 70.0,          // Measured 70 mm main body length (rear cooling vents 17..25 mm from rear end!)
+  motorBossOD: 17.5,          // Measured Ø17.5 mm front centering boss around shaft
+  motorBossLength: 5.0,       // Measured +5.0 mm front boss protrusion past 70 mm motor face
+  motorMountPitch: 29.0,      // Measured 29.0 mm center-to-center M4 mounting screw pitch
   motorShaftOD: 5.0,
-  motorShaftLength: 16.0,
+  motorShaftLength: 16.0,     // Measured +16.0 mm exposed Ø5 mm shaft BEYOND the 5.0 mm front boss
   motorMountBolt: 4.0,
+  motorVentFromRear: 17.0,    // Measured side cooling vents starting 17.0 mm from rear end of motor
+  motorVentWidth: 8.0,        // Measured 8.0 mm wide side cooling vents (kept 100% uncovered by rear cradle!)
 
   // Chassis, Water Sump & Worktable
   wallThickness: 4.0,
+  sumpWidth: 70.0,            // Water bath outer left-to-right width (mm; symmetrically widens around blade!)
+  sumpDepth: 258.0,           // Water bath outer front-to-back depth (mm; +30 mm deeper at the front than min 228 mm to catch blade splash!)
   sumpWaterDepth: 14.0,       // Depth of bottom blade arc submerged in water bath
   tableWidth: 188.0,
   tableDepth: 270.0,          // Total front-to-back worktable depth (mm; default 270 mm = ~131 mm ahead of Taurus 3 blade)
@@ -353,6 +384,11 @@ export function validateParams(raw = {}) {
   p.idlerWheelOD = clamp(p.idlerWheelOD, minIdlerOD, Math.max(minIdlerOD, maxPulleyOD * 0.88), Math.max(minIdlerOD, DEFAULT_PARAMS.idlerWheelOD));
 
   p.motorPulleyTeeth = Math.round(clamp(p.motorPulleyTeeth, 16, 36, DEFAULT_PARAMS.motorPulleyTeeth));
+  p.motorPulleyTotalWidth = clamp(p.motorPulleyTotalWidth, 12.0, 24.0, DEFAULT_PARAMS.motorPulleyTotalWidth);
+  p.motorPulleyHubWidth = clamp(p.motorPulleyHubWidth, 3.0, Math.max(3.5, p.motorPulleyTotalWidth - (p.beltWidth + 1.6)), DEFAULT_PARAMS.motorPulleyHubWidth);
+  p.motorPulleyOrientation = ['teeth-near', 'teeth-far'].includes(p.motorPulleyOrientation)
+    ? p.motorPulleyOrientation
+    : DEFAULT_PARAMS.motorPulleyOrientation;
   p.drivenPulleyTeeth = Math.round(clamp(p.drivenPulleyTeeth, 36, 80, DEFAULT_PARAMS.drivenPulleyTeeth));
   p.beltWidth = clamp(p.beltWidth, 5.0, 10.0, DEFAULT_PARAMS.beltWidth);
   p.primaryTensionerPosMm = clamp(p.primaryTensionerPosMm, 0.0, 36.0, DEFAULT_PARAMS.primaryTensionerPosMm);
@@ -361,12 +397,17 @@ export function validateParams(raw = {}) {
   p.motorOD = clamp(p.motorOD, 24, 54, DEFAULT_PARAMS.motorOD);
   p.motorLength = clamp(p.motorLength, 28, 90, DEFAULT_PARAMS.motorLength);
   p.motorBossOD = clamp(p.motorBossOD, 8, p.motorOD - 6, DEFAULT_PARAMS.motorBossOD);
+  p.motorBossLength = clamp(p.motorBossLength, 1.0, 10.0, DEFAULT_PARAMS.motorBossLength);
   p.motorMountPitch = clamp(p.motorMountPitch, 16, p.motorOD - 4, DEFAULT_PARAMS.motorMountPitch);
   p.motorShaftOD = clamp(p.motorShaftOD, 2.5, 8.0, DEFAULT_PARAMS.motorShaftOD);
   p.motorShaftLength = clamp(p.motorShaftLength, 10, 28, DEFAULT_PARAMS.motorShaftLength);
   p.motorMountBolt = clamp(p.motorMountBolt, 2.5, 5.0, DEFAULT_PARAMS.motorMountBolt);
+  p.motorVentFromRear = clamp(p.motorVentFromRear, 0.0, p.motorLength - 10.0, DEFAULT_PARAMS.motorVentFromRear);
+  p.motorVentWidth = clamp(p.motorVentWidth, 0.0, Math.max(0.0, p.motorLength - p.motorVentFromRear - 4.0), DEFAULT_PARAMS.motorVentWidth);
 
   p.wallThickness = clamp(p.wallThickness, 2.8, 6.5, DEFAULT_PARAMS.wallThickness);
+  p.sumpWidth = clamp(p.sumpWidth, 66.0, 130.0, DEFAULT_PARAMS.sumpWidth);
+  p.sumpDepth = clamp(p.sumpDepth, 210.0, 326.0, DEFAULT_PARAMS.sumpDepth);
   p.sumpWaterDepth = clamp(p.sumpWaterDepth, 8.0, 22.0, DEFAULT_PARAMS.sumpWaterDepth);
   p.tableWidth = clamp(p.tableWidth, 145, 250, DEFAULT_PARAMS.tableWidth);
   p.tableDepth = clamp(p.tableDepth, 155, 340, DEFAULT_PARAMS.tableDepth);
@@ -408,6 +449,7 @@ export function applyPreset(currentParams, presetGroup, presetKey) {
     blade: BLADE_PRESETS,
     bearing: BEARING_PRESETS,
     motor: MOTOR_PRESETS,
+    motorPulleyOrientation: MOTOR_PULLEY_ORIENTATION_PRESETS,
     printer: PRINTER_PRESETS,
     bearingSnap: BEARING_SNAP_PRESETS,
     acEntry: AC_ENTRY_PRESETS
@@ -422,6 +464,7 @@ export function applyPreset(currentParams, presetGroup, presetKey) {
     next.idlerWheelOD = Math.max(20, Math.ceil((preset.bearingOD + 5.6) * 2) / 2);
   }
   if (presetGroup === 'motor') next.motorPreset = presetKey;
+  if (presetGroup === 'motorPulleyOrientation') next.motorPulleyOrientation = presetKey;
   if (presetGroup === 'printer') next.printerPreset = presetKey;
   if (presetGroup === 'bearingSnap') next.bearingSnapPreset = presetKey;
   if (presetGroup === 'acEntry') next.acEntryStyle = presetKey;

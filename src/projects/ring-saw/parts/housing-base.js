@@ -1,14 +1,17 @@
 /**
- * Housing Base: 100% Support-Free Stepped Monolithic Waterproof Water Sump (entire PETG White plate < 1 kg!),
- * Deep 7.5 mm Integral Sump-Floor C-Frame Cradle Rails, Molded Interior Water-Level Fill Gauge Ledge,
- * Symmetric 45° Corbelled Worktable Wings, Bridged Front-Left Side-Exit Drain Chute w/ Anti-Wick Pour Spout,
- * Dual-Chamber 43° Vaulted Underside Bay (open finger access up to 7.65 mm bridged anti-rotation M4 hex-nut
- * ceiling + pyramidal mortise weight-relief vault — ZERO supports!), Raised 45° Motor-Cradle Linear V-Rail,
- * 4× 45°-Chamfered Underside TPU Foot Sockets, Monolithic 34 mm Deep C-Frame Mortise Socket Block,
- * 1-Piece Removable Slotted Worktable (45° throat seat, pinch-bridge-clearing perimeter water gutters,
- * front underside finger-lift bevel & 4-way wing-locking skirt),
- * Tall Dry-Hand Dual-Rib TPU 95A Sump Drain Plug (+16 mm ABOVE waterline!),
- * and 4× Snap-In Vibration-Damping TPU 95A Anti-Slip Feet!
+ * Housing Base: Two-Piece Split Anti-Tip Base Architecture (Monolithic Waterproof Wet Sump + Glued Twin-Dovetail Rear Chassis!):
+ *   - 01_water_sump_base.stl: 100% unbroken, seamless waterproof water bath + max-printer-bed forward anti-tip sled
+ *     extension with twin sculpted front worktable support piers (virtually eliminates forward tipping!), bridged
+ *     front-left side-exit drain chute w/ anti-wick pour spout, deep 7.5 mm floor cradle rails, molded interior water-level
+ *     fill gauge ledge, symmetric 43° corbelled worktable wings w/ twin 45° rear catch slots, Station 1 & Station 2
+ *     universal 45° dovetail rails, and twin 71 mm-tall 45° rear male vertical dovetail glue tenons!
+ *   - 01b_rear_chassis_base.stl: Dry rear motor & C-frame mortise chassis slotting straight DOWN (-Z) onto the twin 45°
+ *     dovetail glue tenons of 01_water_sump_base (~120 cm² bond area, 100% support-free 2-stage <= 44° self-closing
+ *     female dovetail slots!), housing the 34 mm deep C-frame mortise sockets, 3× horizontal M4 cross-bolts & captive
+ *     top-drop nuts, dual-chamber 43° vaulted underside bay, raised 45° motor-cradle V-rail, and Station 3 rear PSU rail!
+ *   - 02_removable_worktable.stl: 1-Piece removable slotted worktable with R14 corners, 43° perimeter anti-drip moat,
+ *     44° zero-bridge pyramidal waffle grill, adaptive underside frame (seating solidly on front piers!), twin 45° rear tongues!
+ *   - 13_sump_drain_plug.stl + 4× 20_anti_slip_foot_1..4.stl (TPU 95A HF Red).
  */
 
 import * as THREE from 'three';
@@ -92,16 +95,82 @@ function addLoftWallLoop(mb, polyBot, polyTop, zBot, zTop, invert = false) {
 }
 
 /**
- * Helper: Builds a CCW stepped outer base polygon:
- *   - Compact symmetric front wet sump [xSumpL .. xR] across [y0 .. yStep0]
- *   - Smooth 45° widening step [yStep0 .. yStep1] out to xRearL for the rear motor chassis
- *   - Full rear chassis [xRearL .. xR] across [yStep1 .. y1]
- * Includes exact split vertices along the right wall (`splitYs` + wing splits),
- * rear wall (`rearSplitXs` for rear-entry motor cradle nut slots), and left wall!
- * Preserves an exact 1-to-1 vertex count between flat & winged states for 48° corbel lofts.
+ * Helper: Builds the rear glue-seam edge of 01_water_sump_base.stl along y = ySeam going CCW (descending X: xR -> xL),
+ * emitting twin vertical 45° male dovetail glue tenons ('dovetail'), intermediate rectangular stubs ('rect'), or exact
+ * collinear split vertices ('anchor') so EVERY vertical transition matches 1-to-1 with ZERO T-junctions!
  */
-function buildSteppedBaseBody(xSumpL, xRearL, xR, y0, y1, yStep0, yStep1, radius, cornerSegs, splitYs = [], rearSplitXs = [], wingOpts = null, railOpts = null) {
-  const r = Math.max(0, Math.min(radius, (xR - xSumpL) * 0.5 - 0.1, (y1 - y0) * 0.5 - 0.1));
+function makeRearEdgeMaleTenons(xL, xR, ySeam, tenonXs, neckHW, headHW, depth, mode = 'dovetail') {
+  const sortedDesc = [...tenonXs].sort((a, b) => b - a);
+  const pts = [{ x: xR, y: ySeam }];
+  for (const tx of sortedDesc) {
+    const xN1 = tx + neckHW;
+    const xN0 = tx - neckHW;
+    const xH1 = tx + headHW;
+    const xH0 = tx - headHW;
+    if (mode === 'anchor') {
+      pts.push({ x: xN1, y: ySeam }, { x: xN0, y: ySeam });
+    } else if (mode === 'rect') {
+      pts.push(
+        { x: xN1, y: ySeam },
+        { x: xN1, y: ySeam + depth },
+        { x: xN0, y: ySeam + depth },
+        { x: xN0, y: ySeam }
+      );
+    } else {
+      pts.push(
+        { x: xN1, y: ySeam },
+        { x: xH1, y: ySeam + depth },
+        { x: xH0, y: ySeam + depth },
+        { x: xN0, y: ySeam }
+      );
+    }
+  }
+  pts.push({ x: xL, y: ySeam });
+  return pts;
+}
+
+/**
+ * Helper: Builds the front glue-seam edge of 01b_rear_chassis_base.stl along y = yStart going CCW (ascending X: xL -> xR),
+ * emitting twin vertical 45° female dovetail glue slots ('dovetail'), Stage-1 rectangular slots ('rect'), or exact
+ * collinear split vertices ('anchor') so EVERY vertical transition matches 1-to-1 with ZERO T-junctions!
+ */
+function makeFrontEdgeFemaleSlots(xL, xR, yStart, tenonXs, neckHW, headHW, depth, mode = 'dovetail') {
+  const sortedAsc = [...tenonXs].sort((a, b) => a - b);
+  const pts = [{ x: xL, y: yStart }];
+  for (const tx of sortedAsc) {
+    const xN0 = tx - neckHW;
+    const xN1 = tx + neckHW;
+    const xH0 = tx - headHW;
+    const xH1 = tx + headHW;
+    if (mode === 'anchor') {
+      pts.push({ x: xN0, y: yStart }, { x: xN1, y: yStart });
+    } else if (mode === 'rect') {
+      pts.push(
+        { x: xN0, y: yStart },
+        { x: xN0, y: yStart + depth },
+        { x: xN1, y: yStart + depth },
+        { x: xN1, y: yStart }
+      );
+    } else {
+      pts.push(
+        { x: xN0, y: yStart },
+        { x: xH0, y: yStart + depth },
+        { x: xH1, y: yStart + depth },
+        { x: xN1, y: yStart }
+      );
+    }
+  }
+  pts.push({ x: xR, y: yStart });
+  return pts;
+}
+
+/**
+ * Helper: Builds the front wet-sump body polygon of 01_water_sump_base.stl ([xSumpL..xR] × [y0..ySeam])
+ * with rounded front corners, flat flush glue seam along y = ySeam (with twin male tenons or anchor splits),
+ * optional corbelled worktable wings, and optional Station 1 & Station 2 vertical 45° right dovetail rails!
+ */
+function buildFrontSumpBody(xL, xR, y0, ySeam, radius, cornerSegs, splitYs = [], wingOpts = null, rightRailsInput = null, tenonOpts = null) {
+  const r = Math.max(0, Math.min(radius, (xR - xL) * 0.5 - 0.1, (ySeam - y0) * 0.5 - 0.1));
   const segs = Math.max(2, Math.round(cornerSegs));
   const arc = (cx, cy, a0, a1) => {
     const pts = [];
@@ -111,35 +180,28 @@ function buildSteppedBaseBody(xSumpL, xRearL, xR, y0, y1, yStep0, yStep1, radius
     }
     return pts;
   };
-
   const br = arc(xR - r, y0 + r, -Math.PI * 0.5, 0);
-  const tr = arc(xR - r, y1 - r, 0, Math.PI * 0.5);
-  const tl = arc(xRearL + r, y1 - r, Math.PI * 0.5, Math.PI);
-  const bl = arc(xSumpL + r, y0 + r, Math.PI, Math.PI * 1.5);
+  const bl = arc(xL + r, y0 + r, Math.PI, Math.PI * 1.5);
 
-  const hasStep = xRearL < xSumpL - 0.5 && yStep1 > yStep0 + 0.5;
-
-  // Right wall splits (notch + cross-bolts + optional wing splits + 0..2 vertical 45° dovetail rails!)
-  const rightAllYs = [...splitYs];
   let wY0 = 0, wY1 = 0, wCh = 4.0;
+  const rightAllYs = [...splitYs];
+  const leftAllYs = [...splitYs];
   if (wingOpts) {
     wY0 = wingOpts.minY;
     wY1 = wingOpts.maxY;
     wCh = wingOpts.chamfer || 4.0;
     rightAllYs.push(wY0, wY0 + wCh, wY1 - wCh, wY1);
+    leftAllYs.push(wY0, wY0 + wCh, wY1 - wCh, wY1);
   }
-  const rightRails = (railOpts && Array.isArray(railOpts.rightRails) ? railOpts.rightRails : [])
+  const rightRails = (Array.isArray(rightRailsInput) ? rightRailsInput : [])
     .filter(rr => rr && rr.mode)
     .sort((a, b) => a.yNeck0 - b.yNeck0);
-  const rearRail = (railOpts && railOpts.rearRail && railOpts.rearRail.mode) ? railOpts.rearRail : null;
-
   const isExcludedByRightRails = (y) => rightRails.some(rr => y > rr.yHead0 - 0.5 && y < rr.yHead1 + 0.5);
   const rightYsAsc = rightAllYs
-    .filter(y => y > y0 + r + 0.05 && y < y1 - r - 0.05)
+    .filter(y => y > y0 + r + 0.05 && y < ySeam - 0.05)
     .filter(y => !isExcludedByRightRails(y))
     .sort((a, b) => a - b)
     .filter((y, idx, arr) => idx === 0 || y - arr[idx - 1] > 0.05);
-
   const isWingInner = (y) => wingOpts && y > wY0 + 0.1 && y < wY1 - 0.1;
 
   const rightSplits = [];
@@ -173,17 +235,133 @@ function buildSteppedBaseBody(xSumpL, xRearL, xR, y0, y1, yStep0, yStep1, radius
   }
   while (rrIdx < rightRails.length) pushRightRail(rightRails[rrIdx++]);
 
-  // Rear top wall splits (descending X + optional elongated vertical 45° rear PSU dovetail rail!)
-  const rearXsDesc = [...rearSplitXs]
-    .filter(x => x > xRearL + r + 0.2 && x < xR - r - 0.2)
-    .filter(x => !rearRail || x <= rearRail.xHead0 - 0.5 || x >= rearRail.xHead1 + 0.5)
+  const topEdge = tenonOpts
+    ? makeRearEdgeMaleTenons(xL, xR, ySeam, tenonOpts.xs, tenonOpts.neckHW, tenonOpts.headHW, tenonOpts.depth, tenonOpts.mode)
+    : [{ x: xR, y: ySeam }, { x: xL, y: ySeam }];
+
+  const leftYsDesc = leftAllYs
+    .filter(y => y > y0 + r + 0.05 && y < ySeam - 0.05)
     .sort((a, b) => b - a)
-    .filter((x, idx, arr) => idx === 0 || arr[idx - 1] - x > 0.05);
+    .filter((y, idx, arr) => idx === 0 || arr[idx - 1] - y > 0.05);
+  const leftSplits = leftYsDesc.map(y => ({ x: isWingInner(y) ? wingOpts.leftX : xL, y }));
+
+  const poly = ensureCCW2D([...br, ...rightSplits, ...topEdge, ...leftSplits, ...bl]);
+  return { poly, br, bl, rightSplits, topEdge, leftSplits };
+}
+
+/**
+ * Helper: Builds the front wet-sump + extended anti-tip stabilizer foot flange (Z = 0 .. baseFloorZ)
+ * with flat rear glue-seam edge along y = ySeam (matching twin male dovetail tenons 1-to-1!),
+ * optional bridged front-left drain chute & anti-wick pour spout, and rounded front corners at y = y0!
+ */
+function buildFrontSumpFoot(xL, xR, y0, ySeam, radius, cornerSegs, chuteOpts = null, tenonOpts = null, waistOpts = null) {
+  const r = Math.max(0, Math.min(radius, (xR - xL) * 0.5 - 0.1, (ySeam - y0) * 0.5 - 0.1));
+  const segs = Math.max(2, Math.round(cornerSegs));
+  const arc = (cx, cy, a0, a1) => {
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const a = a0 + (i / segs) * (a1 - a0);
+      pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+    }
+    return pts;
+  };
+  const br = arc(xR - r, y0 + r, -Math.PI * 0.5, 0);
+  const bl = arc(xL + r, y0 + r, Math.PI, Math.PI * 1.5);
+
+  const hasWaist = Boolean(
+    waistOpts &&
+    waistOpts.yTaper0 > y0 + r + 1.0 &&
+    waistOpts.yTaper1 > waistOpts.yTaper0 + 1.0 &&
+    waistOpts.yTaper1 < ySeam - 6.0
+  );
+  const xSeamL = hasWaist ? waistOpts.xMidL : xL;
+  const xSeamR = hasWaist ? waistOpts.xMidR : xR;
+  const rightPts = hasWaist
+    ? [{ x: xR, y: waistOpts.yTaper0 }, { x: xSeamR, y: waistOpts.yTaper1 }]
+    : [];
+
+  const rearEdge = tenonOpts
+    ? [
+        { x: xSeamR, y: ySeam },
+        ...makeRearEdgeMaleTenons(tenonOpts.bodyL, tenonOpts.bodyR, ySeam, tenonOpts.xs, tenonOpts.neckHW, tenonOpts.headHW, tenonOpts.depth, tenonOpts.mode),
+        { x: xSeamL, y: ySeam }
+      ]
+    : [{ x: xSeamR, y: ySeam }, { x: xSeamL, y: ySeam }];
+
+  const leftPts = [];
+  if (chuteOpts) {
+    const { yTop, yBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode } = chuteOpts;
+    if (mode === 'spout-solid') {
+      leftPts.push(
+        { x: xSeamL, y: ySpoutTop },
+        { x: xSpoutTip, y: ySpoutTop },
+        { x: xSpoutTip, y: yTop },
+        { x: xSpoutTip, y: yBot },
+        { x: xSpoutTip, y: ySpoutBot },
+        { x: xSeamL, y: ySpoutBot }
+      );
+    } else if (mode === 'spout-open') {
+      leftPts.push(
+        { x: xSeamL, y: ySpoutTop },
+        { x: xSpoutTip, y: ySpoutTop },
+        { x: xSpoutTip, y: yTop },
+        { x: xSeamL, y: yTop },
+        ...rightSemiCW,
+        { x: xSeamL, y: yBot },
+        { x: xSpoutTip, y: yBot },
+        { x: xSpoutTip, y: ySpoutBot },
+        { x: xSeamL, y: ySpoutBot }
+      );
+    } else {
+      leftPts.push(
+        { x: xSeamL, y: ySpoutTop },
+        { x: xSeamL, y: yTop },
+        { x: xSeamL, y: yBot },
+        { x: xSeamL, y: ySpoutBot }
+      );
+    }
+  }
+  if (hasWaist) {
+    leftPts.push(
+      { x: xSeamL, y: waistOpts.yTaper1 },
+      { x: xL, y: waistOpts.yTaper0 }
+    );
+  }
+  const poly = ensureCCW2D([...br, ...rightPts, ...rearEdge, ...leftPts, ...bl]);
+  return { poly, br, rightPts, bl, rearEdge, leftPts };
+}
+
+/**
+ * Helper: Builds the separate rear chassis body polygon (01b_rear_chassis_base.stl) across [yStart .. y1]
+ * with flat front glue seam (carrying twin vertical 45° female dovetail slots / anchor splits),
+ * 45° left-wall widening flare from xFrontL -> xRearL, cross-bolt right splits, and optional Station 3 rear PSU rail!
+ */
+function buildRearChassisBody(xFrontL, xRearL, xR, yStart, y1, yStepEnd, radius, cornerSegs, rightSplitYs = [], rearRail = null, slotOpts = null) {
+  const r = Math.max(0, Math.min(radius, (xR - xRearL) * 0.5 - 0.1, (y1 - yStart) * 0.5 - 0.1));
+  const segs = Math.max(2, Math.round(cornerSegs));
+  const arc = (cx, cy, a0, a1) => {
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const a = a0 + (i / segs) * (a1 - a0);
+      pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+    }
+    return pts;
+  };
+  const tr = arc(xR - r, y1 - r, 0, Math.PI * 0.5);
+  const tl = arc(xRearL + r, y1 - r, Math.PI * 0.5, Math.PI);
+
+  const frontEdge = slotOpts
+    ? makeFrontEdgeFemaleSlots(xFrontL, xR, yStart, slotOpts.xs, slotOpts.neckHW, slotOpts.headHW, slotOpts.depth, slotOpts.mode)
+    : [{ x: xFrontL, y: yStart }, { x: xR, y: yStart }];
+
+  const rightYsAsc = [...rightSplitYs]
+    .filter(y => y > yStart + 0.05 && y < y1 - r - 0.05)
+    .sort((a, b) => a - b)
+    .filter((y, idx, arr) => idx === 0 || y - arr[idx - 1] > 0.05);
+  const rightSplits = rightYsAsc.map(y => ({ x: xR, y }));
+
   const topSplits = [];
-  let rearInserted = false;
-  const pushRearRail = () => {
-    if (!rearRail || rearInserted) return;
-    rearInserted = true;
+  if (rearRail && rearRail.mode) {
     if (rearRail.mode === 'anchor') {
       topSplits.push({ x: rearRail.xNeck1, y: y1 }, { x: rearRail.xNeck0, y: y1 });
     } else if (rearRail.mode === 'block') {
@@ -201,59 +379,21 @@ function buildSteppedBaseBody(xSumpL, xRearL, xR, y0, y1, yStep0, yStep1, radius
         { x: rearRail.xNeck0, y: y1 }
       );
     }
-  };
-  for (const x of rearXsDesc) {
-    if (rearRail && !rearInserted && x < rearRail.xHead0) pushRearRail();
-    topSplits.push({ x, y: y1 });
-  }
-  if (rearRail && !rearInserted) pushRearRail();
-
-  // Left wall splits descending Y: rear section (> yStep1) -> 45° step -> front sump section (< yStep0)
-  const leftAllYs = [...splitYs];
-  if (wingOpts) leftAllYs.push(wY0, wY0 + wCh, wY1 - wCh, wY1);
-  const leftYsDesc = leftAllYs
-    .filter(y => y > y0 + r + 0.05 && y < y1 - r - 0.05)
-    .filter(y => !hasStep || y <= yStep0 - 0.05 || y >= yStep1 + 0.05)
-    .sort((a, b) => b - a)
-    .filter((y, idx, arr) => idx === 0 || arr[idx - 1] - y > 0.05);
-
-  const leftSplits = [];
-  if (hasStep) {
-    for (const y of leftYsDesc) {
-      if (y >= yStep1 + 0.05) leftSplits.push({ x: xRearL, y });
-    }
-    leftSplits.push({ x: xRearL, y: yStep1 });
-    leftSplits.push({ x: xSumpL, y: yStep0 });
-    for (const y of leftYsDesc) {
-      if (y <= yStep0 - 0.05) {
-        leftSplits.push({ x: isWingInner(y) ? wingOpts.leftX : xSumpL, y });
-      }
-    }
-  } else {
-    for (const y of leftYsDesc) {
-      leftSplits.push({ x: isWingInner(y) ? wingOpts.leftX : xSumpL, y });
-    }
   }
 
-  const poly = ensureCCW2D([
-    ...br,
-    ...rightSplits,
-    ...tr,
-    ...topSplits,
-    ...tl,
-    ...leftSplits,
-    ...bl
-  ]);
+  const hasStep = xRearL < xFrontL - 0.5 && yStepEnd > yStart + 0.5 && yStepEnd < y1 - r - 0.5;
+  const leftSplits = hasStep ? [{ x: xRearL, y: yStepEnd }] : [];
 
-  return { poly, br, tr, tl, bl, rightSplits, topSplits, leftSplits };
+  const poly = ensureCCW2D([...frontEdge, ...rightSplits, ...tr, ...topSplits, ...tl, ...leftSplits]);
+  return { poly, frontEdge, rightSplits, tr, topSplits, tl, leftSplits };
 }
 
 /**
- * Helper: Builds a stepped stabilizer foot flange with optional bridged front-left side-exit
- * drain chute + anti-wick extended pour spout (matching exact vertices with ZERO T-junctions!).
+ * Helper: Builds the rear chassis stabilizer foot flange (Z = 0 .. baseFloorZ) with flat front glue seam
+ * matching the twin 45° female dovetail slots 1-to-1!
  */
-function buildSteppedFootPoly(xFrontL, xRearL, xR, y0, y1, yStep0, yStep1, radius, cornerSegs, chuteOpts = null) {
-  const r = Math.max(0, Math.min(radius, (xR - xFrontL) * 0.5 - 0.1, (y1 - y0) * 0.5 - 0.1));
+function buildRearChassisFoot(xFrontL, xRearL, xFrontR, xRearR, yStart, y1, yStepEndL, yStepEndR, radius, cornerSegs, slotOpts = null) {
+  const r = Math.max(0, Math.min(radius, (xRearR - xRearL) * 0.5 - 0.1, (y1 - yStart) * 0.5 - 0.1));
   const segs = Math.max(2, Math.round(cornerSegs));
   const arc = (cx, cy, a0, a1) => {
     const pts = [];
@@ -263,54 +403,24 @@ function buildSteppedFootPoly(xFrontL, xRearL, xR, y0, y1, yStep0, yStep1, radiu
     }
     return pts;
   };
-
-  const br = arc(xR - r, y0 + r, -Math.PI * 0.5, 0);
-  const tr = arc(xR - r, y1 - r, 0, Math.PI * 0.5);
+  const tr = arc(xRearR - r, y1 - r, 0, Math.PI * 0.5);
   const tl = arc(xRearL + r, y1 - r, Math.PI * 0.5, Math.PI);
-  const bl = arc(xFrontL + r, y0 + r, Math.PI, Math.PI * 1.5);
-  const hasStep = xRearL < xFrontL - 0.5 && yStep1 > yStep0 + 0.5;
 
-  const leftPts = [];
-  if (hasStep) {
-    leftPts.push({ x: xRearL, y: yStep1 }, { x: xFrontL, y: yStep0 });
-  }
-  if (chuteOpts) {
-    const { yTop, yBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode } = chuteOpts;
-    if (mode === 'spout-solid') {
-      // Closed spout floor extending cleanly to xSpoutTip (with exact split vertices matching spout-open!)
-      leftPts.push(
-        { x: xFrontL, y: ySpoutTop },
-        { x: xSpoutTip, y: ySpoutTop },
-        { x: xSpoutTip, y: yTop },
-        { x: xSpoutTip, y: yBot },
-        { x: xSpoutTip, y: ySpoutBot },
-        { x: xFrontL, y: ySpoutBot }
-      );
-    } else if (mode === 'spout-open') {
-      // Open U-channel pour spout extending to xSpoutTip & cutting straight through into rightSemiCW!
-      leftPts.push(
-        { x: xFrontL, y: ySpoutTop },
-        { x: xSpoutTip, y: ySpoutTop },
-        { x: xSpoutTip, y: yTop },
-        { x: xFrontL, y: yTop },
-        ...rightSemiCW,
-        { x: xFrontL, y: yBot },
-        { x: xSpoutTip, y: yBot },
-        { x: xSpoutTip, y: ySpoutBot },
-        { x: xFrontL, y: ySpoutBot }
-      );
-    } else {
-      // Flush foot perimeter above zChuteTop with exact split vertices at ySpoutTop/yTop/yBot/ySpoutBot
-      leftPts.push(
-        { x: xFrontL, y: ySpoutTop },
-        { x: xFrontL, y: yTop },
-        { x: xFrontL, y: yBot },
-        { x: xFrontL, y: ySpoutBot }
-      );
-    }
-  }
+  const frontEdge = slotOpts
+    ? [
+        { x: xFrontL, y: yStart },
+        ...makeFrontEdgeFemaleSlots(slotOpts.bodyL, slotOpts.bodyR, yStart, slotOpts.xs, slotOpts.neckHW, slotOpts.headHW, slotOpts.depth, slotOpts.mode),
+        { x: xFrontR, y: yStart }
+      ]
+    : [{ x: xFrontL, y: yStart }, { x: xFrontR, y: yStart }];
 
-  return ensureCCW2D([...br, ...tr, ...tl, ...leftPts, ...bl]);
+  const hasStepR = xRearR > xFrontR + 0.5 && yStepEndR > yStart + 0.5 && yStepEndR < y1 - r - 0.5;
+  const rightPts = hasStepR ? [{ x: xRearR, y: yStepEndR }] : [];
+  const hasStepL = xRearL < xFrontL - 0.5 && yStepEndL > yStart + 0.5 && yStepEndL < y1 - r - 0.5;
+  const leftPts = hasStepL ? [{ x: xRearL, y: yStepEndL }] : [];
+
+  const poly = ensureCCW2D([...frontEdge, ...rightPts, ...tr, ...tl, ...leftPts]);
+  return { poly, frontEdge, rightPts, tr, tl, leftPts };
 }
 
 /**
@@ -381,14 +491,13 @@ export function buildHousingBase(params, kin) {
   const parts = [];
 
   // =========================================================================
-  // 1. PRINTABLE: 100% Support-Free Stepped Monolithic Waterproof Water Sump (< 1 kg PETG!),
-  //    Bridged Front-Left Side-Exit Drain Chute, Deep 7.5 mm Floor Cradle Rails,
-  //    Symmetric 48° Corbelled Worktable Wings, 48° Vaulted Underside Motor-Cradle Bolt Access Bay,
-  //    and Monolithic 34 mm Deep C-Frame Mortise Sockets!
+  // 1 & 1b. PRINTABLE TWO-PIECE SPLIT ANTI-TIP BASE:
+  //   1.  01_water_sump_base.stl    — 100% Monolithic Unbroken Waterproof Wet Bath + Max-Bed Front Anti-Tip Sled
+  //                                   & Twin Front Worktable Support Piers + Twin 45° Rear Male Glue Dovetails!
+  //   1b. 01b_rear_chassis_base.stl — Dry Rear Motor & C-Frame Mortise Chassis slotting straight DOWN (-Z) onto
+  //                                   the twin 45° glue dovetails (2-stage <=44° support-free female slots!)
   // =========================================================================
   {
-    const mb = new ManifoldMeshBuilder();
-
     const xSumpL = kin.sumpLeftOuterX;
     const xRearL = kin.rearChassisLeftX;
     const xR = kin.sumpRightOuterX;
@@ -397,130 +506,39 @@ export function buildHousingBase(params, kin) {
     const tol = params.slidingClearance;
     const cm = kin.cframeMortise;
     const bay = kin.rearAccessBay;
+    const sp = kin.baseSplit;
     const chHW = cm.chHW;
     const nutHY = cm.nutSlotW * 0.5;
     const [cb0, cb1, cb2] = cm.crossBolts;
     const tw = kin.tableWings;
+    const wrs = kin.worktableRearSlots;
+    const dp = kin.drainPort;
+    const sc = kin.sumpCradle;
+    const sr = kin.sideAccessoryRail;
+    const rsr = kin.rearSideAccessoryRail;
+    const br = kin.rearAccessoryRail;
+    const dams = kin.rearSumpDams;
 
-    // 45° left-wall widening step from compact front wet tub (xSumpL) to rear motor chassis (xRearL)
-    const yStep1 = kin.sumpRearWallOuterY;
-    const yStep0 = Math.max(tw.maxY + 6.0, yStep1 - Math.max(8.0, xSumpL - xRearL));
-
-    // Flush angled top-rim saddle notch bounds for Radially Aligned Under-Table Pinch-Bearing Bridge
-    const tolY = tol / kin.pinchLow.cos;
-    const yNotchMinBot = kin.pinchLow.frontYAtSaddle - tolY;
-    const yNotchMaxBot = kin.pinchLow.backYAtSaddle + tolY;
-    const yNotchMinTop = kin.pinchLow.frontYAtTop - tolY;
-    const yNotchMaxTop = kin.pinchLow.backYAtTop + tolY;
-    const splitYs = [
-      yNotchMinBot, yNotchMaxBot,
-      cb0.y - chHW, cb0.y + chHW,
-      cb1.y - chHW, cb1.y + chHW,
-      cb2.y - chHW, cb2.y + chHW
-    ];
-
-    // 2x Motor cradle deck bolt bores (accessed directly from underneath via the 48° vaulted underside bay!)
-    const sortedDeckBolts = [...kin.motorCradleBolts].sort((a, b) => a.x - b.x);
-    const rearSplitXs = [];
-
-    // Symmetric corbelled worktable wings flare cleanly at ~49° right beneath the worktable
-    // (zWingBot = zMortiseBayCeil -> zSaddle, saving ~300 g PETG so the entire sump fits well under 1 kg!)
-    const wingFlatOpts = { minY: tw.minY, maxY: tw.maxY, leftX: xSumpL, rightX: xR, chamfer: 4.0 };
-    const wingOutOpts = { minY: tw.minY, maxY: tw.maxY, leftX: tw.leftX, rightX: tw.rightX, chamfer: 4.0 };
-
-    // Stepped stabilizer foot flange (Z = 0 .. baseFloorZ) enclosing bodyBasePoly cleanly on all sides!
+    const ySeam = sp.seamY;
+    const yRearStart = sp.rearStartY;
     const footFrontL = Math.min(xSumpL - 11.2, tw.leftX + 11.0);
     const footRearL = Math.min(xRearL - 10.0, footFrontL);
     const footR = Math.max(xR + 11.5, tw.rightX - 11.0);
-    const footY0 = yFront - 0.9;
+    const footY0 = sp.frontBaseMinY - 0.9;
     const footY1 = yRear + 0.9;
     const footCornerR = 5.0;
-    const footStep1 = yStep1;
-    const footStep0 = Math.max(kin.drainPort.y + 26.0, footStep1 - Math.max(8.0, footFrontL - footRearL));
-
-    // Laser-round 32-segment vertical Ø10.0 mm drain bore + bridged horizontal side-exit chute
-    // + 6.0 mm protruding anti-wick pour spout with 45° underside drip beak!
-    const dp = kin.drainPort;
-    const drainHolePoly = makeCircle2D(dp.x, dp.y, dp.boreR, 32); // i=0 (+X), i=8 (+Y), i=16 (-X), i=24 (-Y)
-    const rightSemiCCW = [];
-    for (let i = 24; i < 32; i++) rightSemiCCW.push(drainHolePoly[i]);
-    for (let i = 0; i <= 8; i++) rightSemiCCW.push(drainHolePoly[i]);
-    const rightSemiCW = rightSemiCCW.slice().reverse();
-    const leftSemiCW = [];
-    for (let i = 24; i >= 8; i--) leftSemiCW.push(drainHolePoly[i]);
-
-    const chuteYBot = drainHolePoly[24].y; // dp.y - dp.boreR
-    const chuteYTop = drainHolePoly[8].y;  // dp.y + dp.boreR
-    const spoutWallT = Math.min(2.0, Math.max(1.2, chuteYBot - (footY0 + footCornerR + 0.4)));
-    const ySpoutBot = chuteYBot - spoutWallT;
-    const ySpoutTop = chuteYTop + spoutWallT;
-    const xSpoutFloor0 = footFrontL - Math.max(2.5, (dp.spoutLen || 6.0) - 1.5); // Flat on Z=0
-    const xSpoutTip = footFrontL - (dp.spoutLen || 6.0);                        // 45° anti-wick drip beak at Z=1.5!
-
-    const baseFootSpout0 = buildSteppedFootPoly(
-      footFrontL, footRearL, footR, footY0, footY1, footStep0, footStep1, footCornerR, 5,
-      { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip: xSpoutFloor0, rightSemiCW, mode: 'spout-solid' }
-    );
-    const baseFootSpout1 = buildSteppedFootPoly(
-      footFrontL, footRearL, footR, footY0, footY1, footStep0, footStep1, footCornerR, 5,
-      { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode: 'spout-solid' }
-    );
-    const baseFootChutedPoly = buildSteppedFootPoly(
-      footFrontL, footRearL, footR, footY0, footY1, footStep0, footStep1, footCornerR, 5,
-      { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode: 'spout-open' }
-    );
-    const baseFootPoly = buildSteppedFootPoly(
-      footFrontL, footRearL, footR, footY0, footY1, footStep0, footStep1, footCornerR, 5,
-      { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode: 'flush' }
-    );
-    // Sleek 40° architectural plinth chamfer along the wide left & right stabilizer foot flanks [z = 7.6 .. 10.5 mm]
-    // (cuts dead PETG weight while keeping >= 1.6 mm flat washer lands around all 4 hold-down bores & preserving exact vertex count!)
     const footPlinthInset = 2.4;
-    const zFootBevelBot = Math.max(dp.chuteZTop + 1.2, kin.baseFloorZ - 2.9);
-    const baseFootTopPoly = buildSteppedFootPoly(
-      footFrontL + footPlinthInset, footRearL + footPlinthInset, footR - footPlinthInset, footY0, footY1, footStep0, footStep1, Math.max(2.6, footCornerR - footPlinthInset * 0.6), 5,
-      { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode: 'flush' }
-    );
-    const chuteFloorPoly = ensureCCW2D([
-      { x: xSpoutTip, y: chuteYBot },
-      { x: footFrontL, y: chuteYBot },
-      ...rightSemiCCW,
-      { x: footFrontL, y: chuteYTop },
-      { x: xSpoutTip, y: chuteYTop }
-    ]);
-    const chuteCeilingPoly = ensureCCW2D([
-      { x: footFrontL, y: chuteYBot },
-      ...leftSemiCW,
-      { x: footFrontL, y: chuteYTop }
-    ]);
-    const spoutTopWallBot = ensureCCW2D([
-      { x: xSpoutTip, y: ySpoutBot }, { x: footFrontL, y: ySpoutBot },
-      { x: footFrontL, y: chuteYBot }, { x: xSpoutTip, y: chuteYBot }
-    ]);
-    const spoutTopWallTop = ensureCCW2D([
-      { x: xSpoutTip, y: chuteYTop }, { x: footFrontL, y: chuteYTop },
-      { x: footFrontL, y: ySpoutTop }, { x: xSpoutTip, y: ySpoutTop }
-    ]);
+    // Sleek sculpted hourglass plinth: wide planted front/rear TPU footpad stances tapering at ~40° to a crisp
+    // 3.8 mm architectural plinth hugging the twin outrigger beams & wet sump (cuts ~32 g dead PETG + 33% shorter chute bridge!)
+    const footSeamL = sp.hasFrontBaseExt ? Math.max(footFrontL, xSumpL - 3.8) : footFrontL;
+    const footSeamR = sp.hasFrontBaseExt ? Math.min(footR, xR + 3.8) : footR;
 
-    // 4 workbench hold-down holes + concentric Ø9.0 mm × 1.6 mm 45°-chamfered underside sockets for Snap-In TPU Anti-Slip Feet!
-    const footHoleCenters = [
-      { x: footFrontL + 6.2, y: ySpoutTop + 13.0 },
-      { x: footR - 6.2,      y: footY0 + 13.5 },
-      { x: footRearL + 6.2,  y: footY1 - 13.5 },
-      { x: footR - 6.2,      y: footY1 - 13.5 }
-    ];
-    const footSocketR = 4.5; // Leaves >= 2.0 mm solid perimeter PETG wall & accepts Ø9.28 mm snap-in TPU vibration feet!
-    const zFootSockTop = 1.6;
-    const zFootConeTop = zFootSockTop + Math.max(0.5, footSocketR - kin.boltHoleR); // Exact 45° self-supporting cone!
-    const footHoles = footHoleCenters.map(c => makeCircle2D(c.x, c.y, kin.boltHoleR, 24));
-    const footSockets = footHoleCenters.map(c => makeCircle2D(c.x, c.y, footSocketR, 24));
-
-    // Strictly ordered Z-stack breakpoints (ZERO overhangs > 45°, 100% SUPPORT-FREE!):
+    // Shared Z breakpoints (100% support-free, strictly ascending!)
     const z0 = 0;
-    const zChuteBot = dp.chuteZBot;          // 1.5 mm leak-proof chute bottom floor + 45° anti-wick spout drip beak
-    const zChuteTop = dp.chuteZTop;          // 5.5 mm bridged chute ceiling -> vertical Ø10.0 mm sealing bore [5.5..10.5]!
-    const zFloor = kin.baseFloorZ;           // 10.5 mm wet sump interior floor
-    const sc = kin.sumpCradle;
+    const zChuteBot = dp.chuteZBot;
+    const zChuteTop = dp.chuteZTop;
+    const zFootBevelBot = Math.max(zChuteTop + 1.2, kin.baseFloorZ - 2.9);
+    const zFloor = kin.baseFloorZ;
     const zSeat = Math.max(zFloor + 2.0, sc.zSeat - 0.1);
     const zLipTop = sc.zLipTop;
     const zMortiseBayCeil = cm.zMortiseBayCeil;
@@ -533,679 +551,27 @@ export function buildHousingBase(params, kin) {
     const zSaddle = kin.pinchLow.saddleZ;
     const zTop = kin.tableBottomZ;
 
-    // Dual-Chamber Support-Free <=43° Vaulted Underside Bay (keeps ENTIRE PETG White plate < 1 kg on 1 spool!):
-    //   1. Left Chamber (Motor-Bolt Access Vault): wide open hand bay under both M4 motor-cradle bolts ->
-    //      <=43° Y-only taper into vaultMidPoly at zLeftVaultMid -> <=43° neck -> 7.65 mm bridged
-    //      anti-rotation M4 hex-nut channel at Z=[zDeckBot..zDeckNutTop] (ZERO supports!)
-    //   2. Right Chamber (43° X-Tapered Mortise Weight-Relief Vault, separated by a 4.5 mm central stiffening rib):
-    //      hollows out dead solid PETG beneath the mortise floor while preserving the full 6.0 mm solid
-    //      mortise floor and >=5.5 mm outer perimeter walls, tapering in X at <=42° to a 7.6 mm straight bridged apex!
-    const vaultRibT = 3.8;
-    const leftBayMinX = bay.minX;
-    const leftBayMaxX = bay.vaultMaxX;
-    const rightBayMinX = bay.vaultMaxX + vaultRibT;
-    const rightBayMaxX = bay.maxX;
-    const hasRightVault = (rightBayMaxX - rightBayMinX) >= 14.0;
-
-    const leftVaultBaseMinX = hasRightVault ? leftBayMinX : bay.minX;
-    const leftVaultBaseMaxX = hasRightVault ? leftBayMaxX : bay.maxX;
-    const leftBayW = leftVaultBaseMaxX - leftVaultBaseMinX;
-    const bayD = bay.maxY - bay.minY;
-    const vaultW = bay.vaultMaxX - bay.vaultMinX;
-    const vaultMidD = bay.vaultMidMaxY - bay.vaultMidMinY;
-    const vaultSlotD = bay.vaultSlotMaxY - bay.vaultSlotMinY;
-
-    const maxNeckShift = Math.max(
-      bay.vaultSlotMinY - bay.vaultMidMinY,
-      bay.vaultMidMaxY - bay.vaultSlotMaxY
-    );
-    // Give the left-chamber upper neck enough vertical Z rise so EVERY loft wall stays strictly <= 43°!
-    const neckRise = Math.min(zDeckBot - (zFloor + 26.0), Math.max(12.0, Math.ceil(maxNeckShift * 1.08)));
-    const zVaultNeckBot = zDeckBot - neckRise;
-    const zLeftVaultMid = Math.min(zMortiseBayCeil, zVaultNeckBot);
-
-    const maxLowerShiftX = Math.max(bay.vaultMinX - leftVaultBaseMinX, leftVaultBaseMaxX - bay.vaultMaxX);
-    const maxLowerShiftY = Math.max(bay.vaultMidMinY - bay.minY, bay.maxY - bay.vaultMidMaxY);
-    const maxLowerDiag = Math.hypot(maxLowerShiftX, maxLowerShiftY);
-    const lowerTaperRise = Math.min(zLeftVaultMid - (zFloor + 3.0), Math.max(14.0, Math.ceil(maxLowerDiag * 1.08)));
-    const zBayTaperBot = zLeftVaultMid - lowerTaperRise;
-
-    const wrs = kin.worktableRearSlots;
-    const hasRearWingSlots = Boolean(wrs && wrs.enabled && (wrs.wingFullZ > zBoltTop + 1.5) && (wrs.zFloor > wrs.wingFullZ + 1.0));
-    const zWingFull = hasRearWingSlots ? wrs.wingFullZ : zSaddle;
-    const wingOutMax = Math.max(xSumpL - tw.leftX, tw.rightX - xR);
-    const zWingBot = Math.min(zSlotFloor - 0.5, zWingFull - Math.ceil(wingOutMax * 1.08));
-
-    // All vaulted rounded rectangles use cornerSegs = 4 -> exact 20-vertex 1-to-1 loft topology!
-    const fullBayPoly = makeRoundedRect2D(
-      0.5 * (leftVaultBaseMinX + leftVaultBaseMaxX),
-      0.5 * (bay.minY + bay.maxY),
-      leftBayW,
-      bayD,
-      Math.min(bay.cornerR, leftBayW * 0.25),
-      4
-    );
-    const vaultMidPoly = makeRoundedRect2D(
-      0.5 * (bay.vaultMinX + bay.vaultMaxX),
-      0.5 * (bay.vaultMidMinY + bay.vaultMidMaxY),
-      vaultW,
-      vaultMidD,
-      Math.max(0.4, Math.min(3.0, vaultW * 0.2, vaultMidD * 0.25)),
-      4
-    );
-    const vaultSlotPoly = makeRoundedRect2D(
-      0.5 * (bay.vaultMinX + bay.vaultMaxX),
-      0.5 * (bay.vaultSlotMinY + bay.vaultSlotMaxY),
-      vaultW,
-      vaultSlotD,
-      Math.max(0.4, Math.min(0.8, vaultW * 0.15, vaultSlotD * 0.15)),
-      4
-    );
-
-    // Optional right-chamber X-tapered gabled weight-relief vault under the mortise floor (zero diagonal corner steepening!)
-    let rightVaultBasePoly = null;
-    let rightVaultApexPoly = null;
-    let zRightTaperBot = zMortiseBayCeil - 18.0;
-    if (hasRightVault) {
-      const rW = rightBayMaxX - rightBayMinX;
-      const rApexW = Math.min(7.6, rW - 4.0);
-      const rShiftX = 0.5 * (rW - rApexW);
-      const rRise = Math.min(zMortiseBayCeil - (zFloor + 4.0), Math.max(10.0, Math.ceil(rShiftX * 1.12)));
-      zRightTaperBot = zMortiseBayCeil - rRise;
-      const rCX = 0.5 * (rightBayMinX + rightBayMaxX);
-      const rCY = 0.5 * (bay.minY + bay.maxY);
-      const rBaseR = Math.min(bay.cornerR, rW * 0.25);
-      const rApexR = Math.min(1.0, rApexW * 0.2);
-      rightVaultBasePoly = makeRoundedRect2D(rCX, rCY, rW, bayD, rBaseR, 4);
-      rightVaultApexPoly = makeRoundedRect2D(rCX, rCY, rApexW, bayD, rApexR, 4);
-    }
-
-    // Exact linearly interpolated wing profile at any Z in [zWingBot .. zWingFull]
-    // + 3-Station Universal Vertical 45° Dovetail Rails (Front-Right, Rear-Right, & Elongated Rear Back-Wall PSU Rail)!
-    const sr = kin.sideAccessoryRail;
-    const rsr = kin.rearSideAccessoryRail;
-    const br = kin.rearAccessoryRail;
-
-    const dtFrontActive = Boolean(
-      sr && sr.enabled &&
-      (sr.zCorbelBot > zFloor + 2.0) &&
-      (sr.zRailTop < zWingBot - 2.0) &&
-      ((sr.centerY - sr.headHalfY) > tw.minY + 4.5) &&
-      ((sr.centerY + sr.headHalfY) < tw.maxY - 4.5)
-    );
-    const dtRearSideActive = Boolean(
-      rsr && rsr.enabled &&
-      (rsr.zCorbelBot > zFloor + 2.0) &&
-      (rsr.zRailTop < zWingBot - 2.0) &&
-      ((rsr.centerY - rsr.headHalfY) > tw.maxY + 2.0) &&
-      ((rsr.centerY + rsr.headHalfY) < (cb0.y - chHW) - 1.5)
-    );
-    const dtBackActive = Boolean(
-      br && br.enabled &&
-      (br.zCorbelBot > zFloor + 2.0) &&
-      (br.zRailTop < zWingBot - 1.5) &&
-      ((br.centerX - br.headHalfX) > xRearL + 6.0) &&
-      ((br.centerX + br.headHalfX) < xR - 6.0)
-    );
-    const anyRailActive = dtFrontActive || dtRearSideActive || dtBackActive;
-
-    const makeRailOpts = (sideMode = 'anchor', backMode = 'anchor') => {
-      if (!anyRailActive) return null;
-      const rightRails = [];
-      if (dtFrontActive) {
-        rightRails.push({
-          mode: sideMode,
-          yNeck0: sr.centerY - sr.neckHalfY,
-          yNeck1: sr.centerY + sr.neckHalfY,
-          yHead0: sr.centerY - sr.headHalfY,
-          yHead1: sr.centerY + sr.headHalfY,
-          xOut: xR + sr.depth
-        });
-      }
-      if (dtRearSideActive) {
-        rightRails.push({
-          mode: sideMode,
-          yNeck0: rsr.centerY - rsr.neckHalfY,
-          yNeck1: rsr.centerY + rsr.neckHalfY,
-          yHead0: rsr.centerY - rsr.headHalfY,
-          yHead1: rsr.centerY + rsr.headHalfY,
-          xOut: xR + rsr.depth
-        });
-      }
-      const rearRail = dtBackActive
-        ? {
-            mode: backMode,
-            xNeck0: br.centerX - br.neckHalfX,
-            xNeck1: br.centerX + br.neckHalfX,
-            xHead0: br.centerX - br.headHalfX,
-            xHead1: br.centerX + br.headHalfX,
-            yOut: yRear + br.depth
-          }
-        : null;
-      return { rightRails, rearRail };
-    };
-
-    const bodyAtZ = (z, sideMode = 'anchor', backMode = 'anchor') => {
-      const t = Math.max(0, Math.min(1, (z - zWingBot) / Math.max(1e-4, zWingFull - zWingBot)));
-      return buildSteppedBaseBody(xSumpL, xRearL, xR, yFront, yRear, yStep0, yStep1, 5.0, 5, splitYs, rearSplitXs, {
-        minY: tw.minY,
-        maxY: tw.maxY,
-        leftX: xSumpL + t * (tw.leftX - xSumpL),
-        rightX: xR + t * (tw.rightX - xR),
-        chamfer: 4.0
-      }, makeRailOpts(sideMode, backMode));
-    };
-    const bodyBaseBuilt = bodyAtZ(zWingBot, 'anchor', 'anchor');
-    const bodyWingBuilt = bodyAtZ(zSaddle, 'anchor', 'anchor');
-    const bodyBasePoly = bodyBaseBuilt.poly;
-    const bodyWingPoly = bodyWingBuilt.poly;
-    const bodyAtSlotFloor = bodyAtZ(zSlotFloor, 'anchor', 'anchor').poly;
-    const bodyAtNutBot = bodyAtZ(zNutSlotBot, 'anchor', 'anchor').poly;
-    const bodyAtBoltBotB = bodyAtZ(zBoltBot, 'anchor', 'anchor');
-    const bodyAtBoltTopB = bodyAtZ(zBoltTop, 'anchor', 'anchor');
-    const bodyAtWingFull = hasRearWingSlots ? bodyAtZ(zWingFull, 'anchor', 'anchor').poly : null;
-
-    // Helper: CCW rectangle [x0, x1] x [y0, y1] with exact collinear split vertices on right/left edges!
-    const makeSplitRect = (rx0, rx1, ry0, ry1, rYs = [], lYs = []) => {
-      const rSorted = rYs.filter(y => y > ry0 + 1e-4 && y < ry1 - 1e-4).sort((a, b) => a - b);
-      const lSorted = lYs.filter(y => y > ry0 + 1e-4 && y < ry1 - 1e-4).sort((a, b) => b - a);
-      return ensureCCW2D([
-        { x: rx0, y: ry0 },
-        { x: rx1, y: ry0 },
-        ...rSorted.map(y => ({ x: rx1, y })),
-        { x: rx1, y: ry1 },
-        { x: rx0, y: ry1 },
-        ...lSorted.map(y => ({ x: rx0, y }))
-      ]);
-    };
-
-    const sX0 = cm.spineSlotX0;
-    const sX1 = cm.spineSlotX1;
-    const sY0 = cm.spineSlotMinY;
-    const sY1 = cm.spineSlotMaxY;
-    const lX0 = cm.leftSlotX0;
-    const lX1 = cm.leftSlotX1;
-    const lY0 = cm.leftSlotMinY;
-    const lY1 = cm.leftSlotMaxY;
-    const n0X0 = cm.leftNutX0;
-    const n0X1 = cm.leftNutX1;
-    const n0TipX = cm.leftTipX0;
-    const n1X0 = cm.spineNutX0;
-    const n1X1 = cm.spineNutX1;
-    const n1TipX = cm.spineTipX0;
-
-    const allBoltYs = [cb0.y - chHW, cb0.y + chHW, cb1.y - chHW, cb1.y + chHW, cb2.y - chHW, cb2.y + chHW];
-    const b0Ys = [cb0.y - chHW, cb0.y + chHW];
-    const b1Ys = [cb1.y - chHW, cb1.y + chHW];
-    const b2Ys = [cb2.y - chHW, cb2.y + chHW];
-
-    // Deep vertical C-frame mortise pockets + 3× top-drop captive M4 hex-nut pockets
-    const spineSlotPoly = makeSplitRect(sX0, sX1, sY0, sY1, allBoltYs, allBoltYs);
-    const leftSlotPoly = makeSplitRect(lX0, lX1, lY0, lY1, b0Ys, b0Ys);
-    const nut0Poly = makeSplitRect(n0X0, n0X1, cb0.y - nutHY, cb0.y + nutHY, b0Ys, b0Ys);
-    const nut1Poly = makeSplitRect(n1X0, n1X1, cb1.y - nutHY, cb1.y + nutHY, b1Ys, b1Ys);
-    const nut2Poly = makeSplitRect(n1X0, n1X1, cb2.y - nutHY, cb2.y + nutHY, b2Ys, b2Ys);
-    const nutSlots = [nut0Poly, nut1Poly, nut2Poly];
-
-    // Horizontal bolt-band [zBoltBot .. zBoltTop] geometry
-    const rightBeforeB0 = bodyWingBuilt.rightSplits.filter(p => p.y <= cb0.y - chHW + 1e-4);
-    const rightAfterB2 = bodyWingBuilt.rightSplits.filter(p => p.y >= cb2.y + chHW - 1e-4);
-    const boltDetour = [
-      { x: sX1, y: cb0.y - chHW }, { x: sX1, y: sY0 }, { x: sX0, y: sY0 }, { x: sX0, y: cb0.y - chHW },
-      { x: lX1, y: cb0.y - chHW }, { x: lX1, y: lY0 }, { x: lX0, y: lY0 }, { x: lX0, y: cb0.y - chHW },
-      { x: n0X1, y: cb0.y - chHW }, { x: n0X1, y: cb0.y - nutHY }, { x: n0X0, y: cb0.y - nutHY }, { x: n0X0, y: cb0.y - chHW },
-      { x: n0TipX, y: cb0.y - chHW }, { x: n0TipX, y: cb0.y + chHW }, { x: n0X0, y: cb0.y + chHW },
-      { x: n0X0, y: cb0.y + nutHY }, { x: n0X1, y: cb0.y + nutHY }, { x: n0X1, y: cb0.y + chHW },
-      { x: lX0, y: cb0.y + chHW }, { x: lX0, y: lY1 }, { x: lX1, y: lY1 }, { x: lX1, y: cb0.y + chHW },
-      { x: sX0, y: cb0.y + chHW },
-      { x: sX0, y: cb1.y - chHW }, { x: n1X1, y: cb1.y - chHW }, { x: n1X1, y: cb1.y - nutHY },
-      { x: n1X0, y: cb1.y - nutHY }, { x: n1X0, y: cb1.y - chHW }, { x: n1TipX, y: cb1.y - chHW },
-      { x: n1TipX, y: cb1.y + chHW }, { x: n1X0, y: cb1.y + chHW }, { x: n1X0, y: cb1.y + nutHY },
-      { x: n1X1, y: cb1.y + nutHY }, { x: n1X1, y: cb1.y + chHW }, { x: sX0, y: cb1.y + chHW },
-      { x: sX0, y: cb2.y - chHW }, { x: n1X1, y: cb2.y - chHW }, { x: n1X1, y: cb2.y - nutHY },
-      { x: n1X0, y: cb2.y - nutHY }, { x: n1X0, y: cb2.y - chHW }, { x: n1TipX, y: cb2.y - chHW },
-      { x: n1TipX, y: cb2.y + chHW }, { x: n1X0, y: cb2.y + chHW }, { x: n1X0, y: cb2.y + nutHY },
-      { x: n1X1, y: cb2.y + nutHY }, { x: n1X1, y: cb2.y + chHW }, { x: sX0, y: cb2.y + chHW },
-      { x: sX0, y: sY1 }, { x: sX1, y: sY1 }, { x: sX1, y: cb2.y + chHW }
+    // 4× TPU anti-slip foot sockets & hold-down bores (2× far-forward anti-tip feet on 01 + 2× rear feet on 01b!)
+    const footSocketR = 4.5;
+    const zFootSockTop = 1.6;
+    const zFootConeTop = zFootSockTop + Math.max(0.5, footSocketR - kin.boltHoleR);
+    const frontFootCenters = sp.hasFrontBaseExt
+      ? [
+          { x: footFrontL + 6.2, y: footY0 + 13.5 },
+          { x: footR - 6.2,      y: footY0 + 13.5 }
+        ]
+      : [
+          { x: footFrontL + 6.2, y: dp.y + dp.boreR + 2.0 + 13.0 },
+          { x: footR - 6.2,      y: footY0 + 13.5 }
+        ];
+    const rearFootCenters = [
+      { x: footRearL + 6.2, y: footY1 - 13.5 },
+      { x: footR - 6.2,     y: footY1 - 13.5 }
     ];
-    const makeBoltedAt = (built) => ensureCCW2D([
-      ...built.br,
-      ...built.rightSplits.filter(p => p.y <= cb0.y - chHW + 1e-4),
-      ...boltDetour,
-      ...built.rightSplits.filter(p => p.y >= cb2.y + chHW - 1e-4),
-      ...built.tr,
-      ...built.topSplits,
-      ...built.tl,
-      ...built.leftSplits,
-      ...built.bl
-    ]);
-    const bodyBoltedBot = makeBoltedAt(bodyAtBoltBotB);
-    const bodyBoltedTop = makeBoltedAt(bodyAtBoltTopB);
-    const cheekIsland1 = makeSplitRect(sX1, xR, cb0.y + chHW, cb1.y - chHW);
-    const cheekIsland2 = makeSplitRect(sX1, xR, cb1.y + chHW, cb2.y - chHW);
+    const allFootHoleCenters = [...frontFootCenters, ...rearFootCenters];
 
-    const boltChannelCaps = [
-      makeSplitRect(sX1, xR, cb0.y - chHW, cb0.y + chHW),
-      makeSplitRect(sX1, xR, cb1.y - chHW, cb1.y + chHW),
-      makeSplitRect(sX1, xR, cb2.y - chHW, cb2.y + chHW),
-      makeSplitRect(lX1, sX0, cb0.y - chHW, cb0.y + chHW),
-      makeSplitRect(n0X1, lX0, cb0.y - chHW, cb0.y + chHW),
-      makeSplitRect(n0TipX, n0X0, cb0.y - chHW, cb0.y + chHW),
-      makeSplitRect(n1X1, sX0, cb1.y - chHW, cb1.y + chHW),
-      makeSplitRect(n1TipX, n1X0, cb1.y - chHW, cb1.y + chHW),
-      makeSplitRect(n1X1, sX0, cb2.y - chHW, cb2.y + chHW),
-      makeSplitRect(n1TipX, n1X0, cb2.y - chHW, cb2.y + chHW)
-    ];
-
-    // 2x Vertical motor-cradle deck bolt bores emerging into the vaulted underside anti-rotation nut ceiling
-    const deckBoltHoles = sortedDeckBolts.map(b => makeCircle2D(b.x, b.y, kin.boltHoleR, 24));
-
-    // 3-tier unbroken waterproof sump interior cavity
-    const cy0 = sc.yMin;
-    const cy1 = sc.yMax;
-    const xCradleL_In = kin.leftBridgeInnerX - 0.5;
-    const xCradleL_Lip = kin.leftBridgeOuterX - tol;
-    const xCradleR_In = kin.spineInnerX + 0.5;
-    const xCradleR_Lip = kin.spineOuterX + tol;
-
-    // Molded interior water-level fill-line ledge along the front-left bright white sump wall at Z = kin.waterLevelZ!
-    // Gives an instant visual fill mark for exact blade immersion while staying strictly clear of G1/G4 & P1!
-    const markY0 = yNotchMaxBot + 6.0;
-    const markY1 = Math.min(cy0 - 6.0, markY0 + 36.0);
-    const hasWaterMark = (markY1 - markY0 >= 14.0) && (kin.waterLevelZ > zLipTop + 5.0) && (kin.waterLevelZ < zSaddle - 5.0);
-    const waterMarkInset = 1.6;
-    const waterMarkEndCh = 2.0;
-    const zWaterMarkTop = kin.waterLevelZ;
-    const zWaterMarkBot = zWaterMarkTop - 1.8; // ~42° support-free underside bevel!
-    const markFlatOpts = hasWaterMark ? { y0: markY0, y1: markY1, endCh: waterMarkEndCh, inset: 0 } : null;
-    const markOutOpts = hasWaterMark ? { y0: markY0, y1: markY1, endCh: waterMarkEndCh, inset: waterMarkInset } : null;
-
-    const sumpBaseBuilt = buildCradleSumpCavity(
-      kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
-      4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, xCradleL_In, xCradleR_In, xCradleL_Lip, xCradleR_Lip, markFlatOpts
-    );
-    const sumpLipBuilt = buildCradleSumpCavity(
-      kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
-      4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, xCradleL_Lip, xCradleR_Lip, null, null, markFlatOpts
-    );
-    const sumpFullBuilt = buildCradleSumpCavity(
-      kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
-      4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, kin.sumpInnerMinX, kin.sumpInnerMaxX, null, null, markFlatOpts
-    );
-    const sumpMarkBuilt = hasWaterMark
-      ? buildCradleSumpCavity(
-          kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
-          4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, kin.sumpInnerMinX, kin.sumpInnerMaxX, null, null, markOutOpts
-        )
-      : null;
-    const waterMarkShelfPoly = hasWaterMark
-      ? ensureCCW2D([
-          { x: kin.sumpInnerMinX, y: markY0 - waterMarkEndCh },
-          { x: kin.sumpInnerMinX + waterMarkInset, y: markY0 },
-          { x: kin.sumpInnerMinX + waterMarkInset, y: markY1 },
-          { x: kin.sumpInnerMinX, y: markY1 + waterMarkEndCh },
-          { x: kin.sumpInnerMinX, y: markY1 },
-          { x: kin.sumpInnerMinX, y: markY0 }
-        ])
-      : null;
-
-    const leftSeatPoly = ensureCCW2D([
-      { x: xCradleL_Lip, y: cy0 }, { x: xCradleL_In, y: cy0 },
-      { x: xCradleL_In, y: cy1 },  { x: xCradleL_Lip, y: cy1 }
-    ]);
-    const rightSeatPoly = ensureCCW2D([
-      { x: xCradleR_In, y: cy0 },  { x: xCradleR_Lip, y: cy0 },
-      { x: xCradleR_Lip, y: cy1 }, { x: xCradleR_In, y: cy1 }
-    ]);
-    const leftLipTopPoly = ensureCCW2D([
-      { x: kin.sumpInnerMinX, y: cy0 }, { x: xCradleL_Lip, y: cy0 },
-      { x: xCradleL_Lip, y: cy1 },      { x: kin.sumpInnerMinX, y: cy1 }
-    ]);
-    const rightLipTopPoly = ensureCCW2D([
-      { x: xCradleR_Lip, y: cy0 },      { x: kin.sumpInnerMaxX, y: cy0 },
-      { x: kin.sumpInnerMaxX, y: cy1 }, { x: xCradleR_Lip, y: cy1 }
-    ]);
-
-    // Upper rim polygons above zSaddle (Z = zSaddle .. zTop) with matching angled saddle-notch loft
-    const makeFrontRimPoly = (yNMin) => ensureCCW2D([
-      ...bodyWingBuilt.br,
-      { x: xR, y: yNMin },
-      { x: kin.sumpInnerMaxX, y: yNMin },
-      ...sumpFullBuilt.br.slice().reverse(),
-      ...sumpFullBuilt.bl.slice().reverse(),
-      { x: kin.sumpInnerMinX, y: yNMin },
-      { x: xSumpL, y: yNMin },
-      ...bodyWingBuilt.bl
-    ]);
-    const frontRimPolyBot = makeFrontRimPoly(yNotchMinBot);
-    const frontRimPolyTop = makeFrontRimPoly(yNotchMinTop);
-
-    const rightRearPtsBot = bodyWingBuilt.rightSplits.filter(p => p.y >= yNotchMaxBot - 1e-4);
-    const leftRearPtsBot = bodyWingBuilt.leftSplits.filter(p => p.y >= yNotchMaxBot - 1e-4);
-    const rightRearPtsTop = rightRearPtsBot.map((p, idx) => idx === 0 ? { x: p.x, y: yNotchMaxTop } : p);
-    const leftRearPtsTop = leftRearPtsBot.map((p, idx) => idx === leftRearPtsBot.length - 1 ? { x: p.x, y: yNotchMaxTop } : p);
-
-    const makeRearDeckPoly = (rPts, lPts, yNMax) => ensureCCW2D([
-      ...rPts,
-      ...bodyWingBuilt.tr,
-      ...bodyWingBuilt.topSplits,
-      ...bodyWingBuilt.tl,
-      ...lPts,
-      { x: kin.sumpInnerMinX, y: yNMax },
-      ...(hasWaterMark
-        ? [
-            { x: kin.sumpInnerMinX, y: markY0 - waterMarkEndCh },
-            { x: kin.sumpInnerMinX, y: markY0 },
-            { x: kin.sumpInnerMinX, y: markY1 },
-            { x: kin.sumpInnerMinX, y: markY1 + waterMarkEndCh }
-          ]
-        : []),
-      { x: kin.sumpInnerMinX, y: cy0 },
-      { x: kin.sumpInnerMinX, y: cy1 },
-      ...sumpFullBuilt.tl.slice().reverse(),
-      ...sumpFullBuilt.tr.slice().reverse(),
-      { x: kin.sumpInnerMaxX, y: cy1 },
-      { x: kin.sumpInnerMaxX, y: cy0 },
-      { x: kin.sumpInnerMaxX, y: yNMax }
-    ]);
-    const rearDeckPolyBot = makeRearDeckPoly(rightRearPtsBot, leftRearPtsBot, yNotchMaxBot);
-    const rearDeckPolyTop = makeRearDeckPoly(rightRearPtsTop, leftRearPtsTop, yNotchMaxTop);
-
-    const leftSaddleFloor = ensureCCW2D([
-      { x: xSumpL, y: yNotchMinBot },
-      { x: kin.sumpInnerMinX, y: yNotchMinBot },
-      { x: kin.sumpInnerMinX, y: yNotchMaxBot },
-      { x: xSumpL, y: yNotchMaxBot }
-    ]);
-    const rightSaddleFloor = ensureCCW2D([
-      { x: kin.sumpInnerMaxX, y: yNotchMinBot },
-      { x: xR, y: yNotchMinBot },
-      { x: xR, y: yNotchMaxBot },
-      { x: kin.sumpInnerMaxX, y: yNotchMaxBot }
-    ]);
-
-    // ---- 100% SUPPORT-FREE WATERTIGHT Z-STACK ASSEMBLY (ZERO T-JUNCTIONS!) ----
-
-    // Layer 0a [0 .. zChuteBot (1.5 mm)]: Waterproof bottom chute floor + 45° anti-wick pour spout beak
-    //   + 4× underside TPU foot sockets + dual-chamber vaulted rear lightening bays!
-    const bottomVaultHoles = hasRightVault ? [fullBayPoly, rightVaultBasePoly] : [fullBayPoly];
-    mb.addTriangulatedZ(baseFootSpout0, [...footSockets, ...bottomVaultHoles], z0, false);
-    addLoftWallLoop(mb, baseFootSpout0, baseFootSpout1, z0, zChuteBot, false);
-
-    // 4× Independent Foot Hold-Down Bore / 45°-Chamfered Underside TPU Foot Socket Stacks [z0 .. zFloor]!
-    footHoles.forEach((hole, i) => {
-      const sock = footSockets[i];
-      mb.addWallLoop(sock, z0, zFootSockTop, true);
-      addLoftWallLoop(mb, sock, hole, zFootSockTop, zFootConeTop, true);
-      mb.addWallLoop(hole, zFootConeTop, zFloor, true);
-    });
-
-    // Step at zChuteBot: Bridged front-left side-exit drain chute + open pour spout floor opens UPWARD (+Z)!
-    mb.addTriangulatedZ(chuteFloorPoly, [], zChuteBot, true);
-
-    // Layer 0b [zChuteBot .. zChuteTop (5.5 mm)]: 4.0 mm tall × 10.0 mm wide bridged drain chute & open anti-wick pour spout!
-    mb.addWallLoop(baseFootChutedPoly, zChuteBot, zChuteTop, false);
-
-    // Step at zChuteTop: Pour spout side-wall top rims close (+Z) & bridged foot chute roof closes (-Z),
-    // leaving the laser-round Ø10.0 mm vertical TPU sealing bore open UPWARD [5.5 .. 10.5]!
-    mb.addTriangulatedZ(spoutTopWallBot, [], zChuteTop, true);
-    mb.addTriangulatedZ(spoutTopWallTop, [], zChuteTop, true);
-    mb.addTriangulatedZ(chuteCeilingPoly, [], zChuteTop, false);
-
-    // Layer 0c [zChuteTop .. zFloor (10.5 mm)]: 5.0 mm laser-round vertical TPU sealing bore + stabilizer foot flange!
-    // Gentle 100% support-free interior floor slant drains water & glass slurry directly toward the front-left drain bore!
-    const fs = kin.sumpFloorSlope;
-    const useSlopedFloor = Boolean(fs && fs.enabled && (zFloor + fs.maxRiseZ < zSeat - 0.5));
-    const zFloorAt = useSlopedFloor
-      ? (x, y) => zFloor + fs.gx * Math.max(0, x - fs.originX) + fs.gy * Math.max(0, y - fs.originY)
-      : () => zFloor;
-
-    mb.addWallLoop(baseFootPoly, zChuteTop, zFootBevelBot, false);
-    addLoftWallLoop(mb, baseFootPoly, baseFootTopPoly, zFootBevelBot, zFloor, false);
-    if (useSlopedFloor) {
-      addVariableWallLoop(mb, drainHolePoly, () => zChuteTop, zFloorAt, true);
-    } else {
-      mb.addWallLoop(drainHolePoly, zChuteTop, zFloor, true);
-    }
-
-    // Top of chamfered stabilizer plinth outside bodyBasePoly + sloped waterproof sump interior floor draining into Ø10.0 mm bore!
-    mb.addTriangulatedZ(baseFootTopPoly, [bodyBasePoly, ...footHoles], zFloor, true);
-    if (useSlopedFloor) {
-      addSlopedTriangulatedZ(mb, sumpBaseBuilt.poly, [drainHolePoly], zFloorAt, true);
-    } else {
-      mb.addTriangulatedZ(sumpBaseBuilt.poly, [drainHolePoly], zFloor, true);
-    }
-
-    // Dual-Chamber Support-Free <=43° Vaulted Underside Bays:
-    //   1. Left Chamber (Motor-Bolt Vault): wide hand bay -> <=43° Y-funnel -> straight chimney -> <=43° neck -> 7.65 mm bridged nut channel!
-    mb.addWallLoop(fullBayPoly, z0, zBayTaperBot, true);
-    addLoftWallLoop(mb, fullBayPoly, vaultMidPoly, zBayTaperBot, zLeftVaultMid, true);
-    if (zVaultNeckBot > zLeftVaultMid + 0.1) {
-      mb.addWallLoop(vaultMidPoly, zLeftVaultMid, zVaultNeckBot, true);
-    }
-    addLoftWallLoop(mb, vaultMidPoly, vaultSlotPoly, zVaultNeckBot, zDeckBot, true);
-    mb.addWallLoop(vaultSlotPoly, zDeckBot, zDeckNutTop, true);
-    mb.addTriangulatedZ(vaultSlotPoly, deckBoltHoles, zDeckNutTop, false);
-    deckBoltHoles.forEach(h => mb.addWallLoop(h, zDeckNutTop, zTop, true));
-
-    //   2. Right Chamber (42° Pyramidal Mortise Weight-Relief Vault, saves ~120 g dead PETG!)
-    if (hasRightVault) {
-      mb.addWallLoop(rightVaultBasePoly, z0, zRightTaperBot, true);
-      addLoftWallLoop(mb, rightVaultBasePoly, rightVaultApexPoly, zRightTaperBot, zMortiseBayCeil, true);
-      mb.addTriangulatedZ(rightVaultApexPoly, [], zMortiseBayCeil, false);
-    }
-
-    // Decoupled Outer Sump Wall Stack [zFloor .. zWingBot] + 3-Station Universal Vertical 45° Male Dovetail Rails!
-    if (anyRailActive) {
-      const refRail = dtFrontActive ? sr : (dtRearSideActive ? rsr : br);
-      const zC0 = refRail.zCorbelBot;
-      const zC1 = refRail.zCorbelMid; // +5.5 mm -> 45.0° outward corbel stage
-      const zC2 = refRail.zRailBot;   // +5.5 mm -> 45.0° dovetail cheek flare stage
-      const zSideTop = (dtFrontActive || dtRearSideActive) ? refRail.zRailTop : zC2;
-      const zBackTop = dtBackActive ? br.zRailTop : zSideTop;
-
-      const bodyAllBlock = bodyAtZ(zWingBot, 'block', 'block').poly;
-      const bodyAllDove = bodyAtZ(zWingBot, 'dovetail', 'dovetail').poly;
-      const bodyBackOnlyDove = bodyAtZ(zWingBot, 'anchor', 'dovetail').poly;
-
-      const activeRightSpecs = [
-        ...(dtFrontActive ? [{ yNeck0: sr.centerY - sr.neckHalfY, yNeck1: sr.centerY + sr.neckHalfY, yHead0: sr.centerY - sr.headHalfY, yHead1: sr.centerY + sr.headHalfY, depth: sr.depth }] : []),
-        ...(dtRearSideActive ? [{ yNeck0: rsr.centerY - rsr.neckHalfY, yNeck1: rsr.centerY + rsr.neckHalfY, yHead0: rsr.centerY - rsr.headHalfY, yHead1: rsr.centerY + rsr.headHalfY, depth: rsr.depth }] : [])
-      ];
-      const backSpec = dtBackActive
-        ? { xNeck0: br.centerX - br.neckHalfX, xNeck1: br.centerX + br.neckHalfX, xHead0: br.centerX - br.headHalfX, xHead1: br.centerX + br.headHalfX, depth: br.depth }
-        : null;
-
-      mb.addWallLoop(bodyBasePoly, zFloor, zC0, false);
-
-      // Stage 1 [zC0 .. zC1]: Exact watertight 45° outward corbel prisms on ALL active rail anchor edges!
-      const nB = bodyBasePoly.length;
-      for (let i = 0; i < nB; i++) {
-        const nxt = (i + 1) % nB;
-        const p0 = bodyBasePoly[i];
-        const p1 = bodyBasePoly[nxt];
-        const rMatch = activeRightSpecs.find(rs =>
-          Math.abs(p0.x - xR) < 1e-4 && Math.abs(p1.x - xR) < 1e-4 &&
-          Math.abs(p0.y - rs.yNeck0) < 1e-4 && Math.abs(p1.y - rs.yNeck1) < 1e-4
-        );
-        const isBackMatch = backSpec &&
-          Math.abs(p0.y - yRear) < 1e-4 && Math.abs(p1.y - yRear) < 1e-4 &&
-          Math.abs(p0.x - backSpec.xNeck1) < 1e-4 && Math.abs(p1.x - backSpec.xNeck0) < 1e-4;
-        if (rMatch) {
-          const a0 = mb.addVertex(xR, rMatch.yNeck0, zC0);
-          const d0 = mb.addVertex(xR, rMatch.yNeck1, zC0);
-          const a1 = mb.addVertex(xR, rMatch.yNeck0, zC1);
-          const b1 = mb.addVertex(xR + rMatch.depth, rMatch.yNeck0, zC1);
-          const c1 = mb.addVertex(xR + rMatch.depth, rMatch.yNeck1, zC1);
-          const d1 = mb.addVertex(xR, rMatch.yNeck1, zC1);
-          mb.addTriIdx(a0, b1, a1);
-          mb.addQuadIdx(a0, d0, c1, b1);
-          mb.addTriIdx(d0, d1, c1);
-        } else if (isBackMatch) {
-          const a0 = mb.addVertex(backSpec.xNeck1, yRear, zC0);
-          const d0 = mb.addVertex(backSpec.xNeck0, yRear, zC0);
-          const a1 = mb.addVertex(backSpec.xNeck1, yRear, zC1);
-          const b1 = mb.addVertex(backSpec.xNeck1, yRear + backSpec.depth, zC1);
-          const c1 = mb.addVertex(backSpec.xNeck0, yRear + backSpec.depth, zC1);
-          const d1 = mb.addVertex(backSpec.xNeck0, yRear, zC1);
-          mb.addTriIdx(a0, b1, a1);
-          mb.addQuadIdx(a0, d0, c1, b1);
-          mb.addTriIdx(d0, d1, c1);
-        } else {
-          const v00 = mb.addVertex(p0.x, p0.y, zC0);
-          const v01 = mb.addVertex(p1.x, p1.y, zC0);
-          const v11 = mb.addVertex(p1.x, p1.y, zC1);
-          const v10 = mb.addVertex(p0.x, p0.y, zC1);
-          mb.addQuadIdx(v00, v01, v11, v10);
-        }
-      }
-
-      // Stage 2 [zC1 .. zC2]: Exact 45.0° planar dovetail cheek flare across all active stations!
-      addLoftWallLoop(mb, bodyAllBlock, bodyAllDove, zC1, zC2, false);
-
-      // Stage 3 [zC2 .. zSideTop]: Crisp vertical 45° male dovetail rails!
-      if (zSideTop > zC2 + 0.05) {
-        mb.addWallLoop(bodyAllDove, zC2, zSideTop, false);
-      }
-
-      // Cap right-wall stations (Front-Right & Rear-Right) cleanly at zSideTop!
-      for (const rs of activeRightSpecs) {
-        const cap = ensureCCW2D([
-          { x: xR, y: rs.yNeck0 },
-          { x: xR + rs.depth, y: rs.yHead0 },
-          { x: xR + rs.depth, y: rs.yHead1 },
-          { x: xR, y: rs.yNeck1 }
-        ]);
-        mb.addTriangulatedZ(cap, [], zSideTop, true);
-      }
-
-      // Stage 4 [zSideTop .. zBackTop]: Elongated Rear Back-Wall PSU Dovetail continues straight UP for extra grip!
-      if (backSpec) {
-        if (zBackTop > zSideTop + 0.05) {
-          mb.addWallLoop(bodyBackOnlyDove, zSideTop, zBackTop, false);
-        }
-        const backCap = ensureCCW2D([
-          { x: backSpec.xNeck1, y: yRear },
-          { x: backSpec.xHead1, y: yRear + backSpec.depth },
-          { x: backSpec.xHead0, y: yRear + backSpec.depth },
-          { x: backSpec.xNeck0, y: yRear }
-        ]);
-        mb.addTriangulatedZ(backCap, [], zBackTop, true);
-      }
-
-      mb.addWallLoop(bodyBasePoly, Math.max(zSideTop, zBackTop), zWingBot, false);
-    } else {
-      mb.addWallLoop(bodyBasePoly, zFloor, zWingBot, false);
-    }
-
-    // Decoupled Sump Interior Cavity Wall Stack [zFloor .. zSaddle]: sloped floor-to-cradle -> cradle cheeks -> water gauge!
-    if (useSlopedFloor) {
-      addVariableWallLoop(mb, sumpBaseBuilt.poly, zFloorAt, () => zSeat, true);
-    } else {
-      mb.addWallLoop(sumpBaseBuilt.poly, zFloor, zSeat, true);
-    }
-    mb.addTriangulatedZ(leftSeatPoly, [], zSeat, true);
-    mb.addTriangulatedZ(rightSeatPoly, [], zSeat, true);
-
-    mb.addWallLoop(sumpLipBuilt.poly, zSeat, zLipTop, true);
-    mb.addTriangulatedZ(leftLipTopPoly, [], zLipTop, true);
-    mb.addTriangulatedZ(rightLipTopPoly, [], zLipTop, true);
-
-    if (hasWaterMark) {
-      mb.addWallLoop(sumpFullBuilt.poly, zLipTop, zWaterMarkBot, true);
-      addLoftWallLoop(mb, sumpFullBuilt.poly, sumpMarkBuilt.poly, zWaterMarkBot, zWaterMarkTop, true);
-      mb.addTriangulatedZ(waterMarkShelfPoly, [], zWaterMarkTop, true);
-      mb.addWallLoop(sumpFullBuilt.poly, zWaterMarkTop, zSaddle, true);
-    } else {
-      mb.addWallLoop(sumpFullBuilt.poly, zLipTop, zSaddle, true);
-    }
-
-    // Layer 2a [zWingBot .. zSlotFloor]: Solid 6.0 mm mortise floor block + start of wing corbel!
-    const bodyAtMortise = bodyAtZ(zMortiseBayCeil).poly;
-    if (zMortiseBayCeil > zWingBot + 0.05) {
-      addLoftWallLoop(mb, bodyBasePoly, bodyAtMortise, zWingBot, zMortiseBayCeil, false);
-      addLoftWallLoop(mb, bodyAtMortise, bodyAtSlotFloor, zMortiseBayCeil, zSlotFloor, false);
-    } else {
-      addLoftWallLoop(mb, bodyBasePoly, bodyAtSlotFloor, zWingBot, zSlotFloor, false);
-    }
-
-    // Step at zSlotFloor: BOTH 34 mm deep C-frame mortise sockets open UPWARD (+Z)!
-    mb.addTriangulatedZ(spineSlotPoly, [], zSlotFloor, true);
-    mb.addTriangulatedZ(leftSlotPoly, [], zSlotFloor, true);
-
-    // Layer 2b [zSlotFloor .. zNutSlotBot]: Deep mortise walls + continuing wing corbel
-    addLoftWallLoop(mb, bodyAtSlotFloor, bodyAtNutBot, zSlotFloor, zNutSlotBot, false);
-    mb.addWallLoop(spineSlotPoly, zSlotFloor, zNutSlotBot, true);
-    mb.addWallLoop(leftSlotPoly, zSlotFloor, zNutSlotBot, true);
-
-    // Step at zNutSlotBot: 3× top-drop anti-rotation captive M4 hex-nut pockets open UPWARD (+Z)!
-    nutSlots.forEach(np => mb.addTriangulatedZ(np, [], zNutSlotBot, true));
-
-    // Layer 2c [zNutSlotBot .. zBoltBot]: Mortise walls + nut drop pockets below horizontal cross-bolt channels
-    addLoftWallLoop(mb, bodyAtNutBot, bodyAtBoltBotB.poly, zNutSlotBot, zBoltBot, false);
-    mb.addWallLoop(spineSlotPoly, zNutSlotBot, zBoltBot, true);
-    mb.addWallLoop(leftSlotPoly, zNutSlotBot, zBoltBot, true);
-    nutSlots.forEach(np => mb.addWallLoop(np, zNutSlotBot, zBoltBot, true));
-
-    // Step at zBoltBot: 3× horizontal M4 cross-bolt channels + blind tip reliefs open UPWARD (+Z)!
-    boltChannelCaps.forEach(cap => mb.addTriangulatedZ(cap, [], zBoltBot, true));
-
-    // Layer 2d [zBoltBot .. zBoltTop]: 4.6 mm tall bridged horizontal cross-bolt band
-    addLoftWallLoop(mb, bodyBoltedBot, bodyBoltedTop, zBoltBot, zBoltTop, false);
-    mb.addWallLoop(cheekIsland1, zBoltBot, zBoltTop, false);
-    mb.addWallLoop(cheekIsland2, zBoltBot, zBoltTop, false);
-
-    // Step at zBoltTop: 4.6 mm bridged bolt-channel ceilings close cleanly (-Z, zero supports!)
-    boltChannelCaps.forEach(cap => mb.addTriangulatedZ(cap, [], zBoltTop, false));
-
-    // Layer 2e [zBoltTop .. zSaddle]: Finish corbelled worktable wings cleanly at zWingFull (giving thick solid wing blocks for rear 45° lock pockets!)
-    if (hasRearWingSlots && bodyAtWingFull) {
-      addLoftWallLoop(mb, bodyAtBoltTopB.poly, bodyAtWingFull, zBoltTop, zWingFull, false);
-      mb.addWallLoop(bodyWingPoly, zWingFull, zSaddle, false);
-    } else {
-      addLoftWallLoop(mb, bodyAtBoltTopB.poly, bodyWingPoly, zBoltTop, zSaddle, false);
-    }
-    mb.addWallLoop(spineSlotPoly, zBoltTop, zSaddle, true);
-    mb.addWallLoop(leftSlotPoly, zBoltTop, zSaddle, true);
-    nutSlots.forEach(np => mb.addWallLoop(np, zBoltTop, zSaddle, true));
-
-    // Horizontal saddle floors at Z = zSaddle (left & right notches for symmetric under-table pinch bridge!)
-    mb.addTriangulatedZ(leftSaddleFloor, [], zSaddle, true);
-    mb.addTriangulatedZ(rightSaddleFloor, [], zSaddle, true);
-
-    // Layer 3 [zSaddle .. zTop]: Angled-saddle front rim + winged rear mortise deck rim
-    addLoftWallLoop(mb, frontRimPolyBot, frontRimPolyTop, zSaddle, zTop, false);
-    addLoftWallLoop(mb, rearDeckPolyBot, rearDeckPolyTop, zSaddle, zTop, false);
-    mb.addWallLoop(spineSlotPoly, zSaddle, zTop, true);
-    mb.addWallLoop(leftSlotPoly, zSaddle, zTop, true);
-    nutSlots.forEach(np => mb.addWallLoop(np, zSaddle, zTop, true));
-
-    // Raised 45° beveled linear V-rail on dry rear deck for upright-printed 11_motor_rear_cradle.stl
-    // (Thickens & stiffens rear deck right beneath the lowered motor — 100% support-free!)
-    const mt = kin.motorCradle.track;
-    const zRailTop = zTop + mt.railHeight;
-    const railEndCh = mt.railHeight * 0.65;
-    const railBotPoly = ensureCCW2D([
-      { x: kin.motorCradle.centerX - mt.railBotHalfW, y: mt.railMinY },
-      { x: kin.motorCradle.centerX + mt.railBotHalfW, y: mt.railMinY },
-      { x: kin.motorCradle.centerX + mt.railBotHalfW, y: mt.railMaxY },
-      { x: kin.motorCradle.centerX - mt.railBotHalfW, y: mt.railMaxY }
-    ]);
-    const railTopPoly = ensureCCW2D([
-      { x: kin.motorCradle.centerX - mt.railTopHalfW, y: mt.railMinY + railEndCh },
-      { x: kin.motorCradle.centerX + mt.railTopHalfW, y: mt.railMinY + railEndCh },
-      { x: kin.motorCradle.centerX + mt.railTopHalfW, y: mt.railMaxY - railEndCh },
-      { x: kin.motorCradle.centerX - mt.railTopHalfW, y: mt.railMaxY - railEndCh }
-    ]);
-    addLoftWallLoop(mb, railBotPoly, railTopPoly, zTop, zRailTop, false);
-    mb.addTriangulatedZ(railTopPoly, [], zRailTop, true);
-
-    // Layer 1 Splash Defense: Full-Width 4.0 mm Raised Waterproof Sump-Rim Drip Dams (Left Wing + Right Rim)
-    // + Integral Forward-Sloping Rear Sump-Return Drain Ramp in the center wet-belt channel (0° overhang!)
-    // Catches 100% of run-down water from 06_full_splash_shroud.stl and funnels it straight back into the wet sump!
-    const extraDeckHoles = [];
-    const dams = kin.rearSumpDams;
-    const addDeckDripDam = (x0, x1, y0, y1, h, bev) => {
+    // Helper: emits a single watertight 45°-chamfered deck drip dam and records its footprint in `holeList`
+    const addDeckDripDam = (targetMb, holeList, x0, x1, y0, y1, h, bev) => {
       const bot = ensureCCW2D([
         { x: x0, y: y0 }, { x: x1, y: y0 },
         { x: x1, y: y1 }, { x: x0, y: y1 }
@@ -1216,96 +582,1202 @@ export function buildHousingBase(params, kin) {
         { x: x0 + bx, y: y0 + by }, { x: x1 - bx, y: y0 + by },
         { x: x1 - bx, y: y1 - by }, { x: x0 + bx, y: y1 - by }
       ]);
-      addLoftWallLoop(mb, bot, top, zTop, zTop + h, false);
-      mb.addTriangulatedZ(top, [], zTop + h, true);
-      extraDeckHoles.push(bot);
+      addLoftWallLoop(targetMb, bot, top, zTop, zTop + h, false);
+      targetMb.addTriangulatedZ(top, [], zTop + h, true);
+      holeList.push(bot);
     };
-    if (dams && dams.hasLeftDam) {
-      addDeckDripDam(dams.leftX0, dams.leftX1, dams.yMin, dams.yMax, dams.height, dams.bevel);
-    }
-    if (dams && dams.hasRightDam) {
-      addDeckDripDam(dams.rightX0, dams.rightX1, dams.yMin, dams.yMax, dams.height, dams.bevel);
-    }
-    if (dams && dams.rearCurb && dams.rearCurb.enabled) {
-      const c = dams.rearCurb;
-      addDeckDripDam(c.x0, c.x1, c.y0, c.y1, c.height, c.bevel);
-    }
-    if (dams && dams.ramp && dams.ramp.enabled) {
-      const r = dams.ramp;
+
+    const addDeckRampSegment = (targetMb, holeList, x0, x1, y0, y1, hFront, hRear) => {
       const rampBot = ensureCCW2D([
-        { x: r.x0, y: r.y0 }, { x: r.x1, y: r.y0 },
-        { x: r.x1, y: r.y1 }, { x: r.x0, y: r.y1 }
+        { x: x0, y: y0 }, { x: x1, y: y0 },
+        { x: x1, y: y1 }, { x: x0, y: y1 }
       ]);
-      const bx = Math.min(0.5, (r.x1 - r.x0) * 0.15);
-      const byRear = Math.min(0.5, (r.y1 - r.y0) * 0.15);
-      const b0 = mb.addVertex(r.x0, r.y0, zTop);
-      const b1 = mb.addVertex(r.x1, r.y0, zTop);
-      const b2 = mb.addVertex(r.x1, r.y1, zTop);
-      const b3 = mb.addVertex(r.x0, r.y1, zTop);
-      const t0 = mb.addVertex(r.x0 + bx, r.y0, zTop + r.frontH);
-      const t1 = mb.addVertex(r.x1 - bx, r.y0, zTop + r.frontH);
-      const t2 = mb.addVertex(r.x1 - bx, r.y1 - byRear, zTop + r.rearH);
-      const t3 = mb.addVertex(r.x0 + bx, r.y1 - byRear, zTop + r.rearH);
-      mb.addQuadIdx(b0, b1, t1, t0);
-      mb.addQuadIdx(b1, b2, t2, t1);
-      mb.addQuadIdx(b2, b3, t3, t2);
-      mb.addQuadIdx(b3, b0, t0, t3);
-      mb.addQuadIdx(t0, t1, t2, t3);
-      extraDeckHoles.push(rampBot);
-    }
+      const bx = Math.min(0.5, (x1 - x0) * 0.15);
+      const byRear = Math.min(0.5, (y1 - y0) * 0.15);
+      const b0 = targetMb.addVertex(x0, y0, zTop);
+      const b1 = targetMb.addVertex(x1, y0, zTop);
+      const b2 = targetMb.addVertex(x1, y1, zTop);
+      const b3 = targetMb.addVertex(x0, y1, zTop);
+      const t0 = targetMb.addVertex(x0 + bx, y0, zTop + hFront);
+      const t1 = targetMb.addVertex(x1 - bx, y0, zTop + hFront);
+      const t2 = targetMb.addVertex(x1 - bx, y1 - byRear, zTop + hRear);
+      const t3 = targetMb.addVertex(x0 + bx, y1 - byRear, zTop + hRear);
+      targetMb.addQuadIdx(b0, b1, t1, t0);
+      targetMb.addQuadIdx(b1, b2, t2, t1);
+      targetMb.addQuadIdx(b2, b3, t3, t2);
+      targetMb.addQuadIdx(b3, b0, t0, t3);
+      targetMb.addQuadIdx(t0, t1, t2, t3);
+      holeList.push(rampBot);
+    };
 
-    // Twin 100% Support-Free 45° Rear Undercut Wing Catch Slots [wrs.zFloor .. zTop] (captures 02_removable_worktable rear tongues!)
-    const rearWingSlotHoles = [];
-    if (hasRearWingSlots) {
-      const slotSpecs = [
-        [wrs.leftX0, wrs.leftX1],
-        [wrs.rightX0, wrs.rightX1]
-      ];
-      for (const [sx0, sx1] of slotSpecs) {
-        const botP = ensureCCW2D([
-          { x: sx0, y: wrs.yFront }, { x: sx1, y: wrs.yFront },
-          { x: sx1, y: wrs.yBack  }, { x: sx0, y: wrs.yBack  }
+    // =========================================================================
+    // PART 1: 01_water_sump_base.stl (Monolithic Waterproof Wet Sump + Extended Front Anti-Tip Sled & Twin Front Piers!)
+    // =========================================================================
+    {
+      const mb = new ManifoldMeshBuilder();
+
+      const tolY = tol / kin.pinchLow.cos;
+      const yNotchMinBot = kin.pinchLow.frontYAtSaddle - tolY;
+      const yNotchMaxBot = kin.pinchLow.backYAtSaddle + tolY;
+      const yNotchMinTop = kin.pinchLow.frontYAtTop - tolY;
+      const yNotchMaxTop = kin.pinchLow.backYAtTop + tolY;
+      const frontSplitYs = [yNotchMinBot, yNotchMaxBot];
+
+      // Laser-round 32-segment vertical Ø10.0 mm drain bore + bridged side-exit chute + 6.0 mm anti-wick pour spout
+      const drainHolePoly = makeCircle2D(dp.x, dp.y, dp.boreR, 32);
+      const rightSemiCCW = [];
+      for (let i = 24; i < 32; i++) rightSemiCCW.push(drainHolePoly[i]);
+      for (let i = 0; i <= 8; i++) rightSemiCCW.push(drainHolePoly[i]);
+      const rightSemiCW = rightSemiCCW.slice().reverse();
+      const leftSemiCW = [];
+      for (let i = 24; i >= 8; i--) leftSemiCW.push(drainHolePoly[i]);
+
+      const chuteYBot = drainHolePoly[24].y;
+      const chuteYTop = drainHolePoly[8].y;
+      const spoutWallT = Math.min(2.0, Math.max(1.2, chuteYBot - (footY0 + footCornerR + 0.4)));
+      const ySpoutBot = chuteYBot - spoutWallT;
+      const ySpoutTop = chuteYTop + spoutWallT;
+
+      const frontWaistTaper0 = frontFootCenters[0].y + 10.5;
+      const frontWaistDx = Math.max(footSeamL - footFrontL, footR - footSeamR);
+      const frontWaistTaper1 = frontWaistTaper0 + frontWaistDx + 2.0;
+      const hasFrontWaist = Boolean(
+        sp.hasFrontBaseExt &&
+        frontWaistDx > 1.5 &&
+        (frontWaistTaper1 < ySpoutBot - 6.0)
+      );
+      const xChuteWallL = hasFrontWaist ? footSeamL : footFrontL;
+      const xSpoutFloor0 = xChuteWallL - Math.max(2.5, (dp.spoutLen || 6.0) - 1.5);
+      const xSpoutTip = xChuteWallL - (dp.spoutLen || 6.0);
+      const frontWaistBot = hasFrontWaist
+        ? { yTaper0: frontWaistTaper0, yTaper1: frontWaistTaper1, xMidL: footSeamL, xMidR: footSeamR }
+        : null;
+      const frontWaistTop = hasFrontWaist
+        ? {
+            yTaper0: frontWaistTaper0,
+            yTaper1: frontWaistTaper1,
+            xMidL: footSeamL + footPlinthInset,
+            xMidR: footSeamR - footPlinthInset
+          }
+        : null;
+
+      const footTenonOpts = {
+        bodyL: xSumpL,
+        bodyR: xR,
+        xs: sp.tenonXs,
+        neckHW: sp.neckHalfX,
+        headHW: sp.headHalfX,
+        depth: sp.tenonDepth,
+        mode: 'dovetail'
+      };
+      const baseFootSpout0 = buildFrontSumpFoot(
+        footFrontL, footR, footY0, ySeam, footCornerR, 5,
+        { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip: xSpoutFloor0, rightSemiCW, mode: 'spout-solid' },
+        footTenonOpts,
+        frontWaistBot
+      ).poly;
+      const baseFootSpout1 = buildFrontSumpFoot(
+        footFrontL, footR, footY0, ySeam, footCornerR, 5,
+        { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode: 'spout-solid' },
+        footTenonOpts,
+        frontWaistBot
+      ).poly;
+      const baseFootChutedPoly = buildFrontSumpFoot(
+        footFrontL, footR, footY0, ySeam, footCornerR, 5,
+        { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode: 'spout-open' },
+        footTenonOpts,
+        frontWaistBot
+      ).poly;
+      const baseFootPoly = buildFrontSumpFoot(
+        footFrontL, footR, footY0, ySeam, footCornerR, 5,
+        { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode: 'flush' },
+        footTenonOpts,
+        frontWaistBot
+      ).poly;
+      const baseFootTopBuilt = buildFrontSumpFoot(
+        footFrontL + footPlinthInset, footR - footPlinthInset, footY0, ySeam, Math.max(2.6, footCornerR - footPlinthInset * 0.6), 5,
+        { yTop: chuteYTop, yBot: chuteYBot, ySpoutTop, ySpoutBot, xSpoutTip, rightSemiCW, mode: 'flush' },
+        footTenonOpts,
+        frontWaistTop
+      );
+      const baseFootTopPoly = baseFootTopBuilt.poly;
+
+      const chuteFloorPoly = ensureCCW2D([
+        { x: xSpoutTip, y: chuteYBot },
+        { x: xChuteWallL, y: chuteYBot },
+        ...rightSemiCCW,
+        { x: xChuteWallL, y: chuteYTop },
+        { x: xSpoutTip, y: chuteYTop }
+      ]);
+      const chuteCeilingPoly = ensureCCW2D([
+        { x: xChuteWallL, y: chuteYBot },
+        ...leftSemiCW,
+        { x: xChuteWallL, y: chuteYTop }
+      ]);
+      const spoutTopWallBot = ensureCCW2D([
+        { x: xSpoutTip, y: ySpoutBot }, { x: xChuteWallL, y: ySpoutBot },
+        { x: xChuteWallL, y: chuteYBot }, { x: xSpoutTip, y: chuteYBot }
+      ]);
+      const spoutTopWallTop = ensureCCW2D([
+        { x: xSpoutTip, y: chuteYTop }, { x: xChuteWallL, y: chuteYTop },
+        { x: xChuteWallL, y: ySpoutTop }, { x: xSpoutTip, y: ySpoutTop }
+      ]);
+
+      const frontFootHoles = frontFootCenters.map(c => makeCircle2D(c.x, c.y, kin.boltHoleR, 24));
+      const frontFootSockets = frontFootCenters.map(c => makeCircle2D(c.x, c.y, footSocketR, 24));
+
+      // Extended Front Anti-Tip Sled Lightening Window + Twin Sculpted Front Worktable Support Piers + 45° Gusseted Rail Spines!
+      // Piers align cleanly with the sump's outer walls (and strictly inside the open bays between 02_removable_worktable's underside ribs!)
+      const xPierL0 = Math.max(xChuteWallL + footPlinthInset + 1.0, xSumpL);
+      const xPierL1 = xPierL0 + 8.5;
+      const xPierR1 = Math.min((hasFrontWaist ? footSeamR : footR) - footPlinthInset - 1.0, xR);
+      const xPierR0 = xPierR1 - 8.5;
+      const yPierMin = footY0 + 7.0;
+      const yPierMax = Math.min(yFront - 9.5, yPierMin + 13.0); // Always >= 4.8 mm clear of worktable front skirt railOuterF!
+      const hasFrontPiers = Boolean(
+        sp.hasFrontBaseExt &&
+        (yPierMin >= kin.tableMinY + 11.5) &&
+        (yPierMax - yPierMin >= 10.0) &&
+        (xPierL1 - xPierL0 >= 7.5) &&
+        (xPierR1 - xPierR0 >= 7.5) &&
+        (xPierR0 - xPierL1 >= 12.0)
+      );
+      const ySpineBack = yFront - 2.0;
+      const hasSpineKeel = hasFrontPiers && (ySpineBack - yPierMax >= 14.0);
+      const gussetLenY = hasSpineKeel ? Math.min(13.0, (ySpineBack - yPierMax) - 2.0) : 0;
+      const yGussetEnd = yPierMax + gussetLenY;
+      const zSpineTop = zFloor + 7.5;
+      const zGussetTop = zSpineTop + gussetLenY; // Exact 45.0° inward architectural knee slope -> 0° overhang!
+      const zPierTop = zTop - 0.15;              // Precision 0.15 mm seating clearance directly under 02_removable_worktable!
+
+      const makePierBasePoly = (x0, x1) => {
+        if (!hasSpineKeel) {
+          return ensureCCW2D([
+            { x: x0, y: yPierMin }, { x: x1, y: yPierMin },
+            { x: x1, y: yPierMax }, { x: x0, y: yPierMax }
+          ]);
+        }
+        return ensureCCW2D([
+          { x: x0, y: yPierMin },
+          { x: x1, y: yPierMin },
+          { x: x1, y: yGussetEnd },
+          { x: x1, y: ySpineBack },
+          { x: x0, y: ySpineBack },
+          { x: x0, y: yGussetEnd }
         ]);
-        const topP = ensureCCW2D([
-          { x: sx0, y: wrs.yFront }, { x: sx1, y: wrs.yFront },
-          { x: sx1, y: wrs.yLip   }, { x: sx0, y: wrs.yLip   }
-        ]);
-        mb.addTriangulatedZ(botP, [], wrs.zFloor, true);
-        addLoftWallLoop(mb, botP, topP, wrs.zFloor, wrs.zLipBot, true); // Rear wall corbels forward at exact 45.0°!
-        mb.addWallLoop(topP, wrs.zLipBot, zTop, true);
-        rearWingSlotHoles.push(topP);
+      };
+      const pierBaseL = hasFrontPiers ? makePierBasePoly(xPierL0, xPierL1) : null;
+      const pierBaseR = hasFrontPiers ? makePierBasePoly(xPierR0, xPierR1) : null;
+
+      // Generous open center twin-outrigger lightening window inside the extended front anti-tip sled!
+      const winX0 = xPierL1 + 2.5;
+      const winX1 = xPierR0 - 2.5;
+      const winY0 = yPierMax + 3.0;
+      const winY1 = yFront - 5.5;
+      const hasSledWindow = Boolean(hasFrontPiers && (winX1 - winX0 >= 16.0) && (winY1 - winY0 >= 18.0));
+      const frontSledWinPoly = hasSledWindow
+        ? makeRoundedRect2D(0.5 * (winX0 + winX1), 0.5 * (winY0 + winY1), winX1 - winX0, winY1 - winY0, Math.min(6.0, (winX1 - winX0) * 0.25, (winY1 - winY0) * 0.25), 4)
+        : null;
+
+      // Worktable wing bounds & Station 1 + Station 2 vertical 45° right-side dovetail rails on 01_water_sump_base!
+      const hasRearWingSlots = Boolean(wrs && wrs.enabled && (wrs.zFloor > wrs.wingFullZ + 1.0));
+      const zWingFull = hasRearWingSlots ? wrs.wingFullZ : zSaddle;
+      const wingOutMax = Math.max(xSumpL - tw.leftX, tw.rightX - xR);
+      const zTenonTipTop = Math.min(sp.tenonTipTopZ, zWingFull - Math.ceil(wingOutMax * 1.08) - 1.0);
+      const zTenonMid = Math.min(sp.tenonMidZ, zTenonTipTop - 3.5);
+      const zTenonStraightTop = Math.min(sp.tenonStraightTopZ, zTenonMid - 3.5);
+      const zWingBot = Math.max(zTenonTipTop + 0.5, zWingFull - Math.ceil(wingOutMax * 1.08));
+
+      const dtFrontActive = Boolean(
+        sr && sr.enabled &&
+        (sr.zCorbelBot > zFloor + 2.0) &&
+        (sr.zRailTop < zTenonStraightTop - 1.5) &&
+        ((sr.centerY - sr.headHalfY) > tw.minY + 4.5) &&
+        ((sr.centerY + sr.headHalfY) < tw.maxY - 4.5)
+      );
+      const dtRearSideActive = Boolean(
+        rsr && rsr.enabled &&
+        (rsr.zCorbelBot > zFloor + 2.0) &&
+        (rsr.zRailTop < zTenonStraightTop - 1.5) &&
+        ((rsr.centerY - rsr.headHalfY) > tw.maxY + 2.0) &&
+        ((rsr.centerY + rsr.headHalfY) < ySeam - 3.0)
+      );
+      const anyFrontSideRail = dtFrontActive || dtRearSideActive;
+
+      const makeFrontRightRails = (sideMode = 'anchor') => {
+        if (!anyFrontSideRail) return null;
+        const arr = [];
+        if (dtFrontActive) {
+          arr.push({
+            mode: sideMode,
+            yNeck0: sr.centerY - sr.neckHalfY,
+            yNeck1: sr.centerY + sr.neckHalfY,
+            yHead0: sr.centerY - sr.headHalfY,
+            yHead1: sr.centerY + sr.headHalfY,
+            xOut: xR + sr.depth
+          });
+        }
+        if (dtRearSideActive) {
+          arr.push({
+            mode: sideMode,
+            yNeck0: rsr.centerY - rsr.neckHalfY,
+            yNeck1: rsr.centerY + rsr.neckHalfY,
+            yHead0: rsr.centerY - rsr.headHalfY,
+            yHead1: rsr.centerY + rsr.headHalfY,
+            xOut: xR + rsr.depth
+          });
+        }
+        return arr;
+      };
+
+      const tenonSpecDove = { xs: sp.tenonXs, neckHW: sp.neckHalfX, headHW: sp.headHalfX, depth: sp.tenonDepth, mode: 'dovetail' };
+      const tenonSpecRect = { xs: sp.tenonXs, neckHW: sp.neckHalfX, headHW: sp.neckHalfX, depth: sp.tenonDepth * 0.5, mode: 'rect' };
+      const tenonSpecFlat = { xs: sp.tenonXs, neckHW: sp.neckHalfX, headHW: sp.neckHalfX, depth: 0, mode: 'anchor' };
+
+      const frontBodyAt = (z, sideMode = 'anchor', tenonSpec = tenonSpecFlat) => {
+        const t = Math.max(0, Math.min(1, (z - zWingBot) / Math.max(1e-4, zWingFull - zWingBot)));
+        return buildFrontSumpBody(
+          xSumpL, xR, yFront, ySeam, 5.0, 5, frontSplitYs,
+          {
+            minY: tw.minY,
+            maxY: tw.maxY,
+            leftX: xSumpL + t * (tw.leftX - xSumpL),
+            rightX: xR + t * (tw.rightX - xR),
+            chamfer: 4.0
+          },
+          makeFrontRightRails(sideMode),
+          tenonSpec
+        );
+      };
+
+      const bodyDoveBuilt = frontBodyAt(zFloor, 'anchor', tenonSpecDove);
+      const bodyDovePoly = bodyDoveBuilt.poly;
+      const bodyRectBuilt = frontBodyAt(zTenonMid, 'anchor', tenonSpecRect);
+      const bodyRectPoly = bodyRectBuilt.poly;
+      const bodyFlatBuilt = frontBodyAt(zWingBot, 'anchor', tenonSpecFlat);
+      const bodyFlatPoly = bodyFlatBuilt.poly;
+      const bodyWingFullBuilt = frontBodyAt(zWingFull, 'anchor', tenonSpecFlat);
+      const bodyWingBuilt = frontBodyAt(zSaddle, 'anchor', tenonSpecFlat);
+
+      // Single U-shaped horizontal top cap for the chamfered stabilizer plinth + extended front sled at Z = zFloor
+      // (100% vertex-matched to baseFootTopPoly & bodyDovePoly along Y = ySeam with ZERO coincident hole edges!)
+      const frontPlinthCapPoly = ensureCCW2D([
+        ...baseFootTopBuilt.br,
+        ...baseFootTopBuilt.rightPts,
+        { x: (hasFrontWaist ? footSeamR : footR) - footPlinthInset, y: ySeam },
+        { x: xR, y: ySeam },
+        ...[...bodyDoveBuilt.rightSplits].reverse(),
+        ...[...bodyDoveBuilt.br].reverse(),
+        ...[...bodyDoveBuilt.bl].reverse(),
+        ...[...bodyDoveBuilt.leftSplits].reverse(),
+        { x: xSumpL, y: ySeam },
+        { x: xChuteWallL + footPlinthInset, y: ySeam },
+        ...baseFootTopBuilt.leftPts,
+        ...baseFootTopBuilt.bl
+      ]);
+
+      // 3-tier unbroken waterproof sump interior cavity (identical to v2.1.0 — 100% monolithic & leakproof!)
+      const cy0 = sc.yMin;
+      const cy1 = sc.yMax;
+      const xCradleL_In = kin.leftBridgeInnerX - 0.5;
+      const xCradleL_Lip = kin.leftBridgeOuterX - tol;
+      const xCradleR_In = kin.spineInnerX + 0.5;
+      const xCradleR_Lip = kin.spineOuterX + tol;
+
+      const markY0 = yNotchMaxBot + 6.0;
+      const markY1 = Math.min(cy0 - 6.0, markY0 + 36.0);
+      const hasWaterMark = (markY1 - markY0 >= 14.0) && (kin.waterLevelZ > zLipTop + 5.0) && (kin.waterLevelZ < zSaddle - 5.0);
+      const waterMarkInset = 1.6;
+      const waterMarkEndCh = 2.0;
+      const zWaterMarkTop = kin.waterLevelZ;
+      const zWaterMarkBot = zWaterMarkTop - 1.8;
+      const markFlatOpts = hasWaterMark ? { y0: markY0, y1: markY1, endCh: waterMarkEndCh, inset: 0 } : null;
+      const markOutOpts = hasWaterMark ? { y0: markY0, y1: markY1, endCh: waterMarkEndCh, inset: waterMarkInset } : null;
+
+      const sumpBaseBuilt = buildCradleSumpCavity(
+        kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
+        4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, xCradleL_In, xCradleR_In, xCradleL_Lip, xCradleR_Lip, markFlatOpts
+      );
+      const sumpLipBuilt = buildCradleSumpCavity(
+        kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
+        4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, xCradleL_Lip, xCradleR_Lip, null, null, markFlatOpts
+      );
+      const sumpFullBuilt = buildCradleSumpCavity(
+        kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
+        4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, kin.sumpInnerMinX, kin.sumpInnerMaxX, null, null, markFlatOpts
+      );
+      const sumpMarkBuilt = hasWaterMark
+        ? buildCradleSumpCavity(
+            kin.sumpInnerMinX, kin.sumpInnerMaxX, kin.sumpInnerMinY, kin.sumpInnerMaxY,
+            4.0, 4, yNotchMinBot, yNotchMaxBot, cy0, cy1, kin.sumpInnerMinX, kin.sumpInnerMaxX, null, null, markOutOpts
+          )
+        : null;
+      const waterMarkShelfPoly = hasWaterMark
+        ? ensureCCW2D([
+            { x: kin.sumpInnerMinX, y: markY0 - waterMarkEndCh },
+            { x: kin.sumpInnerMinX + waterMarkInset, y: markY0 },
+            { x: kin.sumpInnerMinX + waterMarkInset, y: markY1 },
+            { x: kin.sumpInnerMinX, y: markY1 + waterMarkEndCh },
+            { x: kin.sumpInnerMinX, y: markY1 },
+            { x: kin.sumpInnerMinX, y: markY0 }
+          ])
+        : null;
+
+      const leftSeatPoly = ensureCCW2D([
+        { x: xCradleL_Lip, y: cy0 }, { x: xCradleL_In, y: cy0 },
+        { x: xCradleL_In, y: cy1 },  { x: xCradleL_Lip, y: cy1 }
+      ]);
+      const rightSeatPoly = ensureCCW2D([
+        { x: xCradleR_In, y: cy0 },  { x: xCradleR_Lip, y: cy0 },
+        { x: xCradleR_Lip, y: cy1 }, { x: xCradleR_In, y: cy1 }
+      ]);
+      const leftLipTopPoly = ensureCCW2D([
+        { x: kin.sumpInnerMinX, y: cy0 }, { x: xCradleL_Lip, y: cy0 },
+        { x: xCradleL_Lip, y: cy1 },      { x: kin.sumpInnerMinX, y: cy1 }
+      ]);
+      const rightLipTopPoly = ensureCCW2D([
+        { x: xCradleR_Lip, y: cy0 },      { x: kin.sumpInnerMaxX, y: cy0 },
+        { x: kin.sumpInnerMaxX, y: cy1 }, { x: xCradleR_Lip, y: cy1 }
+      ]);
+
+      // Upper sump rim polygons [zSaddle .. zTop]
+      const makeFrontRimPoly = (yNMin) => ensureCCW2D([
+        ...bodyWingBuilt.br,
+        { x: xR, y: yNMin },
+        { x: kin.sumpInnerMaxX, y: yNMin },
+        ...sumpFullBuilt.br.slice().reverse(),
+        ...sumpFullBuilt.bl.slice().reverse(),
+        { x: kin.sumpInnerMinX, y: yNMin },
+        { x: xSumpL, y: yNMin },
+        ...bodyWingBuilt.bl
+      ]);
+      const frontRimPolyBot = makeFrontRimPoly(yNotchMinBot);
+      const frontRimPolyTop = makeFrontRimPoly(yNotchMinTop);
+
+      const rightRearPtsBot = bodyWingBuilt.rightSplits.filter(p => p.y >= yNotchMaxBot - 1e-4);
+      const leftRearPtsBot = bodyWingBuilt.leftSplits.filter(p => p.y >= yNotchMaxBot - 1e-4);
+      const rightRearPtsTop = rightRearPtsBot.map((p, idx) => idx === 0 ? { x: p.x, y: yNotchMaxTop } : p);
+      const leftRearPtsTop = leftRearPtsBot.map((p, idx) => idx === leftRearPtsBot.length - 1 ? { x: p.x, y: yNotchMaxTop } : p);
+
+      const makeFrontRearRimPoly = (rPts, lPts, yNMax) => ensureCCW2D([
+        ...rPts,
+        ...bodyWingBuilt.topEdge,
+        ...lPts,
+        { x: kin.sumpInnerMinX, y: yNMax },
+        ...(hasWaterMark
+          ? [
+              { x: kin.sumpInnerMinX, y: markY0 - waterMarkEndCh },
+              { x: kin.sumpInnerMinX, y: markY0 },
+              { x: kin.sumpInnerMinX, y: markY1 },
+              { x: kin.sumpInnerMinX, y: markY1 + waterMarkEndCh }
+            ]
+          : []),
+        { x: kin.sumpInnerMinX, y: cy0 },
+        { x: kin.sumpInnerMinX, y: cy1 },
+        ...sumpFullBuilt.tl.slice().reverse(),
+        ...sumpFullBuilt.tr.slice().reverse(),
+        { x: kin.sumpInnerMaxX, y: cy1 },
+        { x: kin.sumpInnerMaxX, y: cy0 },
+        { x: kin.sumpInnerMaxX, y: yNMax }
+      ]);
+      const frontRearRimBot = makeFrontRearRimPoly(rightRearPtsBot, leftRearPtsBot, yNotchMaxBot);
+      const frontRearRimTop = makeFrontRearRimPoly(rightRearPtsTop, leftRearPtsTop, yNotchMaxTop);
+
+      const leftSaddleFloor = ensureCCW2D([
+        { x: xSumpL, y: yNotchMinBot },
+        { x: kin.sumpInnerMinX, y: yNotchMinBot },
+        { x: kin.sumpInnerMinX, y: yNotchMaxBot },
+        { x: xSumpL, y: yNotchMaxBot }
+      ]);
+      const rightSaddleFloor = ensureCCW2D([
+        { x: kin.sumpInnerMaxX, y: yNotchMinBot },
+        { x: xR, y: yNotchMinBot },
+        { x: xR, y: yNotchMaxBot },
+        { x: kin.sumpInnerMaxX, y: yNotchMaxBot }
+      ]);
+
+      // ---- EMIT 100% WATERTIGHT MANIFOLD Z-STACK FOR 01_water_sump_base.stl ----
+      const botFootHoles = [...frontFootSockets, ...(hasSledWindow ? [frontSledWinPoly] : [])];
+      mb.addTriangulatedZ(baseFootSpout0, botFootHoles, z0, false);
+      addLoftWallLoop(mb, baseFootSpout0, baseFootSpout1, z0, zChuteBot, false);
+
+      // 2× Far-forward anti-slip TPU foot sockets + 45° cones + hold-down bores [z0 .. zFloor]
+      frontFootHoles.forEach((hole, i) => {
+        const sock = frontFootSockets[i];
+        mb.addWallLoop(sock, z0, zFootSockTop, true);
+        addLoftWallLoop(mb, sock, hole, zFootSockTop, zFootConeTop, true);
+        mb.addWallLoop(hole, zFootConeTop, zFloor, true);
+      });
+      if (hasSledWindow) {
+        mb.addWallLoop(frontSledWinPoly, z0, zFloor, true);
       }
+
+      // Bridged drain chute & anti-wick pour spout [zChuteBot .. zChuteTop]
+      mb.addTriangulatedZ(chuteFloorPoly, [], zChuteBot, true);
+      mb.addWallLoop(baseFootChutedPoly, zChuteBot, zChuteTop, false);
+      mb.addTriangulatedZ(spoutTopWallBot, [], zChuteTop, true);
+      mb.addTriangulatedZ(spoutTopWallTop, [], zChuteTop, true);
+      mb.addTriangulatedZ(chuteCeilingPoly, [], zChuteTop, false);
+
+      // Stabilizer plinth & sloped waterproof sump floor [zChuteTop .. zFloor]
+      const fs = kin.sumpFloorSlope;
+      const useSlopedFloor = Boolean(fs && fs.enabled && (zFloor + fs.maxRiseZ < zSeat - 0.5));
+      const zFloorAt = useSlopedFloor
+        ? (x, y) => zFloor + fs.gx * Math.max(0, x - fs.originX) + fs.gy * Math.max(0, y - fs.originY)
+        : () => zFloor;
+
+      mb.addWallLoop(baseFootPoly, zChuteTop, zFootBevelBot, false);
+      addLoftWallLoop(mb, baseFootPoly, baseFootTopPoly, zFootBevelBot, zFloor, false);
+      if (useSlopedFloor) {
+        addVariableWallLoop(mb, drainHolePoly, () => zChuteTop, zFloorAt, true);
+      } else {
+        mb.addWallLoop(drainHolePoly, zChuteTop, zFloor, true);
+      }
+
+      // Cap plinth + extended sled top around wet sump body, foot holes, lightening window, and twin front piers!
+      const plinthTopHoles = [
+        ...frontFootHoles,
+        ...(hasSledWindow ? [frontSledWinPoly] : []),
+        ...(hasFrontPiers ? [pierBaseL, pierBaseR] : [])
+      ];
+      mb.addTriangulatedZ(frontPlinthCapPoly, plinthTopHoles, zFloor, true);
+      if (useSlopedFloor) {
+        addSlopedTriangulatedZ(mb, sumpBaseBuilt.poly, [drainHolePoly], zFloorAt, true);
+      } else {
+        mb.addTriangulatedZ(sumpBaseBuilt.poly, [drainHolePoly], zFloor, true);
+      }
+
+      // Twin Sculpted Front Worktable Support Piers + 45° Gusseted Rail Spines (0.0° overhang, ZERO bridges!)
+      if (hasFrontPiers) {
+        for (const [x0, x1, baseP] of [
+          [xPierL0, xPierL1, pierBaseL],
+          [xPierR0, xPierR1, pierBaseR]
+        ]) {
+          const colPoly = ensureCCW2D([
+            { x: x0, y: yPierMin }, { x: x1, y: yPierMin },
+            { x: x1, y: yPierMax }, { x: x0, y: yPierMax }
+          ]);
+          if (hasSpineKeel) {
+            const gussetBot = ensureCCW2D([
+              { x: x0, y: yPierMin }, { x: x1, y: yPierMin },
+              { x: x1, y: yGussetEnd }, { x: x0, y: yGussetEnd }
+            ]);
+            const spineRearCap = ensureCCW2D([
+              { x: x0, y: yGussetEnd }, { x: x1, y: yGussetEnd },
+              { x: x1, y: ySpineBack }, { x: x0, y: ySpineBack }
+            ]);
+            mb.addWallLoop(baseP, zFloor, zSpineTop, false);
+            mb.addTriangulatedZ(spineRearCap, [], zSpineTop, true);
+            addLoftWallLoop(mb, gussetBot, colPoly, zSpineTop, zGussetTop, false);
+            mb.addWallLoop(colPoly, zGussetTop, zPierTop, false);
+          } else {
+            mb.addWallLoop(colPoly, zFloor, zPierTop, false);
+          }
+          mb.addTriangulatedZ(colPoly, [], zPierTop, true);
+        }
+      }
+
+      // Outer Sump Wall Stack [zFloor .. zTenonStraightTop] w/ Station 1 & Station 2 Right Dovetail Rails + Twin Rear Glue Tenons!
+      if (anyFrontSideRail) {
+        const refRail = dtFrontActive ? sr : rsr;
+        const zC0 = refRail.zCorbelBot;
+        const zC1 = refRail.zCorbelMid;
+        const zC2 = refRail.zRailBot;
+        const zSideTop = refRail.zRailTop;
+        const bodySideBlock = frontBodyAt(zFloor, 'block', tenonSpecDove).poly;
+        const bodySideDove = frontBodyAt(zFloor, 'dovetail', tenonSpecDove).poly;
+        const activeRightSpecs = [
+          ...(dtFrontActive ? [{ yNeck0: sr.centerY - sr.neckHalfY, yNeck1: sr.centerY + sr.neckHalfY, yHead0: sr.centerY - sr.headHalfY, yHead1: sr.centerY + sr.headHalfY, depth: sr.depth }] : []),
+          ...(dtRearSideActive ? [{ yNeck0: rsr.centerY - rsr.neckHalfY, yNeck1: rsr.centerY + rsr.neckHalfY, yHead0: rsr.centerY - rsr.headHalfY, yHead1: rsr.centerY + rsr.headHalfY, depth: rsr.depth }] : [])
+        ];
+
+        mb.addWallLoop(bodyDovePoly, zFloor, zC0, false);
+        const nB = bodyDovePoly.length;
+        for (let i = 0; i < nB; i++) {
+          const nxt = (i + 1) % nB;
+          const p0 = bodyDovePoly[i];
+          const p1 = bodyDovePoly[nxt];
+          const rMatch = activeRightSpecs.find(rs =>
+            Math.abs(p0.x - xR) < 1e-4 && Math.abs(p1.x - xR) < 1e-4 &&
+            Math.abs(p0.y - rs.yNeck0) < 1e-4 && Math.abs(p1.y - rs.yNeck1) < 1e-4
+          );
+          if (rMatch) {
+            const a0 = mb.addVertex(xR, rMatch.yNeck0, zC0);
+            const d0 = mb.addVertex(xR, rMatch.yNeck1, zC0);
+            const a1 = mb.addVertex(xR, rMatch.yNeck0, zC1);
+            const b1 = mb.addVertex(xR + rMatch.depth, rMatch.yNeck0, zC1);
+            const c1 = mb.addVertex(xR + rMatch.depth, rMatch.yNeck1, zC1);
+            const d1 = mb.addVertex(xR, rMatch.yNeck1, zC1);
+            mb.addTriIdx(a0, b1, a1);
+            mb.addQuadIdx(a0, d0, c1, b1);
+            mb.addTriIdx(d0, d1, c1);
+          } else {
+            const v00 = mb.addVertex(p0.x, p0.y, zC0);
+            const v01 = mb.addVertex(p1.x, p1.y, zC0);
+            const v11 = mb.addVertex(p1.x, p1.y, zC1);
+            const v10 = mb.addVertex(p0.x, p0.y, zC1);
+            mb.addQuadIdx(v00, v01, v11, v10);
+          }
+        }
+        addLoftWallLoop(mb, bodySideBlock, bodySideDove, zC1, zC2, false);
+        mb.addWallLoop(bodySideDove, zC2, zSideTop, false);
+        for (const rs of activeRightSpecs) {
+          const cap = ensureCCW2D([
+            { x: xR, y: rs.yNeck0 },
+            { x: xR + rs.depth, y: rs.yHead0 },
+            { x: xR + rs.depth, y: rs.yHead1 },
+            { x: xR, y: rs.yNeck1 }
+          ]);
+          mb.addTriangulatedZ(cap, [], zSideTop, true);
+        }
+        mb.addWallLoop(bodyDovePoly, zSideTop, zTenonStraightTop, false);
+      } else {
+        mb.addWallLoop(bodyDovePoly, zFloor, zTenonStraightTop, false);
+      }
+
+      // Twin Rear Male Dovetail 2-Stage Inward Lead-In Taper [zTenonStraightTop .. zTenonMid .. zTenonTipTop] (0.0° overhang!)
+      addLoftWallLoop(mb, bodyDovePoly, bodyRectPoly, zTenonStraightTop, zTenonMid, false);
+      {
+        const nR = bodyRectPoly.length;
+        const dStub = sp.tenonDepth * 0.5;
+        let i = 0;
+        while (i < nR) {
+          const p0 = bodyRectPoly[i];
+          const p1 = bodyRectPoly[(i + 1) % nR];
+          const p2 = bodyRectPoly[(i + 2) % nR];
+          const p3 = bodyRectPoly[(i + 3) % nR];
+          const isTenonStub =
+            Math.abs(p0.y - ySeam) < 1e-4 &&
+            Math.abs(p1.y - (ySeam + dStub)) < 1e-4 &&
+            Math.abs(p2.y - (ySeam + dStub)) < 1e-4 &&
+            Math.abs(p3.y - ySeam) < 1e-4 &&
+            Math.abs(p0.x - p1.x) < 1e-4 &&
+            Math.abs(p2.x - p3.x) < 1e-4;
+          if (isTenonStub) {
+            const a0 = mb.addVertex(p0.x, p0.y, zTenonMid);
+            const b0 = mb.addVertex(p1.x, p1.y, zTenonMid);
+            const c0 = mb.addVertex(p2.x, p2.y, zTenonMid);
+            const d0 = mb.addVertex(p3.x, p3.y, zTenonMid);
+            const a1 = mb.addVertex(p0.x, p0.y, zTenonTipTop);
+            const d1 = mb.addVertex(p3.x, p3.y, zTenonTipTop);
+            mb.addTriIdx(a0, b0, a1);
+            mb.addQuadIdx(b0, c0, d1, a1);
+            mb.addTriIdx(c0, d0, d1);
+            i += 3;
+          } else {
+            const v00 = mb.addVertex(p0.x, p0.y, zTenonMid);
+            const v01 = mb.addVertex(p1.x, p1.y, zTenonMid);
+            const v11 = mb.addVertex(p1.x, p1.y, zTenonTipTop);
+            const v10 = mb.addVertex(p0.x, p0.y, zTenonTipTop);
+            mb.addQuadIdx(v00, v01, v11, v10);
+            i += 1;
+          }
+        }
+      }
+
+      // Upper Wet Sump Wall Stack + Symmetric 43° Corbelled Worktable Wings [zTenonTipTop .. zWingBot .. zWingFull .. zSaddle]
+      mb.addWallLoop(bodyFlatPoly, zTenonTipTop, zWingBot, false);
+      if (hasRearWingSlots) {
+        addLoftWallLoop(mb, bodyFlatPoly, bodyWingFullBuilt.poly, zWingBot, zWingFull, false);
+        mb.addWallLoop(bodyWingFullBuilt.poly, zWingFull, zSaddle, false);
+      } else {
+        addLoftWallLoop(mb, bodyFlatPoly, bodyWingBuilt.poly, zWingBot, zSaddle, false);
+      }
+
+      // Decoupled Sump Interior Cavity Wall Stack [zFloor .. zSaddle]
+      if (useSlopedFloor) {
+        addVariableWallLoop(mb, sumpBaseBuilt.poly, zFloorAt, () => zSeat, true);
+      } else {
+        mb.addWallLoop(sumpBaseBuilt.poly, zFloor, zSeat, true);
+      }
+      mb.addTriangulatedZ(leftSeatPoly, [], zSeat, true);
+      mb.addTriangulatedZ(rightSeatPoly, [], zSeat, true);
+      mb.addWallLoop(sumpLipBuilt.poly, zSeat, zLipTop, true);
+      mb.addTriangulatedZ(leftLipTopPoly, [], zLipTop, true);
+      mb.addTriangulatedZ(rightLipTopPoly, [], zLipTop, true);
+
+      if (hasWaterMark) {
+        mb.addWallLoop(sumpFullBuilt.poly, zLipTop, zWaterMarkBot, true);
+        addLoftWallLoop(mb, sumpFullBuilt.poly, sumpMarkBuilt.poly, zWaterMarkBot, zWaterMarkTop, true);
+        mb.addTriangulatedZ(waterMarkShelfPoly, [], zWaterMarkTop, true);
+        mb.addWallLoop(sumpFullBuilt.poly, zWaterMarkTop, zSaddle, true);
+      } else {
+        mb.addWallLoop(sumpFullBuilt.poly, zLipTop, zSaddle, true);
+      }
+
+      // Horizontal saddle floors & angled front/rear top rim [zSaddle .. zTop]
+      mb.addTriangulatedZ(leftSaddleFloor, [], zSaddle, true);
+      mb.addTriangulatedZ(rightSaddleFloor, [], zSaddle, true);
+      addLoftWallLoop(mb, frontRimPolyBot, frontRimPolyTop, zSaddle, zTop, false);
+      addLoftWallLoop(mb, frontRearRimBot, frontRearRimTop, zSaddle, zTop, false);
+
+      // Left & Right Sump Drip Dams + Front Half of Center Sump-Return Drain Ramp (100% on 01_water_sump_base!)
+      const frontDeckHoles = [];
+      if (dams && dams.hasLeftDam) {
+        addDeckDripDam(mb, frontDeckHoles, dams.leftX0, dams.leftX1, dams.yMin, dams.yMax, dams.height, dams.bevel);
+      }
+      if (dams && dams.hasRightDam) {
+        addDeckDripDam(mb, frontDeckHoles, dams.rightX0, dams.rightX1, dams.yMin, dams.yMax, dams.height, dams.bevel);
+      }
+      if (dams && dams.ramp && dams.ramp.enabled) {
+        const r = dams.ramp;
+        const yFrontEnd = Math.min(r.y1, ySeam - 0.15);
+        if (yFrontEnd - r.y0 >= 1.5) {
+          const frac = (yFrontEnd - r.y0) / Math.max(1e-4, r.y1 - r.y0);
+          const hSeam = r.frontH + frac * (r.rearH - r.frontH);
+          addDeckRampSegment(mb, frontDeckHoles, r.x0, r.x1, r.y0, yFrontEnd, r.frontH, hSeam);
+        }
+      }
+
+      // Twin 45° Rear Undercut Wing Catch Slots [wrs.zFloor .. zTop]
+      const rearWingSlotHoles = [];
+      if (hasRearWingSlots) {
+        for (const [sx0, sx1] of [[wrs.leftX0, wrs.leftX1], [wrs.rightX0, wrs.rightX1]]) {
+          const botP = ensureCCW2D([
+            { x: sx0, y: wrs.yFront }, { x: sx1, y: wrs.yFront },
+            { x: sx1, y: wrs.yBack  }, { x: sx0, y: wrs.yBack  }
+          ]);
+          const topP = ensureCCW2D([
+            { x: sx0, y: wrs.yFront }, { x: sx1, y: wrs.yFront },
+            { x: sx1, y: wrs.yLip   }, { x: sx0, y: wrs.yLip   }
+          ]);
+          mb.addTriangulatedZ(botP, [], wrs.zFloor, true);
+          addLoftWallLoop(mb, botP, topP, wrs.zFloor, wrs.zLipBot, true);
+          mb.addWallLoop(topP, wrs.zLipBot, zTop, true);
+          rearWingSlotHoles.push(topP);
+        }
+      }
+
+      mb.addTriangulatedZ(frontRimPolyTop, [], zTop, true);
+      mb.addTriangulatedZ(frontRearRimTop, [...frontDeckHoles, ...rearWingSlotHoles], zTop, true);
+      mb.ensureOutwardWinding();
+
+      const extNote = sp.hasFrontBaseExt
+        ? `Extended +${sp.frontExtMm.toFixed(0)} mm forward (max printer reach) with twin front worktable support piers`
+        : 'Compact front footprint';
+      parts.push(createPart({
+        id: 'housing_sump_base',
+        name: `Monolithic Waterproof Water Sump & Anti-Tip Extended Base (${extNote})`,
+        category: 'chassis',
+        filename: '01_water_sump_base.stl',
+        mesh: mb,
+        printable: true,
+        qty: 1,
+        ...partFilamentSpec('PETG_BASIC_WHITE', '100% seamless unbroken wet water bath (ZERO glue touching water!), extended forward as far as the printer bed allows with far-forward anti-slip feet & twin front worktable support piers to eliminate forward tipping, plus twin 45° rear glue dovetails!'),
+        cutawayGroup: true,
+        assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+        explodedOffset: [0, -14, -34],
+        printOrientationNote: 'PETG Basic — White (30106). Print flat on Z=0 (5 perimeters, 5 bottom layers, 25% gyroid, ZERO SUPPORTS — all overhangs <= 45°!). Keeps the entire water bath 100% monolithic & leakproof while extending forward to the printer bed limit; glue 01b_rear_chassis_base.stl straight down onto the twin 45° rear dovetail tenons.'
+      }));
     }
 
-    // Top deck caps at Z = tableBottomZ (excluding raised V-rail, sump drip dams, rear sump-return ramp, and twin rear wing slots!)
-    mb.addTriangulatedZ(frontRimPolyTop, [], zTop, true);
-    mb.addTriangulatedZ(rearDeckPolyTop, [spineSlotPoly, leftSlotPoly, ...nutSlots, ...deckBoltHoles, railBotPoly, ...extraDeckHoles, ...rearWingSlotHoles], zTop, true);
-    mb.ensureOutwardWinding();
+    // =========================================================================
+    // PART 1b: 01b_rear_chassis_base.stl (Dry Rear Mortise & Motor Chassis — Slots Straight Down & Glues to 01!)
+    // =========================================================================
+    {
+      const mbR = new ManifoldMeshBuilder();
 
-    parts.push(createPart({
-      id: 'housing_sump_base',
-      name: 'Support-Free Stepped Waterproof Sump, Pour Spout, Water Gauge & Rear Mortise Base',
-      category: 'chassis',
-      filename: '01_water_sump_base.stl',
-      mesh: mb,
-      printable: true,
-      qty: 1,
-      ...partFilamentSpec('PETG_BASIC_WHITE', 'Best watertight layer fusion (zero fiber micro-porosity), low warp, bright interior with molded water-level fill gauge, and entire PETG White plate fits under 1 kg on a single Bambu spool!'),
-      cutawayGroup: true,
-      assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
-      explodedOffset: [0, 0, -34],
-      printOrientationNote: 'PETG Basic — White (30106). Print flat on Z=0 (5 perimeters, 5 bottom layers, 25–30% gyroid, ZERO SUPPORTS — all overhangs <= 45°!). Dual-chamber underside vault keeps the entire PETG White plate (< 1 kg) on a single spool, molded interior ridge marks exact fill height, protruding 45° left pour spout prevents wicking, raised rear V-rail stiffens the motor deck, and 4 underside sockets accept snap-in TPU anti-slip feet.'
-    }));
+      const rearBodyStepEndY = yRearStart + Math.max(8.0, (xSumpL - xRearL) * 0.72);
+      const rearFootStepEndL = yRearStart + Math.max(8.0, (footSeamL - footRearL) * 0.72);
+      const rearFootStepEndR = yRearStart + Math.max(8.0, footR - footSeamR);
+      const rearRightSplitYs = [
+        cb0.y - chHW, cb0.y + chHW,
+        cb1.y - chHW, cb1.y + chHW,
+        cb2.y - chHW, cb2.y + chHW
+      ];
 
-    // 4× Printable Snap-In TPU 95A Vibration-Damping Anti-Slip Feet (press into underside sockets, optional pass-through for M4 bench bolts!)
+      const rearFootHoles = rearFootCenters.map(c => makeCircle2D(c.x, c.y, kin.boltHoleR, 24));
+      const rearFootSockets = rearFootCenters.map(c => makeCircle2D(c.x, c.y, footSocketR, 24));
+
+      // Dual-Chamber Support-Free <=43° Vaulted Underside Bay (strictly behind the twin female dovetail glue slots!)
+      const vaultRibT = 3.8;
+      const leftBayMinX = bay.minX;
+      const leftBayMaxX = bay.vaultMaxX;
+      const rightBayMinX = bay.vaultMaxX + vaultRibT;
+      const rightBayMaxX = bay.maxX;
+      const hasRightVault = (rightBayMaxX - rightBayMinX) >= 14.0;
+
+      const leftVaultBaseMinX = hasRightVault ? leftBayMinX : bay.minX;
+      const leftVaultBaseMaxX = hasRightVault ? leftBayMaxX : bay.maxX;
+      const leftBayW = leftVaultBaseMaxX - leftVaultBaseMinX;
+      const leftBayRectMinY = Math.min(bay.vaultMidMinY, bay.minY);
+      const leftBayFrontY = Math.min(leftBayRectMinY, bay.rightMinY ?? leftBayRectMinY);
+      const leftBayD = bay.maxY - leftBayFrontY;
+      const vaultW = bay.vaultMaxX - bay.vaultMinX;
+      const vaultMidD = bay.vaultMidMaxY - bay.vaultMidMinY;
+      const vaultSlotD = bay.vaultSlotMaxY - bay.vaultSlotMinY;
+
+      const maxNeckShift = Math.max(
+        bay.vaultSlotMinY - bay.vaultMidMinY,
+        bay.vaultMidMaxY - bay.vaultSlotMaxY
+      );
+      const neckRise = Math.min(zDeckBot - (zFloor + 20.0), Math.max(12.0, Math.ceil(maxNeckShift * 1.08)));
+      const zVaultNeckBot = zDeckBot - neckRise;
+      const zLeftVaultMid = Math.min(zMortiseBayCeil, zVaultNeckBot);
+
+      const leftBasePolyRaw = makeRoundedRect2D(
+        0.5 * (leftVaultBaseMinX + leftVaultBaseMaxX),
+        0.5 * (leftBayFrontY + bay.maxY),
+        leftBayW,
+        leftBayD,
+        Math.min(bay.cornerR, leftBayW * 0.25, leftBayD * 0.25),
+        4
+      );
+      // Forward-extended chamfered front-left corner matching 01b's outer left step wall (>= 4.5 mm perpendicular wall!)
+      const hasLeftBodyStep = (xSumpL - xRearL) > 1.5;
+      const leftStepDyDx = hasLeftBodyStep
+        ? ((rearBodyStepEndY - yRearStart) / (xSumpL - xRearL))
+        : 1.0;
+      const leftWallShiftX = 4.6 * Math.hypot(1, 1 / Math.max(0.25, leftStepDyDx));
+      const leftChamfY = Math.min(bay.maxY - 8.0, yRearStart + Math.max(0, (xSumpL - leftVaultBaseMinX) * leftStepDyDx) + leftWallShiftX * leftStepDyDx);
+      const leftChamfX = Math.min(
+        leftVaultBaseMaxX - 6.0,
+        Math.max(leftVaultBaseMinX + 4.5, xSumpL - Math.max(0, (leftBayFrontY - yRearStart) / Math.max(0.25, leftStepDyDx)) + leftWallShiftX)
+      );
+      const useLeftFrontChamfer = hasLeftBodyStep && (leftChamfY > leftBayFrontY + 2.5) && (leftChamfX > leftVaultBaseMinX + 2.5) && (leftBasePolyRaw.length === 20);
+      const fullBayPoly = useLeftFrontChamfer
+        ? ensureCCW2D([
+            ...leftBasePolyRaw.slice(0, 15),
+            ...[0, 1, 2, 3, 4].map(k => ({
+              x: leftVaultBaseMinX + (k / 4) * (leftChamfX - leftVaultBaseMinX),
+              y: leftChamfY + (k / 4) * (leftBayFrontY - leftChamfY)
+            }))
+          ])
+        : leftBasePolyRaw;
+
+      const vaultMidPoly = makeRoundedRect2D(
+        0.5 * (bay.vaultMinX + bay.vaultMaxX),
+        0.5 * (bay.vaultMidMinY + bay.vaultMidMaxY),
+        vaultW,
+        vaultMidD,
+        Math.max(0.4, Math.min(3.0, vaultW * 0.2, vaultMidD * 0.25)),
+        4
+      );
+      const vaultSlotPoly = makeRoundedRect2D(
+        0.5 * (bay.vaultMinX + bay.vaultMaxX),
+        0.5 * (bay.vaultSlotMinY + bay.vaultSlotMaxY),
+        vaultW,
+        vaultSlotD,
+        Math.max(0.4, Math.min(0.8, vaultW * 0.15, vaultSlotD * 0.15)),
+        4
+      );
+
+      let maxLowerDiag = 0;
+      for (let i = 0; i < Math.min(fullBayPoly.length, vaultMidPoly.length); i++) {
+        maxLowerDiag = Math.max(maxLowerDiag, Math.hypot(vaultMidPoly[i].x - fullBayPoly[i].x, vaultMidPoly[i].y - fullBayPoly[i].y));
+      }
+      const lowerTaperRise = Math.min(zLeftVaultMid - (zFloor + 3.0), Math.max(10.0, Math.ceil(maxLowerDiag * 1.10)));
+      const zBayTaperBot = zLeftVaultMid - lowerTaperRise;
+
+      let rightVaultBasePoly = null;
+      let rightVaultApexPoly = null;
+      let zRightTaperBot = zMortiseBayCeil - 18.0;
+      if (hasRightVault) {
+        const rW = rightBayMaxX - rightBayMinX;
+        const rMinY = bay.rightMinY ?? bay.minY;
+        const rD = bay.maxY - rMinY;
+        const rApexW = Math.min(7.6, rW - 4.0);
+        const rShiftX = 0.5 * (rW - rApexW);
+        const rRise = Math.min(zMortiseBayCeil - (zFloor + 4.0), Math.max(10.0, Math.ceil(rShiftX * 1.12)));
+        zRightTaperBot = zMortiseBayCeil - rRise;
+        const rCX = 0.5 * (rightBayMinX + rightBayMaxX);
+        const rCY = 0.5 * (rMinY + bay.maxY);
+        const rBaseR = Math.min(bay.cornerR, rW * 0.25, rD * 0.25);
+        const rApexR = Math.min(1.0, rApexW * 0.2);
+        rightVaultBasePoly = makeRoundedRect2D(rCX, rCY, rW, rD, rBaseR, 4);
+        rightVaultApexPoly = makeRoundedRect2D(rCX, rCY, rApexW, rD, rApexR, 4);
+      }
+
+      // Twin Female 45° Vertical Glue Dovetail Slot specs (exact uniform parallel cheek clearance + support-free roof!)
+      const slotNeckHW = sp.slotNeckHalfX;
+      const slotHeadHW = sp.slotHeadHalfX;
+      const slotDepth = sp.slotDepth;
+      const zSlotRoofBot = sp.slotRoofBotZ;
+      const zSlotRoofMid = sp.slotRoofMidZ;
+      const zSlotRoofTop = sp.slotRoofTopZ;
+
+      const footSlotOpts = {
+        bodyL: xSumpL,
+        bodyR: xR,
+        xs: sp.tenonXs,
+        neckHW: slotNeckHW,
+        headHW: slotHeadHW,
+        depth: slotDepth,
+        mode: 'dovetail'
+      };
+      const slotSpecDove = { xs: sp.tenonXs, neckHW: slotNeckHW, headHW: slotHeadHW, depth: slotDepth, mode: 'dovetail' };
+      const slotSpecRect = { xs: sp.tenonXs, neckHW: slotNeckHW, headHW: slotNeckHW, depth: slotDepth, mode: 'rect' };
+      const slotSpecFlat = { xs: sp.tenonXs, neckHW: slotNeckHW, headHW: slotNeckHW, depth: 0, mode: 'anchor' };
+
+      const rearFootBuilt = buildRearChassisFoot(
+        footSeamL, footRearL, footSeamR, footR, yRearStart, footY1, rearFootStepEndL, rearFootStepEndR, footCornerR, 5, footSlotOpts
+      );
+      const rearFootTopBuilt = buildRearChassisFoot(
+        footSeamL + footPlinthInset, footRearL + footPlinthInset, footSeamR - footPlinthInset, footR - footPlinthInset,
+        yRearStart, footY1, rearFootStepEndL, rearFootStepEndR, Math.max(2.6, footCornerR - footPlinthInset * 0.6), 5, footSlotOpts
+      );
+
+      const dtBackActive = Boolean(
+        br && br.enabled &&
+        (br.zCorbelBot > zFloor + 2.0) &&
+        (br.zRailTop < zSlotRoofBot - 0.2) &&
+        ((br.centerX - br.headHalfX) > xRearL + 6.0) &&
+        ((br.centerX + br.headHalfX) < xR - 6.0)
+      );
+      const makeBackRailSpec = (mode = 'anchor') => dtBackActive
+        ? {
+            mode,
+            xNeck0: br.centerX - br.neckHalfX,
+            xNeck1: br.centerX + br.neckHalfX,
+            xHead0: br.centerX - br.headHalfX,
+            xHead1: br.centerX + br.headHalfX,
+            yOut: yRear + br.depth
+          }
+        : null;
+
+      const rearBodyDoveBuilt = buildRearChassisBody(
+        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('anchor'), slotSpecDove
+      );
+      const rearBodyBlockBuilt = buildRearChassisBody(
+        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('block'), slotSpecDove
+      );
+      const rearBodyRailBuilt = buildRearChassisBody(
+        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('dovetail'), slotSpecDove
+      );
+      const rearBodyRectBuilt = buildRearChassisBody(
+        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('anchor'), slotSpecRect
+      );
+      const rearBodyFlatBuilt = buildRearChassisBody(
+        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('anchor'), slotSpecFlat
+      );
+
+      // Single U-shaped top cap for 01b's chamfered stabilizer plinth at Z = zFloor (ZERO coincident hole edges!)
+      const rearPlinthCapPoly = ensureCCW2D([
+        { x: xR, y: yRearStart },
+        { x: footSeamR - footPlinthInset, y: yRearStart },
+        ...rearFootTopBuilt.rightPts,
+        ...rearFootTopBuilt.tr,
+        ...rearFootTopBuilt.tl,
+        ...rearFootTopBuilt.leftPts,
+        { x: footSeamL + footPlinthInset, y: yRearStart },
+        { x: xSumpL, y: yRearStart },
+        ...[...rearBodyDoveBuilt.leftSplits].reverse(),
+        ...[...rearBodyDoveBuilt.tl].reverse(),
+        ...[...rearBodyDoveBuilt.topSplits].reverse(),
+        ...[...rearBodyDoveBuilt.tr].reverse(),
+        ...[...rearBodyDoveBuilt.rightSplits].reverse()
+      ]);
+
+      // Helper: CCW rectangle [x0, x1] × [y0, y1] with exact collinear split vertices on right/left edges
+      const makeSplitRect = (rx0, rx1, ry0, ry1, rYs = [], lYs = []) => {
+        const rSorted = rYs.filter(y => y > ry0 + 1e-4 && y < ry1 - 1e-4).sort((a, b) => a - b);
+        const lSorted = lYs.filter(y => y > ry0 + 1e-4 && y < ry1 - 1e-4).sort((a, b) => b - a);
+        return ensureCCW2D([
+          { x: rx0, y: ry0 },
+          { x: rx1, y: ry0 },
+          ...rSorted.map(y => ({ x: rx1, y })),
+          { x: rx1, y: ry1 },
+          { x: rx0, y: ry1 },
+          ...lSorted.map(y => ({ x: rx0, y }))
+        ]);
+      };
+
+      const sX0 = cm.spineSlotX0;
+      const sX1 = cm.spineSlotX1;
+      const sY0 = cm.spineSlotMinY;
+      const sY1 = cm.spineSlotMaxY;
+      const lX0 = cm.leftSlotX0;
+      const lX1 = cm.leftSlotX1;
+      const lY0 = cm.leftSlotMinY;
+      const lY1 = cm.leftSlotMaxY;
+      const n0X0 = cm.leftNutX0;
+      const n0X1 = cm.leftNutX1;
+      const n0TipX = cm.leftTipX0;
+      const n1X0 = cm.spineNutX0;
+      const n1X1 = cm.spineNutX1;
+      const n1TipX = cm.spineTipX0;
+
+      const allBoltYs = [cb0.y - chHW, cb0.y + chHW, cb1.y - chHW, cb1.y + chHW, cb2.y - chHW, cb2.y + chHW];
+      const b0Ys = [cb0.y - chHW, cb0.y + chHW];
+      const b1Ys = [cb1.y - chHW, cb1.y + chHW];
+      const b2Ys = [cb2.y - chHW, cb2.y + chHW];
+
+      const spineSlotPoly = makeSplitRect(sX0, sX1, sY0, sY1, allBoltYs, allBoltYs);
+      const leftSlotPoly = makeSplitRect(lX0, lX1, lY0, lY1, b0Ys, b0Ys);
+      const nut0Poly = makeSplitRect(n0X0, n0X1, cb0.y - nutHY, cb0.y + nutHY, b0Ys, b0Ys);
+      const nut1Poly = makeSplitRect(n1X0, n1X1, cb1.y - nutHY, cb1.y + nutHY, b1Ys, b1Ys);
+      const nut2Poly = makeSplitRect(n1X0, n1X1, cb2.y - nutHY, cb2.y + nutHY, b2Ys, b2Ys);
+      const nutSlots = [nut0Poly, nut1Poly, nut2Poly];
+
+      const boltDetour = [
+        { x: sX1, y: cb0.y - chHW }, { x: sX1, y: sY0 }, { x: sX0, y: sY0 }, { x: sX0, y: cb0.y - chHW },
+        { x: lX1, y: cb0.y - chHW }, { x: lX1, y: lY0 }, { x: lX0, y: lY0 }, { x: lX0, y: cb0.y - chHW },
+        { x: n0X1, y: cb0.y - chHW }, { x: n0X1, y: cb0.y - nutHY }, { x: n0X0, y: cb0.y - nutHY }, { x: n0X0, y: cb0.y - chHW },
+        { x: n0TipX, y: cb0.y - chHW }, { x: n0TipX, y: cb0.y + chHW }, { x: n0X0, y: cb0.y + chHW },
+        { x: n0X0, y: cb0.y + nutHY }, { x: n0X1, y: cb0.y + nutHY }, { x: n0X1, y: cb0.y + chHW },
+        { x: lX0, y: cb0.y + chHW }, { x: lX0, y: lY1 }, { x: lX1, y: lY1 }, { x: lX1, y: cb0.y + chHW },
+        { x: sX0, y: cb0.y + chHW },
+        { x: sX0, y: cb1.y - chHW }, { x: n1X1, y: cb1.y - chHW }, { x: n1X1, y: cb1.y - nutHY },
+        { x: n1X0, y: cb1.y - nutHY }, { x: n1X0, y: cb1.y - chHW }, { x: n1TipX, y: cb1.y - chHW },
+        { x: n1TipX, y: cb1.y + chHW }, { x: n1X0, y: cb1.y + chHW }, { x: n1X0, y: cb1.y + nutHY },
+        { x: n1X1, y: cb1.y + nutHY }, { x: n1X1, y: cb1.y + chHW }, { x: sX0, y: cb1.y + chHW },
+        { x: sX0, y: cb2.y - chHW }, { x: n1X1, y: cb2.y - chHW }, { x: n1X1, y: cb2.y - nutHY },
+        { x: n1X0, y: cb2.y - nutHY }, { x: n1X0, y: cb2.y - chHW }, { x: n1TipX, y: cb2.y - chHW },
+        { x: n1TipX, y: cb2.y + chHW }, { x: n1X0, y: cb2.y + chHW }, { x: n1X0, y: cb2.y + nutHY },
+        { x: n1X1, y: cb2.y + nutHY }, { x: n1X1, y: cb2.y + chHW }, { x: sX0, y: cb2.y + chHW },
+        { x: sX0, y: sY1 }, { x: sX1, y: sY1 }, { x: sX1, y: cb2.y + chHW }
+      ];
+      const rearBodyBolted = ensureCCW2D([
+        ...rearBodyFlatBuilt.frontEdge,
+        ...rearBodyFlatBuilt.rightSplits.filter(p => p.y <= cb0.y - chHW + 1e-4),
+        ...boltDetour,
+        ...rearBodyFlatBuilt.rightSplits.filter(p => p.y >= cb2.y + chHW - 1e-4),
+        ...rearBodyFlatBuilt.tr,
+        ...rearBodyFlatBuilt.topSplits,
+        ...rearBodyFlatBuilt.tl,
+        ...rearBodyFlatBuilt.leftSplits
+      ]);
+      const cheekIsland1 = makeSplitRect(sX1, xR, cb0.y + chHW, cb1.y - chHW);
+      const cheekIsland2 = makeSplitRect(sX1, xR, cb1.y + chHW, cb2.y - chHW);
+      const boltChannelCaps = [
+        makeSplitRect(sX1, xR, cb0.y - chHW, cb0.y + chHW),
+        makeSplitRect(sX1, xR, cb1.y - chHW, cb1.y + chHW),
+        makeSplitRect(sX1, xR, cb2.y - chHW, cb2.y + chHW),
+        makeSplitRect(lX1, sX0, cb0.y - chHW, cb0.y + chHW),
+        makeSplitRect(n0X1, lX0, cb0.y - chHW, cb0.y + chHW),
+        makeSplitRect(n0TipX, n0X0, cb0.y - chHW, cb0.y + chHW),
+        makeSplitRect(n1X1, sX0, cb1.y - chHW, cb1.y + chHW),
+        makeSplitRect(n1TipX, n1X0, cb1.y - chHW, cb1.y + chHW),
+        makeSplitRect(n1X1, sX0, cb2.y - chHW, cb2.y + chHW),
+        makeSplitRect(n1TipX, n1X0, cb2.y - chHW, cb2.y + chHW)
+      ];
+
+      const sortedDeckBolts = [...kin.motorCradleBolts].sort((a, b) => a.x - b.x);
+      const deckBoltHoles = sortedDeckBolts.map(b => makeCircle2D(b.x, b.y, kin.boltHoleR, 24));
+
+      // ---- EMIT 100% WATERTIGHT MANIFOLD Z-STACK FOR 01b_rear_chassis_base.stl ----
+      const bottomVaultHoles = hasRightVault ? [fullBayPoly, rightVaultBasePoly] : [fullBayPoly];
+      mbR.addTriangulatedZ(rearFootBuilt.poly, [...rearFootSockets, ...bottomVaultHoles], z0, false);
+      mbR.addWallLoop(rearFootBuilt.poly, z0, zFootBevelBot, false);
+      addLoftWallLoop(mbR, rearFootBuilt.poly, rearFootTopBuilt.poly, zFootBevelBot, zFloor, false);
+
+      // 2× Rear TPU anti-slip foot sockets + 45° cones + hold-down bores [z0 .. zFloor]
+      rearFootHoles.forEach((hole, i) => {
+        const sock = rearFootSockets[i];
+        mbR.addWallLoop(sock, z0, zFootSockTop, true);
+        addLoftWallLoop(mbR, sock, hole, zFootSockTop, zFootConeTop, true);
+        mbR.addWallLoop(hole, zFootConeTop, zFloor, true);
+      });
+
+      // Cap plinth top at Z = zFloor
+      mbR.addTriangulatedZ(rearPlinthCapPoly, rearFootHoles, zFloor, true);
+
+      // Decoupled Dual-Chamber Support-Free <=43° Vaulted Underside Bays!
+      mbR.addWallLoop(fullBayPoly, z0, zBayTaperBot, true);
+      addLoftWallLoop(mbR, fullBayPoly, vaultMidPoly, zBayTaperBot, zLeftVaultMid, true);
+      if (zVaultNeckBot > zLeftVaultMid + 0.1) {
+        mbR.addWallLoop(vaultMidPoly, zLeftVaultMid, zVaultNeckBot, true);
+      }
+      addLoftWallLoop(mbR, vaultMidPoly, vaultSlotPoly, zVaultNeckBot, zDeckBot, true);
+      mbR.addWallLoop(vaultSlotPoly, zDeckBot, zDeckNutTop, true);
+      mbR.addTriangulatedZ(vaultSlotPoly, deckBoltHoles, zDeckNutTop, false);
+      deckBoltHoles.forEach(h => mbR.addWallLoop(h, zDeckNutTop, zTop, true));
+
+      if (hasRightVault) {
+        mbR.addWallLoop(rightVaultBasePoly, z0, zRightTaperBot, true);
+        addLoftWallLoop(mbR, rightVaultBasePoly, rightVaultApexPoly, zRightTaperBot, zMortiseBayCeil, true);
+        mbR.addTriangulatedZ(rightVaultApexPoly, [], zMortiseBayCeil, false);
+      }
+
+      // Outer Rear Wall Stack [zFloor .. zSlotRoofBot] w/ Station 3 Elongated Rear Back-Wall PSU Dovetail Rail!
+      if (dtBackActive) {
+        const zC0 = br.zCorbelBot;
+        const zC1 = br.zCorbelMid;
+        const zC2 = br.zRailBot;
+        const zBackTop = br.zRailTop;
+        const backSpec = {
+          xNeck0: br.centerX - br.neckHalfX,
+          xNeck1: br.centerX + br.neckHalfX,
+          xHead0: br.centerX - br.headHalfX,
+          xHead1: br.centerX + br.headHalfX,
+          depth: br.depth
+        };
+
+        mbR.addWallLoop(rearBodyDoveBuilt.poly, zFloor, zC0, false);
+        const nB = rearBodyDoveBuilt.poly.length;
+        for (let i = 0; i < nB; i++) {
+          const nxt = (i + 1) % nB;
+          const p0 = rearBodyDoveBuilt.poly[i];
+          const p1 = rearBodyDoveBuilt.poly[nxt];
+          const isBackMatch =
+            Math.abs(p0.y - yRear) < 1e-4 && Math.abs(p1.y - yRear) < 1e-4 &&
+            Math.abs(p0.x - backSpec.xNeck1) < 1e-4 && Math.abs(p1.x - backSpec.xNeck0) < 1e-4;
+          if (isBackMatch) {
+            const a0 = mbR.addVertex(backSpec.xNeck1, yRear, zC0);
+            const d0 = mbR.addVertex(backSpec.xNeck0, yRear, zC0);
+            const a1 = mbR.addVertex(backSpec.xNeck1, yRear, zC1);
+            const b1 = mbR.addVertex(backSpec.xNeck1, yRear + backSpec.depth, zC1);
+            const c1 = mbR.addVertex(backSpec.xNeck0, yRear + backSpec.depth, zC1);
+            const d1 = mbR.addVertex(backSpec.xNeck0, yRear, zC1);
+            mbR.addTriIdx(a0, b1, a1);
+            mbR.addQuadIdx(a0, d0, c1, b1);
+            mbR.addTriIdx(d0, d1, c1);
+          } else {
+            const v00 = mbR.addVertex(p0.x, p0.y, zC0);
+            const v01 = mbR.addVertex(p1.x, p1.y, zC0);
+            const v11 = mbR.addVertex(p1.x, p1.y, zC1);
+            const v10 = mbR.addVertex(p0.x, p0.y, zC1);
+            mbR.addQuadIdx(v00, v01, v11, v10);
+          }
+        }
+        addLoftWallLoop(mbR, rearBodyBlockBuilt.poly, rearBodyRailBuilt.poly, zC1, zC2, false);
+        mbR.addWallLoop(rearBodyRailBuilt.poly, zC2, zBackTop, false);
+        const backCap = ensureCCW2D([
+          { x: backSpec.xNeck1, y: yRear },
+          { x: backSpec.xHead1, y: yRear + backSpec.depth },
+          { x: backSpec.xHead0, y: yRear + backSpec.depth },
+          { x: backSpec.xNeck0, y: yRear }
+        ]);
+        mbR.addTriangulatedZ(backCap, [], zBackTop, true);
+        mbR.addWallLoop(rearBodyDoveBuilt.poly, zBackTop, zSlotRoofBot, false);
+      } else {
+        mbR.addWallLoop(rearBodyDoveBuilt.poly, zFloor, zSlotRoofBot, false);
+      }
+
+      // 2-Stage <= 44° Support-Free Self-Closing Roof over Twin Female Dovetail Glue Slots [zSlotRoofBot .. zSlotRoofMid .. zSlotRoofTop]!
+      addLoftWallLoop(mbR, rearBodyDoveBuilt.poly, rearBodyRectBuilt.poly, zSlotRoofBot, zSlotRoofMid, false);
+      {
+        const polyR = rearBodyRectBuilt.poly;
+        const nR = polyR.length;
+        let i = 0;
+        while (i < nR) {
+          const p0 = polyR[i];
+          const p1 = polyR[(i + 1) % nR];
+          const p2 = polyR[(i + 2) % nR];
+          const p3 = polyR[(i + 3) % nR];
+          const isFrontSlot =
+            Math.abs(p0.y - yRearStart) < 1e-4 &&
+            Math.abs(p1.y - (yRearStart + slotDepth)) < 1e-4 &&
+            Math.abs(p2.y - (yRearStart + slotDepth)) < 1e-4 &&
+            Math.abs(p3.y - yRearStart) < 1e-4 &&
+            Math.abs(p0.x - p1.x) < 1e-4 &&
+            Math.abs(p2.x - p3.x) < 1e-4;
+          if (isFrontSlot) {
+            const a0 = mbR.addVertex(p0.x, p0.y, zSlotRoofMid);
+            const b0 = mbR.addVertex(p1.x, p1.y, zSlotRoofMid);
+            const c0 = mbR.addVertex(p2.x, p2.y, zSlotRoofMid);
+            const d0 = mbR.addVertex(p3.x, p3.y, zSlotRoofMid);
+            const a1 = mbR.addVertex(p0.x, p0.y, zSlotRoofTop);
+            const d1 = mbR.addVertex(p3.x, p3.y, zSlotRoofTop);
+            mbR.addTriIdx(a0, b0, a1);
+            mbR.addQuadIdx(b0, c0, d1, a1);
+            mbR.addTriIdx(c0, d0, d1);
+            i += 3;
+          } else {
+            const v00 = mbR.addVertex(p0.x, p0.y, zSlotRoofMid);
+            const v01 = mbR.addVertex(p1.x, p1.y, zSlotRoofMid);
+            const v11 = mbR.addVertex(p1.x, p1.y, zSlotRoofTop);
+            const v10 = mbR.addVertex(p0.x, p0.y, zSlotRoofTop);
+            mbR.addQuadIdx(v00, v01, v11, v10);
+            i += 1;
+          }
+        }
+      }
+
+      // Upper Rear Chassis Stack: 34 mm Deep C-Frame Mortise Sockets + 3× Bridged Cross-Bolts + Top-Drop Captive Nuts!
+      mbR.addWallLoop(rearBodyFlatBuilt.poly, zSlotRoofTop, zSlotFloor, false);
+      mbR.addTriangulatedZ(spineSlotPoly, [], zSlotFloor, true);
+      mbR.addTriangulatedZ(leftSlotPoly, [], zSlotFloor, true);
+
+      mbR.addWallLoop(rearBodyFlatBuilt.poly, zSlotFloor, zNutSlotBot, false);
+      mbR.addWallLoop(spineSlotPoly, zSlotFloor, zNutSlotBot, true);
+      mbR.addWallLoop(leftSlotPoly, zSlotFloor, zNutSlotBot, true);
+
+      nutSlots.forEach(np => mbR.addTriangulatedZ(np, [], zNutSlotBot, true));
+      mbR.addWallLoop(rearBodyFlatBuilt.poly, zNutSlotBot, zBoltBot, false);
+      mbR.addWallLoop(spineSlotPoly, zNutSlotBot, zBoltBot, true);
+      mbR.addWallLoop(leftSlotPoly, zNutSlotBot, zBoltBot, true);
+      nutSlots.forEach(np => mbR.addWallLoop(np, zNutSlotBot, zBoltBot, true));
+
+      boltChannelCaps.forEach(cap => mbR.addTriangulatedZ(cap, [], zBoltBot, true));
+      mbR.addWallLoop(rearBodyBolted, zBoltBot, zBoltTop, false);
+      mbR.addWallLoop(cheekIsland1, zBoltBot, zBoltTop, false);
+      mbR.addWallLoop(cheekIsland2, zBoltBot, zBoltTop, false);
+      boltChannelCaps.forEach(cap => mbR.addTriangulatedZ(cap, [], zBoltTop, false));
+
+      mbR.addWallLoop(rearBodyFlatBuilt.poly, zBoltTop, zTop, false);
+      mbR.addWallLoop(spineSlotPoly, zBoltTop, zTop, true);
+      mbR.addWallLoop(leftSlotPoly, zBoltTop, zTop, true);
+      nutSlots.forEach(np => mbR.addWallLoop(np, zBoltTop, zTop, true));
+
+      // Raised 45° beveled linear V-rail on dry rear deck for upright-printed 11_motor_rear_cradle.stl
+      const mt = kin.motorCradle.track;
+      const zRailTop = zTop + mt.railHeight;
+      const railEndCh = mt.railHeight * 0.65;
+      const railBotPoly = ensureCCW2D([
+        { x: kin.motorCradle.centerX - mt.railBotHalfW, y: mt.railMinY },
+        { x: kin.motorCradle.centerX + mt.railBotHalfW, y: mt.railMinY },
+        { x: kin.motorCradle.centerX + mt.railBotHalfW, y: mt.railMaxY },
+        { x: kin.motorCradle.centerX - mt.railBotHalfW, y: mt.railMaxY }
+      ]);
+      const railTopPoly = ensureCCW2D([
+        { x: kin.motorCradle.centerX - mt.railTopHalfW, y: mt.railMinY + railEndCh },
+        { x: kin.motorCradle.centerX + mt.railTopHalfW, y: mt.railMinY + railEndCh },
+        { x: kin.motorCradle.centerX + mt.railTopHalfW, y: mt.railMaxY - railEndCh },
+        { x: kin.motorCradle.centerX - mt.railTopHalfW, y: mt.railMaxY - railEndCh }
+      ]);
+      addLoftWallLoop(mbR, railBotPoly, railTopPoly, zTop, zRailTop, false);
+      mbR.addTriangulatedZ(railTopPoly, [], zRailTop, true);
+
+      // Rear splash catch curb + rear continuation of center sump-return ramp
+      const rearDeckHoles = [];
+      if (dams && dams.rearCurb && dams.rearCurb.enabled) {
+        const c = dams.rearCurb;
+        addDeckDripDam(mbR, rearDeckHoles, c.x0, c.x1, c.y0, c.y1, c.height, c.bevel);
+      }
+      if (dams && dams.ramp && dams.ramp.enabled) {
+        const r = dams.ramp;
+        const yRearBeg = Math.max(r.y0, yRearStart + 0.15);
+        if (r.y1 - yRearBeg >= 2.0) {
+          const frac = (yRearBeg - r.y0) / Math.max(1e-4, r.y1 - r.y0);
+          const hSeam = r.frontH + frac * (r.rearH - r.frontH);
+          addDeckRampSegment(mbR, rearDeckHoles, r.x0, r.x1, yRearBeg, r.y1, hSeam, r.rearH);
+        }
+      }
+
+      mbR.addTriangulatedZ(
+        rearBodyFlatBuilt.poly,
+        [spineSlotPoly, leftSlotPoly, ...nutSlots, ...deckBoltHoles, railBotPoly, ...rearDeckHoles],
+        zTop,
+        true
+      );
+      mbR.ensureOutwardWinding();
+
+      parts.push(createPart({
+        id: 'rear_chassis_base',
+        name: 'Slot-In Glued Rear Motor & C-Frame Mortise Chassis (Twin 45° Dovetail Lock)',
+        category: 'chassis',
+        filename: '01b_rear_chassis_base.stl',
+        mesh: mbR,
+        printable: true,
+        qty: 1,
+        ...partFilamentSpec('PETG_BASIC_WHITE', 'Dry rear motor & 34 mm deep C-frame mortise block slotting straight DOWN onto 01_water_sump_base\'s twin 71 mm-tall 45° dovetail tenons for an ultra-rigid epoxy/CA bond, freeing the full printer bed to extend the front base anti-tip footprint!'),
+        cutawayGroup: true,
+        assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
+        explodedOffset: [0, 38, 12],
+        printOrientationNote: 'PETG Basic — White (30106). Print flat on Z=0 (5 perimeters, 25–30% gyroid, ZERO SUPPORTS — twin female 45° glue dovetail slots self-close cleanly at <= 44°!). Dry-fit straight DOWN onto the rear twin dovetails of 01_water_sump_base.stl, apply PETG epoxy / SCIGRIP 16 / CA glue across both dovetail slots & bulkhead seam, and seat flush at Z=0.'
+      }));
+    }
+
+    // 4× Printable Snap-In TPU 95A Vibration-Damping Anti-Slip Feet (2× far-forward anti-tip on 01 + 2× rear on 01b!)
     {
       const fmb = new ManifoldMeshBuilder();
       const padR = 6.3;
       const padH = 3.0;
-      const studR = footSocketR + 0.14; // +0.14 mm radial compliant TPU interference press-fit!
-      const studCoreR = footSocketR - 0.12;
-      const studH = zFootSockTop + 1.1; // Engages 1.6 mm straight socket + 1.1 mm into 45° cone!
-      const boreR = kin.boltHoleR + 0.1; // Allows optional M4 workbench bolt right through the TPU isolation grommet!
+      const studR = footSocketR - 0.04;     // Ø8.92 mm TPU stud into printed Ø9.0 mm (~Ø8.84 mm real) PETG socket -> crisp snug press-fit!
+      const studCoreR = footSocketR - 0.24;
+      const studH = zFootSockTop + 1.0;
+      const boreR = kin.boltHoleR + 0.1;
       addRevolveProfile(fmb, [
         { r: boreR, z: 0 },
         { r: padR - 0.4, z: 0 },
@@ -1313,18 +1785,19 @@ export function buildHousingBase(params, kin) {
         { r: padR, z: padH - 0.35 },
         { r: padR - 0.35, z: padH },
         { r: studCoreR, z: padH },
-        { r: studR, z: padH + 0.5 },
+        { r: studR, z: padH + 0.45 },
         { r: studR, z: padH + zFootSockTop - 0.15 },
-        { r: Math.max(boreR + 0.7, studR - 1.1), z: padH + studH }, // Matches 45° socket cone!
+        { r: Math.max(boreR + 0.7, footSocketR - 1.05), z: padH + studH },
         { r: boreR, z: padH + studH }
       ], { segments: 32, closedLoop: true });
       fmb.ensureOutwardWinding();
       fmb.shiftToBedOrigin(true);
 
-      footHoleCenters.forEach((fc, idx) => {
+      allFootHoleCenters.forEach((fc, idx) => {
+        const isRear = idx >= 2;
         parts.push(createPart({
           id: `anti_slip_foot_${idx + 1}`,
-          name: `Snap-In TPU Anti-Slip Vibration Foot #${idx + 1}`,
+          name: `Snap-In TPU Anti-Slip Vibration Foot #${idx + 1} (${isRear ? 'Rear Chassis' : 'Forward Anti-Tip'})`,
           category: 'chassis',
           filename: `20_anti_slip_foot_${idx + 1}.stl`,
           mesh: fmb,
@@ -1335,8 +1808,8 @@ export function buildHousingBase(params, kin) {
             position: [fc.x, fc.y, -padH],
             rotation: [0, 0, 0]
           },
-          explodedOffset: [fc.x < 0 ? -10 : 10, fc.y < 0 ? -12 : 12, -52],
-          printOrientationNote: 'TPU 95A HF — Red (51200). Print flat on its wide rubber pad at Z=0 (100% walls, ZERO supports). Press straight into the 4 underside sockets of 01_water_sump_base.stl.'
+          explodedOffset: [fc.x < 0 ? -10 : 10, isRear ? 38 : -18, isRear ? -18 : -52],
+          printOrientationNote: 'TPU 95A HF — Red (51200). Print flat on its wide rubber pad at Z=0 (100% walls, ZERO supports). Press straight into the 2 forward sockets of 01_water_sump_base.stl and 2 rear sockets of 01b_rear_chassis_base.stl.'
         }));
       });
     }
@@ -1425,15 +1898,18 @@ export function buildHousingBase(params, kin) {
     const railEndY = Math.min(tMaxY - 2.0, tw.maxY - 1.5);
     const cantileverMm = Math.max(0, railInnerF - tMinY);
     const useCantileverTruss = cantileverMm >= 26.0;
+    const spWork = kin.baseSplit;
+    const frontPierSupportY = (spWork && spWork.hasFrontBaseExt) ? (spWork.frontBaseMinY + 6.0) : railInnerF;
+    const effectiveCantileverMm = Math.max(0, frontPierSupportY - tMinY);
     const railFrontW = useCantileverTruss ? railW : Math.min(railW, Math.max(4.5, cantileverMm - 4.5));
     const railOuterF = railInnerF - railFrontW;
     const yFrontBeamOut = tMinY + 5.5;
     const yFrontBeamIn = yFrontBeamOut + 4.5;
     const liftGapHalfX = 18.0; // Clean 36 mm center finger-lift opening along front sump wall
     const keelOutX = liftGapHalfX + 4.5;
-    const railTipH = 9.0;      // 16.0 mm total beam height at front edge / compact U-skirt
-    const railRootH = useCantileverTruss
-      ? Number(Math.min(24.5, Math.max(railTipH, 10.0 + (cantileverMm - 32.0) * 0.115)).toFixed(2))
+    const railTipH = 9.0;      // 15.0 mm total beam height at front edge (seats solidly on twin front support piers!)
+    const railRootH = useCantileverTruss && effectiveCantileverMm >= 32.0
+      ? Number(Math.min(24.5, Math.max(railTipH, 10.0 + (effectiveCantileverMm - 32.0) * 0.115)).toFixed(2))
       : railTipH;
     const hasHaunch = useCantileverTruss && (railRootH > railTipH + 0.8) && ((railOuterF - yFrontBeamOut) >= 24.0);
     const haunchLen = hasHaunch
@@ -1523,8 +1999,8 @@ export function buildHousingBase(params, kin) {
     const fTabY0 = kin.sumpInnerMinY + 0.22;
     const fTabY1 = Math.min(kin.pinchLow.frontYAtTop - 2.4, fTabY0 + 5.2);
     const fTabInX = Math.max(kin.pinchAxisX + kin.pinchBearingR + 1.4, 15.5);
-    const fTabOutL = Math.max(kin.sumpInnerMinX + 2.0, -27.5);
-    const fTabOutR = Math.min(kin.sumpInnerMaxX - 2.0, +27.5);
+    const fTabOutL = Math.max(kin.sumpInnerMinX + 2.5, -Math.min(34.0, Math.abs(kin.sumpInnerMinX) - 2.5));
+    const fTabOutR = Math.min(kin.sumpInnerMaxX - 2.5, +Math.min(34.0, kin.sumpInnerMaxX - 2.5));
     const frontLockTabs = [];
     if (fTabY1 - fTabY0 >= 3.2) {
       const makeTabPair = (x0, x1) => ({
@@ -1624,6 +2100,7 @@ export function buildHousingBase(params, kin) {
     const sumpSafeMaxY = kin.sumpInnerMaxY - 4.5;
     const pinchSafeX = kin.pinchAxisX + kin.pinchBearingR + 2.6;
     const pinchSafeY = kin.pinchLow.backYAtSaddle + 5.0;
+    const pinchFrontSafeY = kin.pinchLow.frontYAtTop - 3.5; // Opens full-width forward splash grate directly ahead of blade & pinch bridge!
 
     const throughCells = [];
     const closedCells = [];
@@ -1662,7 +2139,7 @@ export function buildHousingBase(params, kin) {
           bx1 <= sumpSafeMaxX &&
           by0 >= sumpSafeMinY &&
           by1 <= sumpSafeMaxY &&
-          (bx0 >= pinchSafeX || by0 >= pinchSafeY);
+          (bx0 >= pinchSafeX || by0 >= pinchSafeY || by1 <= pinchFrontSafeY);
 
         pushGrillCell(x0, x1, y0, y1, overOpenSump);
       }

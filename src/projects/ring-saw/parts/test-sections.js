@@ -1560,11 +1560,12 @@ function buildTestSection4MotorAndGt2(params, kin) {
       explodedOffset: [20, 0, 0]
     }));
 
-    // Reference Hardware: 775 DC Motor + 20T Aluminum GT2 Pulley + 624ZZ Bearing + Captive M5 Nut & Bolt!
+    // Reference Hardware: 775 DC Motor + 16 mm Metal GT2 Pulley + 624ZZ Bearing + Captive M5 Nut & Bolt!
     const motorMb = new ManifoldMeshBuilder();
+    const t4BossL = params.motorBossLength;
     addCylinder(motorMb, 0, 0, -params.motorLength, 0, params.motorOD * 0.5, 36, 1.5, 1.0);
-    addCylinder(motorMb, 0, 0, 0, 4.5, params.motorBossOD * 0.5, 24, 0, 0.4);
-    addCylinder(motorMb, 0, 0, 4.5, 4.5 + params.motorShaftLength, params.motorShaftOD * 0.5, 18, 0, 0.3);
+    addCylinder(motorMb, 0, 0, 0, t4BossL, params.motorBossOD * 0.5, 24, 0, 0.4);
+    addCylinder(motorMb, 0, 0, t4BossL, t4BossL + params.motorShaftLength, params.motorShaftOD * 0.5, 18, 0, 0.3);
     motorMb.ensureOutwardWinding();
     subParts.push(makeKitSubPart({
       id: 't4_ref_motor',
@@ -1577,8 +1578,11 @@ function buildTestSection4MotorAndGt2(params, kin) {
     }));
 
     const pinMb = new ManifoldMeshBuilder();
-    const pinSlotW = params.beltWidth + 1.0;
-    const pinFl = 1.4;
+    const mp = kin.motorPulleySpec;
+    const pinSlotW = mp.beltSlotW;
+    const pinFl = mp.flangeT;
+    const pinNomR = (params.motorPulleyTeeth * 2.0) / (Math.PI * 2) - 0.254;
+    const pinHubR = Math.min(pinNomR + 1.8 - 0.55, Math.max(params.motorShaftOD * 0.5 + 3.0, 6.2));
     addToothedPulley(pinMb, {
       teeth: params.motorPulleyTeeth,
       pitch: 2.0,
@@ -1587,18 +1591,18 @@ function buildTestSection4MotorAndGt2(params, kin) {
       flangeThick: pinFl,
       flangeMargin: 1.8,
       boreR: params.motorShaftOD * 0.5,
-      hubR: Math.max(params.motorShaftOD * 0.5 + 3.0, 6.2),
-      hubHeight: 4.5,
+      hubR: pinHubR,
+      hubHeight: mp.hubW,
       flangeSegs: 36,
       boreSegs: 20
     });
     pinMb.ensureOutwardWinding();
     pinMb.shiftToBedOrigin(true);
-    const pinCenterZ = pinFl + pinSlotW * 0.5;
-    const flipInboard = Boolean(kin.motorPulleyHubInboard);
+    const pinCenterZ = mp.beltCenterLocal;
+    const flipInboard = Boolean(mp.hubInboard);
     subParts.push(makeKitSubPart({
       id: 't4_ref_motor_pulley',
-      name: `Ref ${params.motorPulleyTeeth}T Aluminum GT2 Motor Pulley${flipInboard ? ' (Hub Inboard)' : ''}`,
+      name: `Ref ${params.motorPulleyTeeth}T Metal GT2 Pulley (${mp.totalW.toFixed(1)} mm${flipInboard ? ', Teeth Far' : ', Teeth Near'})`,
       mesh: pinMb,
       printable: false,
       color: 0xe2e8f0,

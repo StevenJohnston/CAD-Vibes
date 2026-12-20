@@ -8,6 +8,7 @@ import {
   BLADE_PRESETS,
   BEARING_PRESETS,
   MOTOR_PRESETS,
+  MOTOR_PULLEY_ORIENTATION_PRESETS,
   PRINTER_PRESETS,
   BEARING_SNAP_PRESETS,
   AC_ENTRY_PRESETS,
@@ -20,7 +21,7 @@ import { buildRingSawAssembly } from './assembly.js';
 
 export const ringSawProject = {
   id: 'ring-saw',
-  version: '2.1.0',
+  version: '2.2.0',
   name: 'Stained Glass Ring Saw',
   shortName: 'Ring Saw',
   subtitle: 'Parametric 3D-Printable Mechanical Assembly (Z-up mm)',
@@ -63,9 +64,16 @@ export const ringSawProject = {
           paramKey: 'bearingPreset',
           label: 'Sealed Bearings',
           options: BEARING_PRESETS,
-          hint: '608-2RS stainless/hybrid recommended for wet glass slurry; B07JKT5BZQ 20T 5mm pulley fits 775 motor directly.'
+          hint: '608-2RS stainless/hybrid recommended for wet glass slurry; fits Ø5 mm motor shaft + 16 mm metal GT2 pulley.'
         },
         { key: 'motor', paramKey: 'motorPreset', label: 'Motor', options: MOTOR_PRESETS },
+        {
+          key: 'motorPulleyOrientation',
+          paramKey: 'motorPulleyOrientation',
+          label: 'Metal GT2 Gear Orientation (16 mm / 7.5 mm hub)',
+          options: MOTOR_PULLEY_ORIENTATION_PRESETS,
+          hint: 'Auto-aligns belt, 60T pulley, tensioner idler, spacers, drive shaft, and belt cover to keep teeth dead-inline.'
+        },
         { key: 'printer', paramKey: 'printerPreset', label: '3D Printer Build Volume', options: PRINTER_PRESETS, refitOnBedMode: true }
       ],
       toggles: [
@@ -97,9 +105,11 @@ export const ringSawProject = {
       title: 'Sump, Worktable & Guards',
       titleColor: 'text-teal-400',
       sliders: [
+        { key: 'sumpWidth', label: 'Water Bath Width (L–R)', min: 70, max: 130, step: 2, unit: 'mm', decimals: 0 },
+        { key: 'sumpDepth', label: 'Water Bath Depth (Front Ext)', min: 228, max: 320, step: 2, unit: 'mm', decimals: 0 },
+        { key: 'sumpWaterDepth', label: 'Blade Water Immersion', min: 8, max: 22, step: 1, unit: 'mm', decimals: 0 },
         { key: 'tableWidth', label: 'Worktable Width', min: 150, max: 240, step: 2, unit: 'mm', decimals: 0 },
         { key: 'tableDepth', label: 'Worktable Depth (Front-Back)', min: 160, max: 336, step: 2, unit: 'mm', decimals: 0 },
-        { key: 'sumpWaterDepth', label: 'Blade Water Immersion', min: 8, max: 22, step: 1, unit: 'mm', decimals: 0 },
         { key: 'wallThickness', label: 'Sump Wall Thickness', min: 3.2, max: 6.0, step: 0.2, unit: 'mm', decimals: 1 },
         { key: 'tableThickness', label: 'Worktable Deck Thickness', min: 4.5, max: 8.5, step: 0.5, unit: 'mm', decimals: 1 },
         { key: 'stabilizerHeightMm', label: 'Upper Stabilizer Height', min: 8, max: 30, step: 1, unit: 'mm', decimals: 0 }
@@ -186,6 +196,11 @@ export const ringSawProject = {
         label: 'Worktable:',
         value: `${m.tableWidthMm.toFixed(0)}×${m.tableDepthMm.toFixed(0)} mm (${m.tableFrontReachMm.toFixed(0)} mm ahead of blade)`,
         colorClass: 'text-teal-300'
+      },
+      {
+        label: 'Water Bath:',
+        value: `${m.sumpOuterWidthMm.toFixed(0)}×${m.sumpOuterDepthMm.toFixed(0)} mm (+${m.sumpFrontAheadBladeMm.toFixed(0)} mm ahead of blade)`,
+        colorClass: 'text-sky-300'
       },
       {
         label: 'Open Ring Throat:',
