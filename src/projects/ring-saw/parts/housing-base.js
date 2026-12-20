@@ -196,7 +196,11 @@ function buildFrontSumpBody(xL, xR, y0, ySeam, radius, cornerSegs, splitYs = [],
   const rightRails = (Array.isArray(rightRailsInput) ? rightRailsInput : [])
     .filter(rr => rr && rr.mode)
     .sort((a, b) => a.yNeck0 - b.yNeck0);
-  const isExcludedByRightRails = (y) => rightRails.some(rr => y > rr.yHead0 - 0.5 && y < rr.yHead1 + 0.5);
+  const isExcludedByRightRails = (y) => rightRails.some(rr =>
+    rr.mode === 'anchor-keep-splits'
+      ? (Math.abs(y - rr.yNeck0) < 0.05 || Math.abs(y - rr.yNeck1) < 0.05)
+      : (y > rr.yNeck0 - 0.05 && y < rr.yNeck1 + 0.05)
+  );
   const rightYsAsc = rightAllYs
     .filter(y => y > y0 + r + 0.05 && y < ySeam - 0.05)
     .filter(y => !isExcludedByRightRails(y))
@@ -207,10 +211,17 @@ function buildFrontSumpBody(xL, xR, y0, ySeam, radius, cornerSegs, splitYs = [],
   const rightSplits = [];
   let rrIdx = 0;
   const pushRightRail = (rr) => {
-    if (rr.mode === 'anchor') {
+    if (rr.mode === 'anchor' || rr.mode === 'anchor-keep-splits') {
       const rx0 = isWingInner(rr.yNeck0) ? wingOpts.rightX : xR;
       const rx1 = isWingInner(rr.yNeck1) ? wingOpts.rightX : xR;
-      rightSplits.push({ x: rx0, y: rr.yNeck0 }, { x: rx1, y: rr.yNeck1 });
+      rightSplits.push({ x: rx0, y: rr.yNeck0 });
+      if (rr.mode === 'anchor-keep-splits') {
+        const innerYs = rightYsAsc.filter(y => y > rr.yNeck0 + 0.05 && y < rr.yNeck1 - 0.05);
+        for (const iy of innerYs) {
+          rightSplits.push({ x: isWingInner(iy) ? wingOpts.rightX : xR, y: iy });
+        }
+      }
+      rightSplits.push({ x: rx1, y: rr.yNeck1 });
     } else if (rr.mode === 'block') {
       rightSplits.push(
         { x: xR, y: rr.yNeck0 },
@@ -227,8 +238,10 @@ function buildFrontSumpBody(xL, xR, y0, ySeam, radius, cornerSegs, splitYs = [],
       );
     }
   };
+  const isInsideKeepSplitsRail = (y) => rightRails.some(rr => rr.mode === 'anchor-keep-splits' && y > rr.yNeck0 + 0.05 && y < rr.yNeck1 - 0.05);
   for (const y of rightYsAsc) {
-    while (rrIdx < rightRails.length && y > rightRails[rrIdx].yHead1) {
+    if (isInsideKeepSplitsRail(y)) continue;
+    while (rrIdx < rightRails.length && y > rightRails[rrIdx].yNeck1) {
       pushRightRail(rightRails[rrIdx++]);
     }
     rightSplits.push({ x: isWingInner(y) ? wingOpts.rightX : xR, y });
@@ -514,6 +527,7 @@ export function buildHousingBase(params, kin) {
     const wrs = kin.worktableRearSlots;
     const dp = kin.drainPort;
     const sc = kin.sumpCradle;
+    const fsr = kin.frontSideAccessoryRail;
     const sr = kin.sideAccessoryRail;
     const rsr = kin.rearSideAccessoryRail;
     const br = kin.rearAccessoryRail;
@@ -795,6 +809,13 @@ export function buildHousingBase(params, kin) {
         ((sr.centerY - sr.headHalfY) > tw.minY + 4.5) &&
         ((sr.centerY + sr.headHalfY) < tw.maxY - 4.5)
       );
+      const dtFarFrontActive = Boolean(
+        fsr && fsr.enabled &&
+        (fsr.zCorbelBot > zFloor + 2.0) &&
+        (fsr.zRailTop < zTenonStraightTop - 1.5) &&
+        ((fsr.centerY - fsr.headHalfY) > yFront + 5.5) &&
+        (!dtFrontActive || (fsr.centerY + fsr.headHalfY) < (sr.centerY - sr.headHalfY - 4.0))
+      );
       const dtRearSideActive = Boolean(
         rsr && rsr.enabled &&
         (rsr.zCorbelBot > zFloor + 2.0) &&
@@ -802,11 +823,21 @@ export function buildHousingBase(params, kin) {
         ((rsr.centerY - rsr.headHalfY) > tw.maxY + 2.0) &&
         ((rsr.centerY + rsr.headHalfY) < ySeam - 3.0)
       );
-      const anyFrontSideRail = dtFrontActive || dtRearSideActive;
+      const anyFrontSideRail = dtFarFrontActive || dtFrontActive || dtRearSideActive;
 
       const makeFrontRightRails = (sideMode = 'anchor') => {
         if (!anyFrontSideRail) return null;
         const arr = [];
+        if (dtFarFrontActive) {
+          arr.push({
+            mode: sideMode,
+            yNeck0: fsr.centerY - fsr.neckHalfY,
+            yNeck1: fsr.centerY + fsr.neckHalfY,
+            yHead0: fsr.centerY - fsr.headHalfY,
+            yHead1: fsr.centerY + fsr.headHalfY,
+            xOut: xR + fsr.depth
+          });
+        }
         if (dtFrontActive) {
           arr.push({
             mode: sideMode,
@@ -852,12 +883,16 @@ export function buildHousingBase(params, kin) {
 
       const bodyDoveBuilt = frontBodyAt(zFloor, 'anchor', tenonSpecDove);
       const bodyDovePoly = bodyDoveBuilt.poly;
-      const bodyRectBuilt = frontBodyAt(zTenonMid, 'anchor', tenonSpecRect);
+      // Above zSideTop, keep any saddle-notch splitYs inside a forward rail's neck span (matched 1-to-1 on the rail top cap!)
+      const bodyAboveDovePoly = anyFrontSideRail
+        ? frontBodyAt(zFloor, 'anchor-keep-splits', tenonSpecDove).poly
+        : bodyDovePoly;
+      const bodyRectBuilt = frontBodyAt(zTenonMid, 'anchor-keep-splits', tenonSpecRect);
       const bodyRectPoly = bodyRectBuilt.poly;
-      const bodyFlatBuilt = frontBodyAt(zWingBot, 'anchor', tenonSpecFlat);
+      const bodyFlatBuilt = frontBodyAt(zWingBot, 'anchor-keep-splits', tenonSpecFlat);
       const bodyFlatPoly = bodyFlatBuilt.poly;
-      const bodyWingFullBuilt = frontBodyAt(zWingFull, 'anchor', tenonSpecFlat);
-      const bodyWingBuilt = frontBodyAt(zSaddle, 'anchor', tenonSpecFlat);
+      const bodyWingFullBuilt = frontBodyAt(zWingFull, 'anchor-keep-splits', tenonSpecFlat);
+      const bodyWingBuilt = frontBodyAt(zSaddle, 'anchor-keep-splits', tenonSpecFlat);
 
       // Single U-shaped horizontal top cap for the chamfered stabilizer plinth + extended front sled at Z = zFloor
       // (100% vertex-matched to baseFootTopPoly & bodyDovePoly along Y = ySeam with ZERO coincident hole edges!)
@@ -940,9 +975,14 @@ export function buildHousingBase(params, kin) {
         { x: kin.sumpInnerMaxX, y: cy1 }, { x: xCradleR_Lip, y: cy1 }
       ]);
 
-      // Upper sump rim polygons [zSaddle .. zTop]
-      const makeFrontRimPoly = (yNMin) => ensureCCW2D([
+      // Upper sump rim polygons [zSaddle .. zTop] (match ALL right-wall rail anchor splits 1-to-1 with bodyWingBuilt!)
+      const rightFrontPtsBot = bodyWingBuilt.rightSplits.filter(p => p.y < yNotchMinBot - 1e-4);
+      const rightFrontPtsTop = rightFrontPtsBot.map(p => ({ x: p.x, y: p.y }));
+      const rightSaddleInnerPts = bodyWingBuilt.rightSplits.filter(p => p.y > yNotchMinBot + 1e-4 && p.y < yNotchMaxBot - 1e-4);
+
+      const makeFrontRimPoly = (yNMin, rFrontPts) => ensureCCW2D([
         ...bodyWingBuilt.br,
+        ...rFrontPts,
         { x: xR, y: yNMin },
         { x: kin.sumpInnerMaxX, y: yNMin },
         ...sumpFullBuilt.br.slice().reverse(),
@@ -951,8 +991,8 @@ export function buildHousingBase(params, kin) {
         { x: xSumpL, y: yNMin },
         ...bodyWingBuilt.bl
       ]);
-      const frontRimPolyBot = makeFrontRimPoly(yNotchMinBot);
-      const frontRimPolyTop = makeFrontRimPoly(yNotchMinTop);
+      const frontRimPolyBot = makeFrontRimPoly(yNotchMinBot, rightFrontPtsBot);
+      const frontRimPolyTop = makeFrontRimPoly(yNotchMinTop, rightFrontPtsTop);
 
       const rightRearPtsBot = bodyWingBuilt.rightSplits.filter(p => p.y >= yNotchMaxBot - 1e-4);
       const leftRearPtsBot = bodyWingBuilt.leftSplits.filter(p => p.y >= yNotchMaxBot - 1e-4);
@@ -992,6 +1032,7 @@ export function buildHousingBase(params, kin) {
       const rightSaddleFloor = ensureCCW2D([
         { x: kin.sumpInnerMaxX, y: yNotchMinBot },
         { x: xR, y: yNotchMinBot },
+        ...rightSaddleInnerPts,
         { x: xR, y: yNotchMaxBot },
         { x: kin.sumpInnerMaxX, y: yNotchMaxBot }
       ]);
@@ -1077,9 +1118,9 @@ export function buildHousingBase(params, kin) {
         }
       }
 
-      // Outer Sump Wall Stack [zFloor .. zTenonStraightTop] w/ Station 1 & Station 2 Right Dovetail Rails + Twin Rear Glue Tenons!
+      // Outer Sump Wall Stack [zFloor .. zTenonStraightTop] w/ Far-Front (1a), Mid-Front (1b) & Rear-Side (2) Right Dovetail Rails + Twin Rear Glue Tenons!
       if (anyFrontSideRail) {
-        const refRail = dtFrontActive ? sr : rsr;
+        const refRail = dtFarFrontActive ? fsr : (dtFrontActive ? sr : rsr);
         const zC0 = refRail.zCorbelBot;
         const zC1 = refRail.zCorbelMid;
         const zC2 = refRail.zRailBot;
@@ -1087,6 +1128,7 @@ export function buildHousingBase(params, kin) {
         const bodySideBlock = frontBodyAt(zFloor, 'block', tenonSpecDove).poly;
         const bodySideDove = frontBodyAt(zFloor, 'dovetail', tenonSpecDove).poly;
         const activeRightSpecs = [
+          ...(dtFarFrontActive ? [{ yNeck0: fsr.centerY - fsr.neckHalfY, yNeck1: fsr.centerY + fsr.neckHalfY, yHead0: fsr.centerY - fsr.headHalfY, yHead1: fsr.centerY + fsr.headHalfY, depth: fsr.depth }] : []),
           ...(dtFrontActive ? [{ yNeck0: sr.centerY - sr.neckHalfY, yNeck1: sr.centerY + sr.neckHalfY, yHead0: sr.centerY - sr.headHalfY, yHead1: sr.centerY + sr.headHalfY, depth: sr.depth }] : []),
           ...(dtRearSideActive ? [{ yNeck0: rsr.centerY - rsr.neckHalfY, yNeck1: rsr.centerY + rsr.neckHalfY, yHead0: rsr.centerY - rsr.headHalfY, yHead1: rsr.centerY + rsr.headHalfY, depth: rsr.depth }] : [])
         ];
@@ -1122,21 +1164,25 @@ export function buildHousingBase(params, kin) {
         addLoftWallLoop(mb, bodySideBlock, bodySideDove, zC1, zC2, false);
         mb.addWallLoop(bodySideDove, zC2, zSideTop, false);
         for (const rs of activeRightSpecs) {
+          const insideSplitsDesc = frontSplitYs
+            .filter(y => y > rs.yNeck0 + 0.05 && y < rs.yNeck1 - 0.05)
+            .sort((a, b) => b - a);
           const cap = ensureCCW2D([
             { x: xR, y: rs.yNeck0 },
             { x: xR + rs.depth, y: rs.yHead0 },
             { x: xR + rs.depth, y: rs.yHead1 },
-            { x: xR, y: rs.yNeck1 }
+            { x: xR, y: rs.yNeck1 },
+            ...insideSplitsDesc.map(y => ({ x: xR, y }))
           ]);
           mb.addTriangulatedZ(cap, [], zSideTop, true);
         }
-        mb.addWallLoop(bodyDovePoly, zSideTop, zTenonStraightTop, false);
+        mb.addWallLoop(bodyAboveDovePoly, zSideTop, zTenonStraightTop, false);
       } else {
-        mb.addWallLoop(bodyDovePoly, zFloor, zTenonStraightTop, false);
+        mb.addWallLoop(bodyAboveDovePoly, zFloor, zTenonStraightTop, false);
       }
 
       // Twin Rear Male Dovetail 2-Stage Inward Lead-In Taper [zTenonStraightTop .. zTenonMid .. zTenonTipTop] (0.0° overhang!)
-      addLoftWallLoop(mb, bodyDovePoly, bodyRectPoly, zTenonStraightTop, zTenonMid, false);
+      addLoftWallLoop(mb, bodyAboveDovePoly, bodyRectPoly, zTenonStraightTop, zTenonMid, false);
       {
         const nR = bodyRectPoly.length;
         const dStub = sp.tenonDepth * 0.5;

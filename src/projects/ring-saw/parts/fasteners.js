@@ -402,7 +402,7 @@ export function buildFasteners(params, kin) {
     );
 
     // Adjustable upper stabilizer pair + clamp lock bolt & nut (optional, radially aligned!)
-    if (params.includeUpperStabilizer) {
+    if (kin.hasUpperStabilizer) {
       const ph = kin.pinchHigh;
       addPinchFastenerPair(
         'high',

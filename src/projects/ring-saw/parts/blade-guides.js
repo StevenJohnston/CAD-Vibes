@@ -200,7 +200,7 @@ export function buildBladeGuides(params, kin) {
   //    - 15b_upper_stabilizer_foot.stl  (2x 624ZZ pinch bearings radially aligned to ring center!)
   //    - 15c_stabilizer_lock_knob.stl   (knurled M4 tool-free height lock thumbscrew)
   // =========================================================================
-  if (params.includeUpperStabilizer) {
+  if (kin.hasUpperStabilizer) {
     const ph = kin.pinchHigh;
     const armSpanS = ph.armSpanS; // Fixed printed arm span along the tilted blade tangent!
     const footHeadHalfZ = 11.5;
@@ -217,9 +217,16 @@ export function buildBladeGuides(params, kin) {
       const forkTopZ = +7.3;
       const headBotZ = armSpanS - footHeadHalfZ;
       const headTopZ = armSpanS + footHeadHalfZ;
-      // Reinforced 45-deg structural knee gusset clearing right pinch bearing AND spine P6 nose across full 8..30 mm stroke!
+      // Reinforced 45-deg structural knee gusset strictly clearing right pinch bearing AND spine P6 nose across full stroke!
+      const rBossIdlerRef = Math.max(15.5, kin.idlerBeltPulleyR + 2.5, kin.idlerSocketR + 4.8);
+      const spineP6NoseBotZ = Math.min(
+        kin.p6.z - rBossIdlerRef,
+        Math.max(ph.maxZ + forkTopZ + 2.2, Math.min(ph.slotMinZ, ph.slotMaxZ) - 6.0 - 4.0 - 4.0)
+      );
       const cornerArmX = Math.max(ph.xRight + 6.4, stemInnerX - 13.5);
-      const gussetRise = Math.min(10.5, Math.max(5.5, stemInnerX - cornerArmX));
+      const maxGussetRise = Math.max(0.0, (spineP6NoseBotZ - (ph.maxZ + forkTopZ)) - 1.2);
+      const gussetRise = Math.min(10.5, maxGussetRise, Math.max(0.0, stemInnerX - cornerArmX));
+      const effCornerArmX = gussetRise > 0.4 ? Math.max(cornerArmX, stemInnerX - gussetRise) : stemInnerX;
 
       // Outer L-profile + top T-head in (x_local = -X_saw, y_local = tangent coord along blade)
       const footPoly = ensureCCW2D([
@@ -229,8 +236,14 @@ export function buildBladeGuides(params, kin) {
         { x: -tHeadOuterX, y: headBotZ },
         { x: -tHeadOuterX, y: headTopZ },
         { x: -stemInnerX, y: headTopZ },
-        { x: -stemInnerX, y: forkTopZ + gussetRise },
-        { x: -cornerArmX, y: forkTopZ },
+        ...(gussetRise > 0.4
+          ? [
+              { x: -stemInnerX, y: forkTopZ + gussetRise },
+              { x: -effCornerArmX, y: forkTopZ }
+            ]
+          : [
+              { x: -stemInnerX, y: forkTopZ }
+            ]),
         { x: -forkLeftX, y: forkTopZ }
       ]);
 
@@ -1001,7 +1014,7 @@ export function buildBladeGuides(params, kin) {
   );
 
   // Adjustable upper stabilizer 624ZZ pinch pair (radially aligned!)
-  if (params.includeUpperStabilizer) {
+  if (kin.hasUpperStabilizer) {
     addPinchPairRefs(
       'high',
       'Upper Stabilizer',

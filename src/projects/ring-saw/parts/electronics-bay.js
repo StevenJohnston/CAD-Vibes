@@ -1320,10 +1320,10 @@ export function buildElectronicsBay(params, kin) {
       ? Math.min(rsr.zRailTop - 5.2, Math.max(rsr.zRailBot + 5.2, frontBossZ1 + 5.0, zFloor + fH + 5.5))
       : 34.0;
     const pwmDoveBoltY0 = usePwmDovetail
-      ? Math.max(frontBossY1 + m4R + 2.2, rsrHead0 + 4.8, rsr.centerY - 8.5)
+      ? Math.max(frontBossY1 + m4R + 2.2, rsrHead0 + 4.8, rsr.centerY - 12.0)
       : 0;
     const pwmDoveBoltY1 = usePwmDovetail
-      ? Math.min(yCav0 - m4R - 2.2, fY0 - 2.6 - m4R - 2.0, rsrHead1 - 4.8, rsr.centerY + 8.5)
+      ? Math.min(yCav0 - m4R - 2.2, fY0 - 2.6 - m4R - 2.0, rsrHead1 - 4.8, rsr.centerY + 12.5)
       : 0;
     const pwmDoveValid = usePwmDovetail && (pwmDoveBoltY1 - pwmDoveBoltY0 >= 10.0) && (pwmDoveBoltZ < inBotPt.y - 3.5);
     el.pwmDovetailBolts = pwmDoveValid
@@ -1677,13 +1677,16 @@ export function buildElectronicsBay(params, kin) {
   // =========================================================================
   // 8b. PRINTABLE: Tool-Free Slide-Down Vertical 45° Dovetail Modular Control Pod
   //     (24_side_control_pod.stl — ABS Black, prints 100% FLAT on its outer +X faceplate Z=0, ZERO supports!)
-  //     Slides straight DOWN onto 01_water_sump_base.stl's front-right vertical 45° male dovetail rail
-  //     (beneath the right worktable wing) until it seats solidly on the top gravity stop — locked dead-solid
-  //     against outward pull, fore/aft push, and downward switch force, yet lifts straight off in 1 second!
+  //     Slides straight DOWN onto EITHER of 01_water_sump_base.stl's universal front-right vertical 45° male
+  //     dovetail rails (seated on the far-front rail 20.0 mm recessed from the water bath front face by default,
+  //     or movable back to the mid-front rail beneath the right worktable wing in 1 second!).
   //     Holds BOTH a standard mini rocker/toggle power switch (13×19.2 mm) AND the RioRand B100K speed dial (Ø7.5 mm)!
   // =========================================================================
-  if (kin.sideAccessoryRail && kin.sideAccessoryRail.enabled) {
-    const sr = kin.sideAccessoryRail;
+  const activeSideControlRail = (kin.frontSideAccessoryRail && kin.frontSideAccessoryRail.enabled)
+    ? kin.frontSideAccessoryRail
+    : kin.sideAccessoryRail;
+  if (activeSideControlRail && activeSideControlRail.enabled) {
+    const sr = activeSideControlRail;
     const mb = new ManifoldMeshBuilder();
     const xW = sr.wallX;
     const xSlotFace = xW + 0.25;                   // 0.25 mm clean clearance off sump sidewall
@@ -1901,7 +1904,7 @@ export function buildElectronicsBay(params, kin) {
         rotation: SIDE_PROFILE_NEG
       },
       explodedOffset: [64, -14, 18],
-      printOrientationNote: 'ABS — Black (40101). Print dead-flat on its right-hand control faceplate at Z=0 (4 walls, 20% gyroid, ZERO supports — 45° female dovetail cheeks print at the top!). Hold under the right worktable wing, align over the sump\'s front-right vertical dovetail rail, and slide straight DOWN until it seats on the top stop.'
+      printOrientationNote: 'ABS — Black (40101). Print dead-flat on its right-hand control faceplate at Z=0 (4 walls, 20% gyroid, ZERO supports — 45° female dovetail cheeks print at the top!). Slides straight DOWN onto either the far-front right rail (20 mm recessed behind the water bath front face) or the mid-front right rail under the worktable wing.'
     }));
   }
 

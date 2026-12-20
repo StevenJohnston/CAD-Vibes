@@ -11,6 +11,7 @@ import {
   MOTOR_PULLEY_ORIENTATION_PRESETS,
   PRINTER_PRESETS,
   BEARING_SNAP_PRESETS,
+  THROAT_PRESETS,
   AC_ENTRY_PRESETS,
   validateParams,
   applyPreset,
@@ -21,7 +22,7 @@ import { buildRingSawAssembly } from './assembly.js';
 
 export const ringSawProject = {
   id: 'ring-saw',
-  version: '2.2.0',
+  version: '2.3.0',
   name: 'Stained Glass Ring Saw',
   shortName: 'Ring Saw',
   subtitle: 'Parametric 3D-Printable Mechanical Assembly (Z-up mm)',
@@ -59,6 +60,13 @@ export const ringSawProject = {
       titleColor: 'text-sky-400',
       presets: [
         { key: 'blade', paramKey: 'bladePreset', label: 'Diamond Ring Blade', options: BLADE_PRESETS, refitOnChange: true },
+        {
+          key: 'throat',
+          paramKey: 'throatPreset',
+          label: 'C-Frame Throat & Primary Belt Layout',
+          options: THROAT_PRESETS,
+          hint: 'Low-Throat (1220 mm belt) drops P6 to 152° (~24 mm throat, keeps upper 624ZZ stabilizer for 4–7.5 mm glass) and tucks P_drive forward for ~226° (~31T) gear wrap; Ultra-Closed drops P6 to 158° (~15.8 mm throat).'
+        },
         {
           key: 'bearing',
           paramKey: 'bearingPreset',
@@ -112,7 +120,7 @@ export const ringSawProject = {
         { key: 'tableDepth', label: 'Worktable Depth (Front-Back)', min: 160, max: 336, step: 2, unit: 'mm', decimals: 0 },
         { key: 'wallThickness', label: 'Sump Wall Thickness', min: 3.2, max: 6.0, step: 0.2, unit: 'mm', decimals: 1 },
         { key: 'tableThickness', label: 'Worktable Deck Thickness', min: 4.5, max: 8.5, step: 0.5, unit: 'mm', decimals: 1 },
-        { key: 'stabilizerHeightMm', label: 'Upper Stabilizer Height', min: 8, max: 30, step: 1, unit: 'mm', decimals: 0 }
+        { key: 'stabilizerHeightMm', label: 'Upper Stabilizer Height', min: 8, max: 30, step: 0.5, unit: 'mm', decimals: 1 }
       ],
       toggles: [
         { key: 'includeSplashHood', label: 'Splash Hood' },
@@ -209,7 +217,7 @@ export const ringSawProject = {
       },
       {
         label: 'Belts:',
-        value: `Flipped GT2 C-Belt ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)}mm (now ${Math.round(m.primaryBeltLengthMm)}, ${m.primaryDriveTeeth}T @ ${m.primaryDriveWrapDeg.toFixed(0)}° / ~${m.primaryDriveEngagedTeeth}T) • Sec GT2 ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)}mm (${m.gt2MotorWrapDeg.toFixed(0)}° wrap)`,
+        value: `GT2-${assembly.kin.nominalPrimaryBeltMm}mm C-Belt ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)}mm (now ${Math.round(m.primaryBeltLengthMm)}, ${m.primaryDriveTeeth}T @ ${m.primaryDriveWrapDeg.toFixed(0)}° / ~${m.primaryDriveEngagedTeeth}T) • Sec GT2 ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)}mm (${m.gt2MotorWrapDeg.toFixed(0)}° wrap)`,
         colorClass: 'text-amber-300'
       },
       {

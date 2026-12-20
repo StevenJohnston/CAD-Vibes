@@ -249,6 +249,26 @@ export const BEARING_SNAP_PRESETS = {
   }
 };
 
+export const THROAT_PRESETS = {
+  'low-stabilized': {
+    label: 'Low-Throat + Upper Stabilizer (1220 mm Belt, P6 152°, ~24 mm Throat — 4–7.5 mm Glass)',
+    throatPreset: 'low-stabilized',
+    includeUpperStabilizer: true,
+    stabilizerHeightMm: 12.5
+  },
+  'ultra-closed': {
+    label: 'Ultra-Closed Max-Drop (1220 mm Belt, P6 158°, ~15.8 mm Throat — 4–7 mm Glass, No Upper Foot)',
+    throatPreset: 'ultra-closed',
+    includeUpperStabilizer: false
+  },
+  'tall-1140': {
+    label: 'Tall Throat Legacy (1140 mm Belt, P6 128°, ~52.6 mm Throat — Thick/Fused Glass)',
+    throatPreset: 'tall-1140',
+    includeUpperStabilizer: true,
+    stabilizerHeightMm: 16.0
+  }
+};
+
 export const AC_ENTRY_PRESETS = {
   'cord-clamp': {
     label: '3-Prong AC Cord Strain Clamp (Printable — Zero Extra Parts)',
@@ -266,6 +286,7 @@ export const DEFAULT_PARAMS = {
   motorPreset: '775-dc',
   printerPreset: 'bambu-h2s',
   bearingSnapPreset: 'abs-recommended',
+  throatPreset: 'low-stabilized',
 
   // Diamond Ring Blade (open center — rides on the outer grooved drive belt!)
   bladeOD: 146.05,
@@ -273,7 +294,7 @@ export const DEFAULT_PARAMS = {
   bladeRadialHeight: 1.83,
   bladeProfile: 'round',
 
-  // Primary C-Loop Drive Belt (1140mm GT2 6mm×2mm pitch, flipped inside-out so blade rides in slit on TOOTHED side!)
+  // Primary C-Loop Drive Belt (1220mm GT2 6mm×2mm pitch for closed-throat C-frame, flipped inside-out so blade rides in slit on TOOTHED side!)
   primaryBeltWidth: 6.0,      // Standard 6mm GT2 timing belt width along X
   primaryBeltThick: 1.5,      // Total GT2 belt radial thickness (~0.75 mm toothed/slit side + ~0.75 mm smooth fiberglass backing)
 
@@ -286,7 +307,7 @@ export const DEFAULT_PARAMS = {
   useM4IdlerBushings: true,   // 3D-print stepped Ø8->M4 idler bushings + cap washers to replace expensive M8 idler bolts!
 
   // Belt Pulleys, Dual Adjustable Tensioners & Secondary Motor GT2 Reduction (16 mm metal 20T pulley: 7.5 mm hub + 8.5 mm toothed!)
-  driveWheelOD: 32.0,         // Pitch diameter of exterior TOOTHED rear primary drive gear (P_drive, CCW ~205 deg wrap!)
+  driveWheelOD: 32.0,         // Pitch diameter of exterior TOOTHED rear primary drive gear (P_drive, CCW ~226 deg / ~31T wrap!)
   idlerWheelOD: 28.0,         // Groove diameter of the 8× SMOOTH flanged interior C-belt idlers (P1–P8, rolling on smooth belt back!)
   motorPulleyTeeth: 20,       // On-hand 20T metal GT2 pulley on 5mm motor shaft
   motorPulleyTotalWidth: 16.0,// Total axial width of metal GT2 pulley (7.5 mm mounting hub + 8.5 mm toothed section!)
@@ -294,7 +315,7 @@ export const DEFAULT_PARAMS = {
   motorPulleyOrientation: 'teeth-near', // 'teeth-near' (compact belt line) | 'teeth-far' (hub inboard, deep root shaft grip!)
   drivenPulleyTeeth: 60,      // 60T printed GT2 pulley on high-and-dry P_drive shaft (3:1 reduction)
   beltWidth: 6.0,             // Secondary motor GT2 timing belt width
-  primaryTensionerPosMm: 18.0,// Live preview travel of P5 primary C-belt tensioner (0..36 mm stroke, mid-travel = 18 mm -> ~1140 mm belt!)
+  primaryTensionerPosMm: 18.0,// Live preview travel of P5 primary C-belt tensioner (0..36 mm stroke, mid-travel = 18 mm -> ~1220 mm belt!)
   gt2TensionerPosMm: 16.0,    // Live preview downward press of secondary GT2 backside idler tensioner (0..22 mm stroke)
 
   // Motor Dimensions (775 DC mounted high & dry at the rear, above the waterline!)
@@ -333,7 +354,7 @@ export const DEFAULT_PARAMS = {
   pwmHeight: 35.6,            // RioRand PWM thickness (1.4 in — tucks flush inside 188 mm worktable width!)
 
   // Lateral Blade-Centering & Stabilization (4x 624ZZ Pinch Bearings + 3x Plastic V-Groove Tires over 624ZZ)
-  stabilizerHeightMm: 16.0,   // Height of adjustable upper pinch stabilizer above worktable surface
+  stabilizerHeightMm: 12.5,   // Height of adjustable upper pinch stabilizer center above worktable (12.5 mm = ~5.2 mm fork / ~6.0 mm bearing above table for 4 mm glass; adjusts up to 15.1 mm for 7 mm glass!)
   bladeGuideClearance: 0.10,  // Per-side lateral pinch bearing clearance from diamond blade face (mm)
   vGuideRadialGap: 0.35,      // Nominal radial standoff clearance of plastic V-groove inner rollers (mm; guard-rail mode!)
 
@@ -414,7 +435,10 @@ export function validateParams(raw = {}) {
   p.tableThickness = clamp(p.tableThickness, 4.5, 9.0, DEFAULT_PARAMS.tableThickness);
   p.includeSplashHood = Boolean(p.includeSplashHood);
   p.includeBeltCover = Boolean(p.includeBeltCover);
-  p.includeUpperStabilizer = Boolean(p.includeUpperStabilizer);
+  p.throatPreset = ['low-stabilized', 'ultra-closed', 'tall-1140'].includes(p.throatPreset)
+    ? p.throatPreset
+    : DEFAULT_PARAMS.throatPreset;
+  p.includeUpperStabilizer = p.throatPreset === 'ultra-closed' ? false : Boolean(p.includeUpperStabilizer);
 
   p.includeElectronicsBay = Boolean(p.includeElectronicsBay);
   p.acEntryStyle = ['cord-clamp', 'iec-c14-switched'].includes(p.acEntryStyle) ? p.acEntryStyle : 'cord-clamp';
@@ -452,6 +476,7 @@ export function applyPreset(currentParams, presetGroup, presetKey) {
     motorPulleyOrientation: MOTOR_PULLEY_ORIENTATION_PRESETS,
     printer: PRINTER_PRESETS,
     bearingSnap: BEARING_SNAP_PRESETS,
+    throat: THROAT_PRESETS,
     acEntry: AC_ENTRY_PRESETS
   };
   const group = maps[presetGroup];
@@ -467,6 +492,7 @@ export function applyPreset(currentParams, presetGroup, presetKey) {
   if (presetGroup === 'motorPulleyOrientation') next.motorPulleyOrientation = presetKey;
   if (presetGroup === 'printer') next.printerPreset = presetKey;
   if (presetGroup === 'bearingSnap') next.bearingSnapPreset = presetKey;
+  if (presetGroup === 'throat') next.throatPreset = presetKey;
   if (presetGroup === 'acEntry') next.acEntryStyle = presetKey;
   return validateParams(next);
 }

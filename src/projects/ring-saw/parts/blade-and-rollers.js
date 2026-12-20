@@ -265,7 +265,7 @@ export function buildBladeAndRollers(params, kin) {
 
     parts.push(createPart({
       id: 'ref_primary_c_belt',
-      name: `Flipped GT2-1140mm Primary C-Loop Belt (~${Math.round(kin.primaryBelt.perimeterMm)} mm, ${kin.primaryBelt.driveWrapDeg.toFixed(0)}° drive wrap)`,
+      name: `Flipped GT2-${kin.nominalPrimaryBeltMm}mm Primary C-Loop Belt (~${Math.round(kin.primaryBelt.perimeterMm)} mm, ${kin.primaryBelt.driveWrapDeg.toFixed(0)}° drive wrap)`,
       category: 'hardware',
       filename: 'ref_primary_c_belt.stl',
       mesh: mb,

@@ -128,14 +128,14 @@ export function buildThroatArm(params, kin) {
     const stabGuideMaxY = ph.slotMaxY + ph.tanY * stabTrackExt;
     const stabGuideMaxZ = ph.slotMaxZ + ph.tanZ * stabTrackExt;
 
-    const yP6Front = params.includeUpperStabilizer
+    const yP6Front = kin.hasUpperStabilizer
       ? Math.min(p6.y - rBossIdler, Math.min(stabGuideMinY, stabGuideMaxY) - 4.0 - 6.5)
       : (p6.y - rBossIdler);
-    const zP6Top = params.includeUpperStabilizer
+    const zP6Top = kin.hasUpperStabilizer
       ? Math.max(p6.z + rBossIdler + 14.0, Math.max(stabGuideMinZ, stabGuideMaxZ) + 4.0 + 7.5)
       : (p6.z + rBossIdler + 14.0);
-    const zP6Bot = params.includeUpperStabilizer
-      ? Math.min(zMouthTop, Math.min(stabGuideMinZ, stabGuideMaxZ) - 4.0 - 5.5)
+    const zP6Bot = kin.hasUpperStabilizer
+      ? Math.min(zMouthTop, Math.max(ph.maxZ + 7.3 + 2.2, Math.min(stabGuideMinZ, stabGuideMaxZ) - 4.0 - 4.0))
       : (p6.z - 10.0);
 
     // Sleek raised crown plateau around P5 tensioner + clean rear step enclosing P7/P8 & rear-upper bayonet pin!
@@ -406,17 +406,17 @@ export function buildThroatArm(params, kin) {
 
     // 2c. Blade-tangent M4 through-slot + outer 8.0 mm anti-rotation guide channel (+X)
     //     + inner flush anti-rotation M4 hex-nut channel (-X, w = 0..wCore0, zero visor interference!)
-    const stabBoltSlot = params.includeUpperStabilizer
+    const stabBoltSlot = kin.hasUpperStabilizer
       ? makeSlot2D(ph.slotMinY, ph.slotMinZ, ph.slotMaxY, ph.slotMaxZ, kin.m4HoleR * 2, 8)
       : null;
-    const stabNutTrack = params.includeUpperStabilizer
+    const stabNutTrack = kin.hasUpperStabilizer
       ? makeSlot2D(
           ph.slotMinY - ph.tanY * 2.0, ph.slotMinZ - ph.tanZ * 2.0,
           ph.slotMaxY + ph.tanY * 2.0, ph.slotMaxZ + ph.tanZ * 2.0,
           kin.m4HexAF, 10
         )
       : null;
-    const stabGuideTrack = params.includeUpperStabilizer
+    const stabGuideTrack = kin.hasUpperStabilizer
       ? makeSlot2D(
           stabGuideMinY, stabGuideMinZ,
           stabGuideMaxY, stabGuideMaxZ,
@@ -684,6 +684,8 @@ export function buildThroatArm(params, kin) {
       const zP5TowerTop = pt.zMax + Math.max(12.5, kin.idlerSocketR + 5.2);
       const yP6Left = p6.y - rBossIdler;
       const zP6BridgeTop = p6.z + rBossIdler;
+      const ubFront = kin.beltGuideRails.upper.bolts[1];
+      const needsUbArch = ubFront && (ubFront.y < pt.y - p5BridgeHalfW - 14.0) && (ubFront.y > p6.y + 14.0);
 
       const bridgePoly = ensureCCW2D(filletPolygon2D([
         // Lower-front P1 nose & sweeping bottom belly rolling into flat P2 sump cradle seat [p2.y - 14 .. p2.y + 14]
@@ -721,6 +723,8 @@ export function buildThroatArm(params, kin) {
         { x: pt.y + p5BridgeHalfW, y: zP5TowerTop, r: 11 },
         { x: pt.y - p5BridgeHalfW, y: zP5TowerTop, r: 11 },
         { x: pt.y - p5BridgeHalfW - 10.0, y: pt.zMin + 8.0, r: 20 },
+        // Generous upper-front arch rib wrapping U2 rail bolt socket pocket cleanly when P6 drops low!
+        ...(needsUbArch ? [{ x: ubFront.y - 4.0, y: Math.max(zP6BridgeTop + 6.0, ubFront.z + kin.m4SocketR + 6.5), r: 18 }] : []),
         // Smooth curved upper arch over P6 (strictly inside splash guard rVisorInner!)
         { x: p6.y + 10.0, y: zP6BridgeTop, r: 18 },
         { x: yP6Left, y: zP6BridgeTop, r: 12 },

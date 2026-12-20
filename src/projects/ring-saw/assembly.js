@@ -532,8 +532,25 @@ export function computeSawKinematics(rawParams) {
   const thetaP2 = (-96 * Math.PI) / 180;   // Bottom sump outer-return smooth idler (clear of inner blade arc!)
   const thetaP3 = (-38 * Math.PI) / 180;   // Lower-rear outer-return smooth idler (clear of inner blade arc!)
   const thetaP4 = (8 * Math.PI) / 180;     // Rear blade-support smooth idler (directly opposes horizontal cutting load!)
-  const thetaP5 = (74 * Math.PI) / 180;    // Upper-rear sliding vertical tensioner smooth idler (36 mm stroke!)
-  const thetaP6 = (128 * Math.PI) / 180;   // Upper-front turnaround smooth idler (tall ~52.6 mm cutting throat + 1140 mm GT2 belt fit!)
+
+  // Belt-efficient C-Frame Throat & Tucked-Drive Geometry (3 selectable throat/belt profiles!):
+  //   - 'low-stabilized' (DEFAULT, 1220 mm GT2): Drops P6 to 152° (~24 mm throat, -54% opening!) while preserving
+  //       15b upper 624ZZ stabilizer clearance up to 7.7 mm glass, and tucks P_drive 22 mm forward for ~226° (~31T!) wrap!
+  //   - 'ultra-closed' (1220 mm GT2): Drops P6 all the way to 158° (~15.8 mm throat, -70% opening!) right above 4–7 mm glass
+  //       (no upper stabilizer needed), tucking P_drive forward for ~218° (~30T!) wrap!
+  //   - 'tall-1140' (Legacy 1140 mm GT2): Classic 128° P6 (~52.6 mm tall throat for thick fused glass & 1140 mm belts).
+  const isLegacy1140 = p.throatPreset === 'tall-1140';
+  const isUltraClosed = p.throatPreset === 'ultra-closed';
+  const thetaP5 = ((isLegacy1140 ? 74 : (isUltraClosed ? 88 : 84)) * Math.PI) / 180;
+  const thetaP6 = ((isLegacy1140 ? 128 : (isUltraClosed ? 158 : 152)) * Math.PI) / 180;
+
+  // Pre-compute curved belt guide rail outer radius so tucked P_drive scales cleanly across ALL blade sizes!
+  const railBeltGap = 0.30; // Low-friction radial clearance to smooth fiberglass belt back
+  const railSideGap = 0.30; // Per-side lateral clearance to primary C-belt cheeks
+  const railSlotHalfX = primaryBeltW * 0.5 + railSideGap; // ±3.30 mm (6.60 mm seamless channel)
+  const railSeatR = rBeltIn + railBeltGap;                // Inner radial backing surface
+  const railBackT = 2.6;                                  // Rigid smooth curved backing wall (clears P2/P3/P5Min by >= 1.6 mm!)
+  const railOuterR = railSeatR + railBackT;
 
   const makePulleyStation = (id, name, theta, rOrbit, rGroove, rPitch, rFlange, role) => ({
     id,
@@ -561,22 +578,36 @@ export function computeSawKinematics(rawParams) {
 
   // High-and-Dry Rear EXTERIOR Toothed Main Drive Gear (P_drive, CCW wrap) framed by
   // Twin Smooth Interior Omega-Wrap Idlers (P7 upper-rear, P8 lower-rear)!
-  // This compact reversed-omega pocket:
-  //   1. Engages the belt's TOOTHED EXTERIOR face directly on P_drive over ~205° (~28 teeth!)
-  //   2. Centers a standard 1140 mm GT2 belt right at mid-stroke while keeping a tall ~52 mm cutting opening
-  //   3. Tucks the rear drivetrain ~18 mm closer to the blade (~312 mm base — 28 mm spare on Bambu H2S!)
-  const driveOffsetY = Math.max(7.5, (p4FlangeR + driveBeltFlangeR) * 0.24);
-  const driveOffsetZ = Math.max(42.0, p4FlangeR + driveBeltFlangeR + 7.5);
-  const pDriveY = p4.y + driveOffsetY;
-  const pDriveZ = p4.z + driveOffsetZ;
+  // On low-throat 1220 mm presets, tucking P_drive forward onto the 43° upper-rear shoulder right outside railOuterR:
+  //   1. Pulls P_drive ~22 mm forward & P7/P8 ~16.5 mm tighter (more compact C-frame & shorter motor overhang!)
+  //   2. INCREASES toothed P_drive engagement from ~198° (~28T) -> ~218–226° (~30–31T!)
+  //   3. Centers a standard 1220 mm GT2 belt dead-center inside P5's 36 mm tensioner stroke!
+  let pDriveY, pDriveZ, pDriveTheta, p7Ang, p8Ang;
+  if (isLegacy1140) {
+    const driveOffsetY = Math.max(7.5, (p4FlangeR + driveBeltFlangeR) * 0.24);
+    const driveOffsetZ = Math.max(42.0, p4FlangeR + driveBeltFlangeR + 7.5);
+    pDriveY = p4.y + driveOffsetY;
+    pDriveZ = p4.z + driveOffsetZ;
+    pDriveTheta = thetaP4;
+    p7Ang = (45.5 * Math.PI) / 180;
+    p8Ang = (-41.0 * Math.PI) / 180;
+  } else {
+    pDriveTheta = ((isUltraClosed ? 42.0 : 43.0) * Math.PI) / 180;
+    const rDrivePad = isUltraClosed ? 3.5 : 5.5;
+    const rDriveTucked = Math.max(railOuterR + driveBeltFlangeR + rDrivePad, rOrbitBacker + (isUltraClosed ? 10.2 : 12.2));
+    pDriveY = Math.cos(pDriveTheta) * rDriveTucked;
+    pDriveZ = bladeCenterZ + Math.sin(pDriveTheta) * rDriveTucked;
+    p7Ang = ((isUltraClosed ? 36.0 : 32.0) * Math.PI) / 180;
+    p8Ang = ((isUltraClosed ? -36.0 : -26.0) * Math.PI) / 180;
+  }
   const pDrive = {
     id: 'primary_belt_drive_pulley',
     name: `Rear Exterior Toothed Drive Gear (${driveBeltTeeth}T GT2)`,
     role: 'drive',
     toothed: true,
     dir: 'CCW',
-    theta: thetaP4,
-    rOrbit: rOrbitDrive,
+    theta: pDriveTheta,
+    rOrbit: Math.hypot(pDriveY, pDriveZ - bladeCenterZ),
     r: driveBeltPulleyR,
     rp: driveBeltPulleyR,
     rFlange: driveBeltFlangeR,
@@ -588,8 +619,6 @@ export function computeSawKinematics(rawParams) {
 
   // Twin smooth interior omega-wrap idlers (P7 upper-rear, P8 lower-rear) at exact parametric clearance from P_drive!
   const omegaWrapCenterDist = driveBeltFlangeR + idlerBeltFlangeR + 4.0;
-  const p7Ang = (45.5 * Math.PI) / 180;
-  const p8Ang = (-41.0 * Math.PI) / 180;
   const p7 = {
     id: 'belt_idler_p7',
     name: 'Upper-Rear Omega Wrap Smooth Idler (P7)',
@@ -699,6 +728,13 @@ export function computeSawKinematics(rawParams) {
   const primaryBeltMin = solvePrimaryCBeltLoop(makeOuterSeq(p5Min), p1, p6, bladeCenterZ, rpBlade, beltOffSmooth, beltOffToothRoot, primaryBeltToothDepth, primaryBeltPitch);
   const primaryBeltMax = solvePrimaryCBeltLoop(makeOuterSeq(p5Max), p1, p6, bladeCenterZ, rpBlade, beltOffSmooth, beltOffToothRoot, primaryBeltToothDepth, primaryBeltPitch);
   const primaryDriveEngagedTeeth = Math.round((primaryBelt.driveWrapDeg / 360) * driveBeltTeeth);
+  const stdPrimaryBelts = [900, 960, 1000, 1040, 1060, 1100, 1120, 1140, 1160, 1180, 1200, 1220, 1250, 1260, 1300, 1360, 1400, 1500];
+  const preferredPrimaryBelt = isLegacy1140 ? 1140 : 1220;
+  const nominalPrimaryBeltMm = (preferredPrimaryBelt >= primaryBeltMin.perimeterMm - 1.0 && preferredPrimaryBelt <= primaryBeltMax.perimeterMm + 1.0)
+    ? preferredPrimaryBelt
+    : stdPrimaryBelts.reduce((best, cand) =>
+        Math.abs(cand - primaryBelt.perimeterMm) < Math.abs(best - primaryBelt.perimeterMm) ? cand : best
+      , stdPrimaryBelts[0]);
 
   const primaryTensioner = {
     y: p5Base.y,
@@ -785,13 +821,7 @@ export function computeSawKinematics(rawParams) {
   // 4b-ii. Continuous Low-Friction Curved U-Channel Belt Guide Rails (Lower Sump P1->P4 & Upper Arch P4->P6)!
   //        2-piece support-free ABS Black sandwich (Seamless L-Channel + Left Cheek Cap) clamped on M4×30
   //        double-shear bolts between Right Spine and Left Bridge. Boxes the primary C-belt cheeks in continuously
-  //        along ~215 deg of the blade arc with ~0.30 mm low-friction running clearance (zero blade-grit contact!).
-  const railBeltGap = 0.30; // Low-friction radial clearance to smooth fiberglass belt back
-  const railSideGap = 0.30; // Per-side lateral clearance to primary C-belt cheeks
-  const railSlotHalfX = primaryBeltW * 0.5 + railSideGap; // ±3.30 mm (6.60 mm seamless channel)
-  const railSeatR = rBeltIn + railBeltGap;                // Inner radial backing surface
-  const railBackT = 2.6;                                  // Rigid smooth curved backing wall (clears P2/P3/P5Min by >= 1.6 mm!)
-  const railOuterR = railSeatR + railBackT;
+  //        along ~215–245 deg of the blade arc with ~0.30 mm low-friction running clearance (zero blade-grit contact!).
   const railInnerR = Math.min(
     bladeR - 0.15,
     Math.max(bladeR - primaryBeltToothDepth * 0.70, bladeInnerR + vGuideRimOverlap + 0.55)
@@ -818,12 +848,18 @@ export function computeSawKinematics(rawParams) {
     };
   };
 
-  // Place lower rail bolts safely inside [lowerRailStart..lowerRailEnd], clear of G1 (-134°), G4 (-46°), & P3 flange (>5 mm)!
+  // Place lower & upper rail bolts safely inside rail span, strictly clear of G1–G4, P3/P4/P5/P6, AND tucked P_drive bearing collar!
   const l1Deg = Math.max((lowerRailStart * 180) / Math.PI + 6.0, -122);
   const l2Deg = -74;
   const l3Deg = Math.min((lowerRailEnd * 180) / Math.PI - 6.0, -20);
-  const u1Deg = Math.max((upperRailStart * 180) / Math.PI + 8.0, 36);
-  const u2Deg = Math.min((upperRailEnd * 180) / Math.PI - 8.0, 92);
+  const upperRailStartDeg = (upperRailStart * 180) / Math.PI;
+  const upperRailEndDeg = (upperRailEnd * 180) / Math.PI;
+  const u1Deg = isLegacy1140
+    ? Math.max(upperRailStartDeg + 8.0, 36)
+    : Math.max(upperRailStartDeg + 7.5, Math.min(29.0, upperRailStartDeg + 9.0));
+  const u2Deg = isLegacy1140
+    ? Math.min(upperRailEndDeg - 8.0, 92)
+    : Math.min(upperRailEndDeg - 8.5, 124);
 
   // Periodic radial slurry-escape flush windows in the submerged lower backing wall (strictly clear of bolt lugs & spine keys!)
   const lowerFlushWindows = [
@@ -873,11 +909,14 @@ export function computeSawKinematics(rawParams) {
   // 4c. Height-Adjustable Upper Blade Stabilizer Foot (2x 624ZZ pinch bearings right above glass,
   //     radially aligned to the ring center & sliding along the blade tangent so bearings roll
   //     pure-tangent with zero scrubbing friction AND track the blade curve across the full stroke!)
-  const p6BottomClearZ = p6.z - p6.rFlange - primaryBeltT - 2.5;
+  //     On low-throat 152° preset, leaves crisp +1.7 mm clearance below 06_full_splash_shroud skirt while clearing 7.7+ mm glass!
+  const p6BottomClearZ = p6.z - p6.rFlange - Math.max(primaryBeltT, 2.0) - 1.7;
   const stabMinZ = tableTopZ + 8.0;
-  const stabMaxZ = Math.max(tableTopZ + 14.0, Math.min(tableTopZ + 32.0, p6BottomClearZ - pinchBearingR - 3.5));
-  // Center tangent alignment at midpoint (~19 mm) so max radial drift across 8..30 mm drops below 0.65 mm!
-  const stabNomZ = Math.min(stabMaxZ, tableTopZ + 19.0);
+  const stabMaxRawZ = p6BottomClearZ - 7.3; // 7.3 mm = upper stabilizer fork top half-height (clears 6.5 mm 624ZZ bearing!)
+  const hasUpperStabilizer = Boolean(p.includeUpperStabilizer) && !isUltraClosed && (stabMaxRawZ >= tableTopZ + 12.5);
+  const stabMaxZ = Math.max(stabMinZ + 2.0, Math.min(tableTopZ + 32.0, stabMaxRawZ));
+  // Center tangent alignment at exact stroke midpoint so max radial drift stays near zero across full stroke!
+  const stabNomZ = Math.min(stabMaxZ, 0.5 * (stabMinZ + stabMaxZ));
   const stabZ = Math.max(stabMinZ, Math.min(stabMaxZ, tableTopZ + p.stabilizerHeightMm));
 
   const dzHighNom = stabNomZ - bladeCenterZ;
@@ -1590,6 +1629,27 @@ export function computeSawKinematics(rawParams) {
     railH: sideRailH,
     podLenY: 56.0
   };
+  // Station 1a: Forward-Right Universal 45° Vertical Dovetail Rail on the front-extended water bath wall!
+  // Positions 24_side_control_pod (podLenY = 56.0 mm) exactly 20.0 mm recessed behind the water bath front face (sumpOuterMinY)!
+  const frontPodRecessMm = 20.0;
+  const frontSideCenterY = Number((sumpOuterMinY + frontPodRecessMm + sideAccessoryRail.podLenY * 0.5).toFixed(2));
+  const frontSideAccessoryRail = {
+    enabled: sideAccessoryRail.enabled &&
+             ((frontSideCenterY - sideRailHeadHalfY) > (sumpOuterMinY + 6.5)) &&
+             ((frontSideCenterY + sideRailHeadHalfY) < (sideRailCenterY - sideRailHeadHalfY - 6.0)),
+    wallX: sumpRightOuterX,
+    centerY: frontSideCenterY,
+    recessFromFrontMm: frontPodRecessMm,
+    neckHalfY: sideRailNeckHalfY,
+    headHalfY: sideRailHeadHalfY,
+    depth: sideRailDepth,
+    zCorbelBot: sideRailZCorbelBot,
+    zCorbelMid: sideRailZCorbelMid,
+    zRailBot: sideRailZRailBot,
+    zRailTop: sideRailZRailTop,
+    railH: sideRailH,
+    podLenY: sideAccessoryRail.podLenY
+  };
   // Station 2 (Rear-Right Side Rail on 01_water_sump_base) & Station 3 (Elongated Rear Back-Wall PSU Rail on 01b_rear_chassis_base)!
   // Two-Piece Split Anti-Tip Base Geometry (keeps 100% of wet water bath unbroken while slotting rear motor chassis via twin 45° dovetails
   // so 01_water_sump_base extends forward as far as the printer bed allows — virtually eliminating forward tipping!):
@@ -2007,8 +2067,8 @@ export function computeSawKinematics(rawParams) {
 
   // Station 2: Rear-Right Side Universal 45° Vertical Dovetail Rail (100% on 01_water_sump_base ahead of glue seam!)
   const rearSideClearMinY = tableWings.maxY + 4.0 + sideRailHeadHalfY + 2.5;
-  const rearSideClearMaxY = Math.min((b0y - chHW) - sideRailHeadHalfY - 2.5, splitSeamY - sideRailHeadHalfY - 4.0);
-  const rearSideCenterY = Math.round(0.5 * (rearSideClearMinY + rearSideClearMaxY));
+  const rearSideClearMaxY = Math.min((b0y - chHW) - sideRailHeadHalfY - 2.5, splitSeamY - sideRailHeadHalfY - 3.2);
+  const rearSideCenterY = Number(Math.min(rearSideClearMaxY, Math.max(rearSideClearMinY, 95.5, 0.5 * (rearSideClearMinY + rearSideClearMaxY))).toFixed(1));
   const rearSideAccessoryRail = {
     enabled: sideAccessoryRail.enabled && (rearSideClearMaxY >= rearSideClearMinY - 1.0),
     wallX: sumpRightOuterX,
@@ -2107,8 +2167,8 @@ export function computeSawKinematics(rawParams) {
   // Tighter, blade-concentric front visor hugging P6 without jutting needlessly forward past the blade!
   const rVisorInner = rOrbitIdler + idlerBeltFlangeR + primaryBeltT + 2.8;
   const visorStartAngle = p6.theta - (6 * Math.PI) / 180;
-  // End visor smoothly at 144° right below P6's turnaround (cuts ~20 mm of angular forward jut & keeps a round blade-concentric arc!)
-  const visorEndAngle = Math.min((144 * Math.PI) / 180, p6.theta + (16 * Math.PI) / 180);
+  // Track dropped P6 cleanly (never cap below p6.theta on low-throat / ultra-closed presets!)
+  const visorEndAngle = Math.min((172 * Math.PI) / 180, p6.theta + (isLegacy1140 ? 16 : 12) * Math.PI / 180);
   const visorStartZ = bladeCenterZ + Math.sin(visorStartAngle) * rVisorInner;
   const sgY0 = p6.y + 8.0;
   const sgY1 = p6.y + 28.0;
@@ -2529,19 +2589,20 @@ export function computeSawKinematics(rawParams) {
   const beltLinearMps = (Math.PI * (driveBeltPulleyR * 2 / 1000) * driveShaftRpm) / 60;
   const bladeRpm = (beltLinearMps * 60) / (Math.PI * (p.bladeOD / 1000));
   const p6ClearH = Math.max(0, (p6.z - p6.rFlange - primaryBeltT) - tableTopZ);
-  const visorTipClearH = Math.max(0, (bladeCenterZ + Math.sin(visorEndAngle) * rVisorInner) - tableTopZ);
-  const usableThroatHeightMm = p.includeSplashHood ? Math.min(p6ClearH, visorTipClearH) : p6ClearH;
+  const shroudSkirtClearH = Math.max(0, (p6.z - p6.rFlange - 2.0) - tableTopZ);
+  const usableThroatHeightMm = p.includeSplashHood ? Math.min(p6ClearH, shroudSkirtClearH) : p6ClearH;
   const usableThroatDepthMm = Math.max(0, rearCutY - frontCutY - 6.0); // FULL open ring interior!
   const motorAboveWaterMm = motorZ - p.motorOD * 0.5 - waterLevelZ;
-  const unsupportedBladeSpanMm = p.includeUpperStabilizer
+  const unsupportedBladeSpanMm = hasUpperStabilizer
     ? Math.max(0, (pinchHigh.z - pinchBearingR) - (pinchLow.z + pinchBearingR))
-    : Math.max(0, (p6.z - p6.rFlange) - (pinchLow.z + pinchBearingR));
+    : Math.max(0, (bladeCenterZ + Math.sin(p6.theta) * bladeR) - (pinchLow.z + pinchBearingR));
 
   const warnings = [];
   if (p1.z + p1.rFlange > pinchLowBottomZ - 1.2) {
     warnings.push('Lower-front belt idler (P1) is very close to the under-table pinch bridge.');
   }
-  if (usableThroatHeightMm < 28) {
+  const minExpectedThroat = isUltraClosed ? 10 : (isLegacy1140 ? 28 : 16);
+  if (usableThroatHeightMm < minExpectedThroat) {
     warnings.push(`Usable cutting height above table is ${usableThroatHeightMm.toFixed(0)} mm; larger blade or smaller idlers increase clearance.`);
   }
   if (motorZ - p.motorOD * 0.5 < tableBottomZ + 2.0) {
@@ -2565,7 +2626,7 @@ export function computeSawKinematics(rawParams) {
     tableThickness, tableTopZ, tableBottomZ, tableHalfW, tableMinY, tableMaxY, tableDepthMm, tableFrontReachMm, minTableDepthMm, tableSlotHalfW,
     frontCutY, rearCutY,
     p1, p2, p3, p4, pDrive, p5, p5Base, p6, p7, p8, beltPulleys, primaryBelt, primaryTensioner,
-    primaryDriveEngagedTeeth, visorStartAngle, visorEndAngle,
+    primaryDriveEngagedTeeth, nominalPrimaryBeltMm, hasUpperStabilizer, visorStartAngle, visorEndAngle,
     pinchBearingOD, pinchBearingR, pinchBearingID, pinchBearingW, pinchAxisX, m4HoleR, m4HexAF, m4SocketDia, m4SocketR,
     pinchLow, pinchHigh, throatInsert,
     vGuideBearingOD, vGuideBearingID, vGuideBearingW, vGuideBearingPocketR, vGuideRadialGap,
@@ -2582,7 +2643,7 @@ export function computeSawKinematics(rawParams) {
     secondaryBelt, gt2Tensioner,
     wallT, sumpInnerMinX, sumpInnerMaxX, sumpLeftOuterX, rearChassisLeftX, sumpRightOuterX,
     sumpInnerMinY, sumpOuterMinY, sumpInnerMaxY, sumpRearWallOuterY, rearChassisOuterY,
-    drainPort, sumpCradle, sumpFloorSlope, baseSplit, sideAccessoryRail, rearSideAccessoryRail, rearAccessoryRail, worktableRearSlots, tableWings, rearAccessBay, rearSumpDams, fullSplashShroud,
+    drainPort, sumpCradle, sumpFloorSlope, baseSplit, frontSideAccessoryRail, sideAccessoryRail, rearSideAccessoryRail, rearAccessoryRail, worktableRearSlots, tableWings, rearAccessBay, rearSumpDams, fullSplashShroud,
     cframeTopZ, zMotorTop, zMotorPodTop, cframeRearY, rearDeckMinY, yBridgeRear,
     cframeMortise, motorCradle, stabStemWidth, stabShoulderDepth, stabClampOuterX,
     bearingPocketR, shaftClearanceR, shaftSnugR, driveShaftUndersize, printedDriveShaftR, boltHoleR, boltHexAF,
@@ -2686,13 +2747,13 @@ function buildSawHardwareBom(params, kin, parts, validation) {
   const crossRearLenMm = Math.ceil(((kin.sumpRightOuterX - (kin.cframeMortise.spineNutX1 - nutH)) + 2.5) / 5) * 5;
   const cradleDeckLenMm = Math.ceil(((kin.tableBottomZ + 5.8 - (kin.rearAccessBay.zDeckNutTop - nutH)) + 2.0) / 5) * 5;
   const strapBoltLenMm = Math.ceil((((kin.motorZ + 1.5 + 0.4 + 6.0) - Math.max(kin.tableBottomZ + 15.6, (kin.motorZ + 1.5) - 12.0)) + 1.5) / 5) * 5;
-  const pinchQty = params.includeUpperStabilizer ? 4 : 2;
+  const pinchQty = kin.hasUpperStabilizer ? 4 : 2;
   const total624Qty = pinchQty + kin.vGuideStations.length + 1; // +4× Flanged V-Guides G1–G4 + 1× Secondary GT2 Tensioner Idler (9× total — fits inside 10× on-hand stock!)
   const m = kin.metrics;
 
   const hardwareBom = [
     { qty: 1, item: `Diamond Ring Blade — Ø${params.bladeOD.toFixed(1)} × ${params.bladeThickness.toFixed(2)}×${params.bladeRadialHeight.toFixed(2)} mm (${params.bladeProfile || 'round'}, 100% open center!)` },
-    { qty: 1, item: `Flipped GT2-1140mm Primary C-Loop Drive Belt (1140mm GT-2, ${params.primaryBeltWidth} mm wide, ${kin.primaryBeltPitch} mm pitch, blade slit on TOOTHED side!) — fits ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)} mm loop; exterior ${m.primaryDriveTeeth}T P_drive engages ${m.primaryDriveWrapDeg.toFixed(0)}° / ~${m.primaryDriveEngagedTeeth} teeth via twin smooth omega-wrap idlers P7 & P8!` },
+    { qty: 1, item: `Flipped GT2-${kin.nominalPrimaryBeltMm}mm Primary C-Loop Drive Belt (${kin.nominalPrimaryBeltMm}mm GT-2, ${params.primaryBeltWidth} mm wide, ${kin.primaryBeltPitch} mm pitch, blade slit on TOOTHED side!) — fits ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)} mm loop; exterior ${m.primaryDriveTeeth}T P_drive engages ${m.primaryDriveWrapDeg.toFixed(0)}° / ~${m.primaryDriveEngagedTeeth} teeth via twin smooth omega-wrap idlers P7 & P8!` },
     { qty: 1, item: `${params.motorName} Motor (Ø${params.motorOD} × ${params.motorLength} mm body, M${Math.round(params.motorMountBolt)}×${params.motorMountPitch} mm mount, +${params.motorBossLength} mm Ø${params.motorBossOD} boss, +${params.motorShaftLength} mm Ø${params.motorShaftOD} shaft; mounted high & dry +${m.motorAboveWaterMm.toFixed(0)} mm above waterline w/ rear side vents 100% unobstructed!)` },
     ...(params.includeElectronicsBay
       ? [
@@ -2720,7 +2781,7 @@ function buildSawHardwareBom(params, kin, parts, validation) {
     { qty: 1, item: `M4 × ${Math.max(35, Math.ceil(gt2TensAxleLenMm / 5) * 5)} mm Stainless Hex Bolt + M4 Nyloc Nut (Secondary GT2 Tensioner Idler 624ZZ Axle)` },
     { qty: 1, item: `M5 × 60 mm Hex Bolt + M5 Hex Nut + M5 Washer (Primary C-Belt 36 mm Pull Tensioner at P5 — head trapped in 04_upper_tensioner_block, nut recessed deep inside tall enclosed ABS 05_tensioner_knob)` },
     { qty: 1, item: `M5 × ${gt2LeadBoltLenMm} mm Hex Bolt + M5 Hex Nut (Secondary GT2 Belt Push-Down Tensioner — bolt head in 12b_gt2_tensioner_knob, captive nut in rear spine top bridge)` },
-    ...(params.includeUpperStabilizer ? [{ qty: 1, item: `M4 × ${stabLockBoltLenMm} mm Hex Bolt + M4 Washer + M4 Hex Nut (Adjustable Upper Stabilizer Clamp Thumbscrew — seats flush inside spine slot)` }] : []),
+    ...(kin.hasUpperStabilizer ? [{ qty: 1, item: `M4 × ${stabLockBoltLenMm} mm Hex Bolt + M4 Washer + M4 Hex Nut (Adjustable Upper Stabilizer Clamp Thumbscrew — seats flush inside spine slot)` }] : []),
     { qty: 2, item: `M${params.motorMountBolt} × 10 mm Low-Profile Button Head Screws (ISO 7380, 2.2 mm head height — maximizes 775 motor shaft reach into 20T pulley!)` },
     { qty: 3, item: `M${params.boltSize} Base-Integrated Mortise Cross-Bolts + 3× M${params.boltSize} Hex Nuts (1× M${params.boltSize}×${crossFrontLenMm} front portal tying base + spine + left bridge; 2× M${params.boltSize}×${crossRearLenMm} rear locking spine tenon into top-drop captive base nuts!)` },
     { qty: 2, item: `M${params.boltSize} × ${cradleDeckLenMm} mm Stainless Hex Bolts + 2× M${params.boltSize} Hex Nuts (Slotted Motor Cradle Deck Anchors into support-free 48° vaulted underside anti-rotation nut bay)` },
@@ -2838,7 +2899,7 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     `  Overall Envelope:         ${m.overallWidthMm.toFixed(0)} × ${m.overallDepthMm.toFixed(0)} × ${m.overallHeightMm.toFixed(0)} mm (W × D × H)`,
     `  Diamond Ring Blade:       Ø${params.bladeOD.toFixed(1)} × ${params.bladeThickness.toFixed(1)} mm (100% open interior — rides on C-drive belt!)`,
     `  Lateral Blade Centering:  4-Layer Lock — ${pinchQty}× radially aligned 624ZZ pinch bearings (${kin.pinchLow.tiltDeg.toFixed(1)}° lower / ${Math.abs(kin.pinchHigh.tiltDeg).toFixed(1)}° upper tangent-tracking, ${m.unsupportedBladeSpanMm.toFixed(0)} mm free span) + ${kin.vGuideStations.length}× support-free TPU V-groove guard rollers (${params.vGuideRadialGap.toFixed(2)} mm gap) + dual curved low-friction U-channel belt guide rails (${Math.round(kin.beltGuideRails.lower.spanDeg + kin.beltGuideRails.upper.spanDeg)}° continuous containment) + zero-clearance insert`,
-    `  Primary C-Drive Belt:     Flipped GT2-1140mm (${kin.primaryBeltPitch} mm pitch, blade slit on TOOTHED exterior!) — fits ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)} mm (now ${Math.round(m.primaryBeltLengthMm)} mm); ${m.primaryDriveWrapDeg.toFixed(0)}° CCW wrap (~${m.primaryDriveEngagedTeeth}/${m.primaryDriveTeeth}T engaged on exterior P_drive!) + 8× smooth flanged interior idlers (P1–P8)`,
+    `  Primary C-Drive Belt:     Flipped GT2-${kin.nominalPrimaryBeltMm}mm (${kin.primaryBeltPitch} mm pitch, blade slit on TOOTHED exterior!) — fits ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)} mm (now ${Math.round(m.primaryBeltLengthMm)} mm); ${m.primaryDriveWrapDeg.toFixed(0)}° CCW wrap (~${m.primaryDriveEngagedTeeth}/${m.primaryDriveTeeth}T engaged on exterior P_drive!) + 8× smooth flanged interior idlers (P1–P8)`,
     `  Secondary Motor GT2:      ${params.motorPulleyTeeth}T -> ${params.drivenPulleyTeeth}T (${kin.gearRatio.toFixed(2)}:1, ${kin.secondaryBelt.beltAngleDeg.toFixed(1)}° lowered drive), GT2-${kin.motorBeltLengthMm}mm nominal — fits ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)} mm (${Math.round(m.gt2BeltKnobMinMm)}–${Math.round(m.gt2BeltKnobMaxMm)} mm tool-free knob + ±${kin.gt2Tensioner.motorSlotTravel} mm motor slots; ${m.gt2MotorWrapDeg.toFixed(0)}° pinion wrap)`,
     `  Motor Dry Elevation:      +${m.motorAboveWaterMm.toFixed(1)} mm motor-bottom ABOVE water level + full 360° wet-zone splash containment (zero-bolt slot-in/slide-down Full-Inside-C shroud 06 + sloped rear sump-return ramp + full-width 4 mm sump curbs + anti-scratch waffle-grid worktable!)`,
     `  Usable Cutting Throat:    ${m.usableThroatDepthMm.toFixed(0)} mm open ring depth × ${m.usableThroatHeightMm.toFixed(0)} mm vertical height above table`,
