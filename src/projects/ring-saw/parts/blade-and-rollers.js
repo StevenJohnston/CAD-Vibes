@@ -299,8 +299,8 @@ export function buildBladeAndRollers(params, kin) {
     const outerToothR = kin.driveBeltPulleyR - 0.254;
     const flangeMargin = Math.max(1.8, kin.driveBeltFlangeR - outerToothR);
     const hubR = Math.max(
-      boreR + 1.35,
-      Math.min(params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.6, outerToothR - 2.2)
+      boreR + 1.20,
+      Math.min(kin.mainBearingSafeLandR, params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.6, outerToothR - 2.2)
     );
 
     addToothedPulley(mb, {
@@ -439,8 +439,8 @@ export function buildBladeAndRollers(params, kin) {
       const xBearFace = kin.spineOuterX - 0.15;
       const spacerLen = Math.max(1.8, drivenPulleyStartX - xBearFace - 0.05);
       const spOuterR = Math.max(
-        kin.shaftSnugR + 1.35,
-        Math.min(params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.6)
+        kin.shaftSnugR + 1.20,
+        Math.min(kin.mainBearingSafeLandR, params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.6)
       );
       const spMb = new ManifoldMeshBuilder();
       addTube(spMb, 0, 0, 0, spacerLen, spOuterR, kin.shaftSnugR, 32, 0.25, 0.15);
@@ -472,12 +472,12 @@ export function buildBladeAndRollers(params, kin) {
       const collarW = kin.driveShaftCollarW; // 7.0 mm
       const boreR = kin.shaftSnugR;
       const flatX = boreR - kin.shaftFlatDepth;
-      const m3NutT = 2.9;                    // Fits standard M3 hex nut (2.4 mm thick + 0.5 mm clearance)
-      const m3NutHY = 2.95;                  // 5.9 mm anti-rotation flat width for M3 hex nut (5.5 mm AF)
-      const m3ScrewHW = 1.75;                // 3.5 mm bridged radial M3 set-screw passage
+      const m3NutT = (kin.fasteners?.M3?.nutH || 2.3) + 0.5; // Fits verified 2.3 mm M3 hex nut + 0.5 mm clearance
+      const m3NutHY = kin.m3HexAF * 0.5;                     // Anti-rotation flat width for verified 5.5 mm M3 hex nut
+      const m3ScrewHW = 1.75;                                // 3.5 mm bridged radial M3×8 SHCS passage
       const xNut0 = flatX + 1.6;
       const xNut1 = xNut0 + m3NutT;
-      const colOutR = Math.max(xNut1 + 2.4, boreR + 6.8, 10.8);
+      const colOutR = Math.max(xNut1 + 2.6, boreR + 6.8, 11.2); // Seats M3×8 SHCS squarely into D-flat lock dimple!
       const zNutFloor = 0.8;                 // Solid 0.8 mm bottom seat; 6.2 mm tall pocket seats M3 nut cleanly!
       const zScrewBot = 1.9;
       const zScrewTop = zScrewBot + m3ScrewHW * 2; // 5.4 mm (< 7.0 mm -> 1.6 mm bridged top cap!)
@@ -766,7 +766,7 @@ export function buildBladeAndRollers(params, kin) {
     );
     const rFlange = Math.max(
       rBarrel + 0.85,
-      Math.min(params.bearingID * 0.5 + 2.0, params.bearingOD * 0.5 - 1.5)
+      Math.min(kin.mainBearingSafeLandR, params.bearingID * 0.5 + 2.0, params.bearingOD * 0.5 - 1.5)
     );
     const rCapOut = Math.max(rBore + 1.3, Math.min(rFlange, kin.idlerPulleyBoreR - 0.45));
     const barrelLen = Math.max(2.0, params.bearingWidth - 0.25);
@@ -899,7 +899,7 @@ export function buildBladeAndRollers(params, kin) {
     const innerR = kin.idlerAxleClearanceR;
     const outerR = Math.max(
       innerR + 1.25,
-      Math.min(params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.5)
+      Math.min(kin.mainBearingSafeLandR, params.bearingID * 0.5 + 2.2, params.bearingOD * 0.5 - 1.5)
     );
     const leftOuterR = Math.max(innerR + 1.2, Math.min(outerR, kin.idlerPulleyBoreR - 0.45));
 

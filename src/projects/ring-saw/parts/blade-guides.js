@@ -71,6 +71,7 @@ function buildPinchBearingBody(mb, outerPoly, opts) {
     bearingZ,    // local y (= tilted tangent coord) of both bearings
     m4HoleR,
     m4HexAF,
+    bossR = 2.93, // Verified <= Ø5.86 mm clears 624ZZ Ø6.10 mm inner-race land (zero shield rub!)
     slotHalfTravel = 1.5,
     tanTilt = 0
   } = opts;
@@ -82,11 +83,11 @@ function buildPinchBearingBody(mb, outerPoly, opts) {
 
   const boreL = makeCircle2D(leftX, bearingZ, m4HoleR, 24);
   const hexL = makeHex2D(leftX, bearingZ, m4HexAF);
-  const bossL = makeCircle2D(leftX, bearingZ, 3.8, 28);
+  const bossL = makeCircle2D(leftX, bearingZ, bossR, 28);
 
   const slotR = makeSlot2D(rightX - slotHalfTravel, bearingZ, rightX + slotHalfTravel, bearingZ, m4HoleR * 2, 10);
   const recessR = makeSlot2D(rightX - slotHalfTravel, bearingZ, rightX + slotHalfTravel, bearingZ, m4HexAF + 0.4, 10);
-  const bossR = makeSlot2D(rightX - slotHalfTravel, bearingZ, rightX + slotHalfTravel, bearingZ, 7.6, 10);
+  const bossRPoly = makeSlot2D(rightX - slotHalfTravel, bearingZ, rightX + slotHalfTravel, bearingZ, bossR * 2, 10);
 
   // Layer 0 [0 .. hexD]: front face with hex trap (left) + nut/washer slot recess (right)
   mb.addTriangulatedZ(outer0, [hexL, recessR], 0, false);
@@ -106,7 +107,7 @@ function buildPinchBearingBody(mb, outerPoly, opts) {
   mb.addWallLoop(slotR, hexD, thickY, true);
 
   // Top face of main body at z = thickY EXCLUDING the two raised boss footprints (exact edge matching!)
-  mb.addTriangulatedZ(outerTop, [bossL, bossR], thickY, true);
+  mb.addTriangulatedZ(outerTop, [bossL, bossRPoly], thickY, true);
 
   // Layer 2 [thickY .. thickY + standoffY]: two raised inner-race standoff bosses (pure upward islands!)
   const zTop = thickY + standoffY;
@@ -114,9 +115,9 @@ function buildPinchBearingBody(mb, outerPoly, opts) {
   mb.addWallLoop(boreL, thickY, zTop, true);
   mb.addTriangulatedZ(bossL, [boreL], zTop, true);
 
-  mb.addWallLoop(bossR, thickY, zTop, false);
+  mb.addWallLoop(bossRPoly, thickY, zTop, false);
   mb.addWallLoop(slotR, thickY, zTop, true);
-  mb.addTriangulatedZ(bossR, [slotR], zTop, true);
+  mb.addTriangulatedZ(bossRPoly, [slotR], zTop, true);
 }
 
 export function buildBladeGuides(params, kin) {
@@ -165,12 +166,13 @@ export function buildBladeGuides(params, kin) {
     buildPinchBearingBody(mb, bridgePoly, {
       thickY: pl.bridgeThickY,
       standoffY: pl.standoffY,
-      hexD: 3.4,
+      hexD: 3.6, // Clears verified 3.0 mm M4 hex head cleanly!
       leftX: -pl.xLeft,
       rightX: -pl.xRight,
       bearingZ: 0,
       m4HoleR: kin.m4HoleR,
-      m4HexAF: kin.m4HexAF,
+      m4HexAF: kin.m4BoltHexAF || kin.m4HexAF,
+      bossR: kin.miniBearingSafeLandR,
       slotHalfTravel: 1.5,
       tanTilt: pl.tan
     });
@@ -250,12 +252,13 @@ export function buildBladeGuides(params, kin) {
       buildPinchBearingBody(mb, footPoly, {
         thickY: ph.thickY,
         standoffY: ph.standoffY,
-        hexD: 3.4,
+        hexD: 3.6, // Clears verified 3.0 mm M4 hex head cleanly!
         leftX: -ph.xLeft,
         rightX: -ph.xRight,
         bearingZ: 0,
         m4HoleR: kin.m4HoleR,
-        m4HexAF: kin.m4HexAF,
+        m4HexAF: kin.m4BoltHexAF || kin.m4HexAF,
+        bossR: kin.miniBearingSafeLandR,
         slotHalfTravel: 1.5
       });
       mb.ensureOutwardWinding();
@@ -400,42 +403,90 @@ export function buildBladeGuides(params, kin) {
       }));
     }
 
-    // 2c. Compact Knurled M4 Stabilizer Lock Thumbscrew Knob (15c_stabilizer_lock_knob.stl)
-    //     Tall 11.0 mm grip + 3.0 mm stem seats the M4×45 lock bolt 100% flush inside spineInnerX (zero protrusion!)
+    // 2c. Press-On Fluted Stabilizer Lock Thumb-Knob for On-Hand M4×40 SHCS + 0.8 mm M4 Washer (15c_stabilizer_lock_knob.stl)
+    //     Prints stem-down flat on Z=0 with a 45° outward grip flare & upward-facing dead-flat SHCS bearing floor
+    //     (0° overhang, ZERO supports!). Scalloped Ø7.15 mm bore grips the knurled Ø7.0×4.2 mm M4 SHCS head while
+    //     remaining open at top for a 3 mm hex key; bolt tip ends cleanly inside spineInnerX!
     {
       const mb = new ManifoldMeshBuilder();
-      const knobH = 11.0;
-      const stemH = 3.0;
-      addKnurledKnob(mb, {
-        outerR: 10.0,
-        fluteDepth: 1.2,
-        flutes: 14,
-        height: knobH,
-        stemR: 5.2,
-        stemHeight: stemH,
-        boreR: kin.m4HoleR,
-        hexAF: kin.m4HexAF,
-        hexDepth: 4.0
-      });
+      const washerH = kin.fasteners?.M4?.washerH || 0.8;
+      const floorH = Math.max(2.0, kin.stabKnobFloorH || 4.2);
+      const shcsRecessD = 5.4; // Encloses verified 4.2 mm tall M4 SHCS head cleanly with open top for 3 mm Allen key!
+      const totalH = floorH + shcsRecessD;
+      const stemR = 5.2;
+      const outerR = 10.2;
+      const fluteDepth = 1.2;
+      const flutes = 14;
+      const segs = flutes * 4;
+      const zFlareBot = Math.min(2.0, floorH * 0.45);
+      const zFlareTop = Math.min(totalH - 2.6, zFlareBot + (outerR - stemR)); // Exact <= 45° self-supporting flare!
+      const zChamfBot = totalH - 0.8;
+
+      const makeFlutedRing = (rMax, depth) => {
+        const pts = [];
+        for (let i = 0; i < segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          const r = rMax - depth * 0.5 * (1 - Math.cos(flutes * a));
+          pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+        }
+        return ensureCCW2D(pts);
+      };
+      const ringAtZ = (z) => {
+        if (z <= zFlareBot + 1e-5) return makeFlutedRing(stemR, 0);
+        if (z >= zFlareTop - 1e-5) return makeFlutedRing(outerR, fluteDepth);
+        const t = (z - zFlareBot) / Math.max(1e-4, zFlareTop - zFlareBot);
+        return makeFlutedRing(stemR + t * (outerR - stemR), t * fluteDepth);
+      };
+
+      const borePoly = makeCircle2D(0, 0, kin.m4HoleR, 28);
+      // 24-rib scalloped interference bore gripping the Ø7.0 mm knurled SHCS head without slipping!
+      const shcsPocketPts = [];
+      for (let i = 0; i < 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        const r = (i % 2 === 0) ? 3.50 : 3.68;
+        shcsPocketPts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+      }
+      const shcsPocket = ensureCCW2D(shcsPocketPts);
+      const topChamfRing = makeFlutedRing(outerR - 0.8, fluteDepth * 0.6);
+
+      const zPts = [0, zFlareBot, floorH, zFlareTop, zChamfBot, totalH]
+        .sort((a, b) => a - b)
+        .filter((z, idx, arr) => idx === 0 || z - arr[idx - 1] > 1e-3);
+
+      mb.addTriangulatedZ(ringAtZ(0), [borePoly], 0, false);
+      for (let i = 0; i < zPts.length - 1; i++) {
+        const za = zPts[i];
+        const zb = zPts[i + 1];
+        const zMid = 0.5 * (za + zb);
+        const pA = zb >= totalH - 1e-3 ? ringAtZ(za) : ringAtZ(za);
+        const pB = zb >= totalH - 1e-3 ? topChamfRing : ringAtZ(zb);
+        addLoftWallLoop(mb, pA, pB, za, zb, false);
+        const innerHole = zMid < floorH ? borePoly : shcsPocket;
+        mb.addWallLoop(innerHole, za, zb, true);
+        if (Math.abs(zb - floorH) < 1e-3) {
+          mb.addTriangulatedZ(shcsPocket, [borePoly], floorH, true);
+        }
+      }
+      mb.addTriangulatedZ(topChamfRing, [shcsPocket], totalH, true);
       mb.ensureOutwardWinding();
       mb.shiftToBedOrigin(true);
 
       const clampOuterX = kin.stabClampOuterX;
       parts.push(createPart({
         id: 'stabilizer_lock_knob',
-        name: 'Knurled Upper Stabilizer Lock Knob (M4)',
+        name: `Press-On Fluted Stabilizer Lock Knob (M4×${Math.round(kin.stabLockBoltLen || 40)} SHCS)`,
         category: 'guides',
         filename: '15c_stabilizer_lock_knob.stl',
         mesh: mb,
         printable: true,
         qty: 1,
-        ...partFilamentSpec('PLA_TOUGH_YELLOW', 'High-visibility safety-yellow thumbscrew in the cool front work zone for instant tool-free height adjustment.'),
+        ...partFilamentSpec('PLA_TOUGH_YELLOW', 'High-visibility safety-yellow press-on thumb grip for on-hand M4×40 SHCS + 0.8 mm M4 flat washer; open top accepts a 3 mm hex key.'),
         assemblyTransform: {
-          position: [clampOuterX + knobH + stemH, ph.clampY, ph.clampZ],
-          rotation: [0, -Math.PI * 0.5, 0]
+          position: [clampOuterX + washerH, ph.clampY, ph.clampZ],
+          rotation: [0, Math.PI * 0.5, 0]
         },
         explodedOffset: [86, -22, 22],
-        printOrientationNote: 'PLA Tough+ — Yellow (12401). Print flat on Z=0 (4 walls). Press an M4×45 hex bolt head into the hexagonal socket for tool-free stabilizer height adjustment (bolt tip ends flush inside spineInnerX).'
+        printOrientationNote: `PLA Tough+ — Yellow (12401). Print stem-down flat on Z=0 (4 walls, ZERO supports — 45° grip flare!). Press an M4×${Math.round(kin.stabLockBoltLen || 40)} SHCS into the scalloped Ø7.15 mm top socket, add an M4 flat washer (0.8 mm) under the stem, and tighten into the spine nut track.`
       }));
     }
   }
@@ -600,7 +651,7 @@ export function buildBladeGuides(params, kin) {
       const spacerLenL = Math.max(1.8, bearingLeftX - xBridgeFace - 0.05);
       const spacerLen = Math.min(spacerLenR, spacerLenL);
       const innerR = kin.m4HoleR;
-      const rBarrel = 3.40; // Ø6.8 mm presses strictly against 624ZZ inner race!
+      const rBarrel = kin.miniBearingSafeLandR; // Verified Ø5.86 mm <= Ø6.10 mm 624ZZ inner race land (zero shield rub!)
       const clearToRoller = Math.max(0.8, (kin.spineInnerX - 0.05) - st.width * 0.5 - 0.35);
       const flangeH = Math.min(1.4, clearToRoller * 0.52);
       const bevelH = Math.min(1.5, Math.max(0.4, clearToRoller - flangeH));

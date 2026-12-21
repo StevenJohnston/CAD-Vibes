@@ -78,7 +78,7 @@ export const ringSawProject = {
         {
           key: 'motorPulleyOrientation',
           paramKey: 'motorPulleyOrientation',
-          label: 'Metal GT2 Gear Orientation (16 mm / 7.5 mm hub)',
+          label: 'Metal GT2 Gear Orientation (15.8 mm / 7.5 mm hub)',
           options: MOTOR_PULLEY_ORIENTATION_PRESETS,
           hint: 'Auto-aligns belt, 60T pulley, tensioner idler, spacers, drive shaft, and belt cover to keep teeth dead-inline.'
         },
@@ -105,8 +105,8 @@ export const ringSawProject = {
         { key: 'idlerWheelOD', label: 'Smooth C-Belt Idlers Ø (8×)', min: 20, max: 34, step: 0.5, unit: 'mm', decimals: 1 },
         { key: 'drivenPulleyTeeth', label: 'Motor GT2 Driven Teeth', min: 40, max: 76, step: 2, unit: 'T', decimals: 0 },
         { key: 'motorPulleyTeeth', label: 'Motor GT2 Pinion Teeth', min: 16, max: 30, step: 2, unit: 'T', decimals: 0 },
-        { key: 'primaryTensionerPosMm', label: 'Primary C-Belt Tensioner (P5)', min: 0, max: 36, step: 1, unit: 'mm', decimals: 0 },
-        { key: 'gt2TensionerPosMm', label: 'Secondary GT2 Belt Tensioner', min: 0, max: 22, step: 1, unit: 'mm', decimals: 0 }
+        { key: 'primaryTensionerPosMm', label: 'Primary C-Belt Tensioner (P5, M5×30)', min: 0, max: 15, step: 0.5, unit: 'mm', decimals: 1 },
+        { key: 'gt2TensionerPosMm', label: 'Secondary GT2 Belt Tensioner (M5×30)', min: 0, max: 12, step: 0.5, unit: 'mm', decimals: 1 }
       ]
     },
     {
@@ -152,9 +152,9 @@ export const ringSawProject = {
         { key: 'psuLength', label: '24V PSU Length (Vertical)', min: 170, max: 225, step: 0.5, unit: 'mm', decimals: 1 },
         { key: 'psuWidth', label: '24V PSU Width (Terminals)', min: 95, max: 120, step: 0.5, unit: 'mm', decimals: 1 },
         { key: 'psuHeight', label: '24V PSU Depth (Thickness)', min: 40, max: 58, step: 0.5, unit: 'mm', decimals: 1 },
-        { key: 'pwmLength', label: 'RioRand PWM Length', min: 76, max: 98, step: 0.2, unit: 'mm', decimals: 1 },
-        { key: 'pwmWidth', label: 'RioRand PWM Width', min: 50, max: 66, step: 0.2, unit: 'mm', decimals: 1 },
-        { key: 'pwmHeight', label: 'RioRand PWM Depth', min: 30, max: 42, step: 0.2, unit: 'mm', decimals: 1 }
+        { key: 'pwmLength', label: 'RioRand PWM Case Length', min: 76, max: 98, step: 0.5, unit: 'mm', decimals: 1 },
+        { key: 'pwmWidth', label: 'RioRand PWM Case Depth', min: 50, max: 68, step: 0.5, unit: 'mm', decimals: 1 },
+        { key: 'pwmHeight', label: 'RioRand PWM Case Height', min: 26, max: 42, step: 0.5, unit: 'mm', decimals: 1 }
       ]
     },
     {

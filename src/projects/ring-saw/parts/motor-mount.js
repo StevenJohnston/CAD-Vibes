@@ -12,7 +12,8 @@ import {
   makeCircle2D,
   makeRoundedRect2D,
   makeHex2D,
-  makeSlot2D
+  makeSlot2D,
+  makeGt2PulleyRing2D
 } from '../../../cad/geom2d.js';
 import {
   addStackedZLayers,
@@ -937,6 +938,40 @@ export function buildMotorMount(params, kin) {
         printOrientationNote: 'ABS-GF — Red (41200). Print flat on its side at Z=0 (4 walls, ZERO supports!). Notched ear ends drop straight into 11_motor_rear_cradle\'s raised Y-stops and 45° X-centering teeth to self-align on both axes before bolting.'
       }));
     }
+
+    // 1c. PRINTABLE: 2× 2.0 mm Motor Mount SHCS Standoff Washers (11c_motor_mount_washer_top/bot.stl)
+    //     Allows on-hand M4×12 SHCS bolts to achieve exact 6.0 mm safe front thread engagement into the 775 motor
+    //     through the 4.0 mm spine flange while clearing the GT2 belt by +3.9 mm and Ø16 pulley flange by +3.0 mm!
+    if ((kin.motorMountSpacerT || 0) >= 0.4) {
+      const spT = kin.motorMountSpacerT;
+      const pitchHalf = params.motorMountPitch * 0.5;
+      const wMb = new ManifoldMeshBuilder();
+      addTube(wMb, 0, 0, 0, spT, 4.5, kin.m4HoleR, 32, 0.25, 0.15);
+      wMb.ensureOutwardWinding();
+      wMb.shiftToBedOrigin(true);
+
+      [
+        { tag: 'top', label: 'Upper', zSign: +1 },
+        { tag: 'bot', label: 'Lower', zSign: -1 }
+      ].forEach(({ tag, label, zSign }) => {
+        parts.push(createPart({
+          id: `motor_mount_washer_${tag}`,
+          name: `${label} Motor Mount M4×12 Standoff Washer (${spT.toFixed(1)} mm)`,
+          category: 'motor',
+          filename: `11c_motor_mount_washer_${tag}.stl`,
+          mesh: wMb,
+          printable: true,
+          qty: 1,
+          ...partFilamentSpec('ABS_BLACK', 'Zero-creep heat-resistant ABS standoff washer gives on-hand M4×12 SHCS exact 6.0 mm safe thread engagement into the 775 motor face.', { alt: true }),
+          assemblyTransform: {
+            position: [kin.spineOuterX, kin.motorY, kin.motorZ + zSign * pitchHalf],
+            rotation: [0, Math.PI * 0.5, 0]
+          },
+          explodedOffset: [42, 12, zSign * 6],
+          printOrientationNote: `ABS — Black (40101). Print flat on Z=0 (100% walls, ZERO supports). Place under each M4×12 SHCS head on the +X motor flange for exact ${(params.motorSafeThreadDepth || 6.0).toFixed(0)} mm thread depth.`
+        }));
+      });
+    }
   }
 
   // =========================================================================
@@ -1182,7 +1217,7 @@ export function buildMotorMount(params, kin) {
     const gt = kin.gt2Tensioner;
     const tol = params.slidingClearance;
     const gt2IdlerSpinRatio = kin.drivenPulleyPitchR / (gt.idlerR + 0.7);
-    const gt2BoltLen = Math.max(40, Math.ceil((kin.zMotorTop - (gt.zMin + gt.blockTopH) + 9.0) / 5) * 5);
+    const gt2BoltLen = gt.leadBoltLenMm || 30;
 
     // 2b-i. Flush-Recessed Sliding Carriage Block (12a_gt2_tensioner_block.stl)
     //       2.0 mm -X retention flange nests 100% sub-flush inside 03_cframe_drive_spine's 2.3 mm recessed pocket
@@ -1191,14 +1226,14 @@ export function buildMotorMount(params, kin) {
     {
       const mb = new ManifoldMeshBuilder();
       const flangeT = gt.flangeT;
-      const hexD = 3.2; // Recessed cleanly into body so the 2.8 mm M4 hex head stays 100% inside X >= spineInnerX!
+      const hexD = 3.5; // Recessed cleanly into body so verified 3.0 mm M4 hex head stays 100% inside X >= spineInnerX!
       const blockW = gt.slotW - 2 * tol;
       const blockH = gt.blockBotH + gt.blockTopH;
       const totalW = (kin.spineOuterX + 0.35) - gt.blockStartX; // 0.35 mm proud on +X side so M4 axle clamps spacer without binding spine!
 
       const flangeRect = makeRoundedRect2D(0, 0, blockW + gt.flangePadY * 2, blockH + gt.flangePadZ * 2, 1.8, 4);
       const m4Bore = makeCircle2D(0, 0, kin.m4HoleR, 28);
-      const m4Hex = makeHex2D(0, 0, kin.m4HexAF);
+      const m4Hex = makeHex2D(0, 0, kin.m4BoltHexAF || kin.m4HexAF);
 
       const wLeadLocal = kin.leadCenterX - gt.blockStartX;
       const wSeat0 = Math.max(hexD + 0.8, wLeadLocal - 3.0);
@@ -1277,13 +1312,13 @@ export function buildMotorMount(params, kin) {
       }));
     }
 
-    // 2b-ii. Sleek Tall Knurled M5 Top GT2 Belt Tensioner Knob (12b_gt2_tensioner_knob.stl)
-    //        Slim Ø14.5 mm × 12 mm tall fluted grip stays strictly right of spineInnerX so 06_full_splash_shroud
-    //        seals flush top-to-bottom AND lifts +6.0 mm off without ever touching the GT2 knob!
+    // 2b-ii. Compact Knurled M5×30 Top GT2 Belt Tensioner Knob (12b_gt2_tensioner_knob.stl)
+    //        Slim Ø13.5 mm × 8.2 mm fluted grip stays strictly right of spineInnerX AND clears zMotorTop
+    //        by +1.7 mm across the full 0..12 mm tensioner drop with on-hand M5×30 Hex!
     {
       const mb = new ManifoldMeshBuilder();
-      const knobH = 12.0;
-      const stemH = 3.0;
+      const knobH = 8.2;
+      const stemH = 0.0;
       const hexD = 4.2;
       addKnurledKnob(mb, {
         outerR: kin.fullSplashShroud.gt2KnobOuterR,
@@ -1293,7 +1328,7 @@ export function buildMotorMount(params, kin) {
         stemR: Math.min(5.5, kin.fullSplashShroud.gt2KnobOuterR - 1.1),
         stemHeight: stemH,
         boreR: 2.75,
-        hexAF: 8.35,
+        hexAF: kin.m5HexAF || 8.35,
         hexDepth: hexD
       });
       mb.ensureOutwardWinding();
@@ -1379,8 +1414,8 @@ export function buildMotorMount(params, kin) {
       const xEnd = gt.bearingStartX - 0.02;
       const spacerLen = Math.max(1.6, xEnd - xStart);
       const flangeH = Math.min(1.6, spacerLen * 0.52, Math.max(0.8, gt.idlerLeftFaceX - xStart - 0.25));
-      const rFlange = gt.slotW * 0.5 + 2.0; // Ø18 mm captures +X face of 14 mm spine slot!
-      const rHub = 3.5;                     // Ø7.0 mm presses strictly against 624ZZ inner race!
+      const rFlange = gt.slotW * 0.5 + 2.0; // Ø18 mm captures +X face of spine slot!
+      const rHub = kin.miniBearingSafeLandR; // Verified Ø5.86 mm <= Ø6.10 mm 624ZZ inner race land (zero shield drag!)
       const rBore = kin.m4HoleR;
 
       addRevolveProfile(mb, [
@@ -1446,17 +1481,24 @@ export function buildMotorMount(params, kin) {
   }
 
   // =========================================================================
-  // 3. NON-PRINTED REFERENCE: 775 DC Motor (Ø42 × 70 mm, +5 mm Ø17.5 boss, +16 mm Ø5 shaft,
-  //    with recessed 8 mm side cooling vents 17..25 mm from rear — 100% uncovered by cradle!)
+  // 3. NON-PRINTED REFERENCE: 775 DC Motor (Ø42 × 70 mm + verified Ø44.5 × 34 mm magnetic flux ring
+  //    starting 6 mm from front face + 10 mm rear leads/shaft protrusion + 5 mm Ø17.5 boss + 16 mm Ø5 shaft!)
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
     const motorR = params.motorOD * 0.5;
+    const fluxR = Math.max(motorR, (params.motorFluxRingOD || params.motorOD) * 0.5);
+    const fluxLen = params.motorFluxRingLength || 0;
+    const fluxFromFront = params.motorFluxRingFromFront || 6.0;
+    const hasFluxRing = fluxR > motorR + 0.1 && fluxLen > 2.0 && (fluxFromFront + fluxLen) < (params.motorLength - 2.0);
+    const rearProt = params.motorRearProtrusion || 0;
     const L = params.motorLength;
     const bossL = params.motorBossLength;
     const ventFromRear = params.motorVentFromRear || 0;
     const ventW = params.motorVentWidth || 0;
     const hasVents = ventW > 1.0 && ventFromRear > 2.5 && (ventFromRear + ventW) < (L - 2.5);
+    const zFlux1 = -fluxFromFront;
+    const zFlux0 = -(fluxFromFront + fluxLen);
 
     if (hasVents) {
       const segs = 48;
@@ -1467,6 +1509,7 @@ export function buildMotorMount(params, kin) {
       const zFrontBev = -1.0;
       const rRear = makeCircle2D(0, 0, motorR - 1.5, segs);
       const rOuter = makeCircle2D(0, 0, motorR, segs);
+      const rFlux = makeCircle2D(0, 0, fluxR, segs);
       const rFront = makeCircle2D(0, 0, motorR - 1.0, segs);
       const ventDepth = Math.min(2.6, motorR * 0.14);
       const rVented = [];
@@ -1483,11 +1526,26 @@ export function buildMotorMount(params, kin) {
       addLoftWallLoop(mb, rOuter, rVented, zV0, zV0 + 0.3, false);
       mb.addWallLoop(rVented, zV0 + 0.3, zV1 - 0.3, false);
       addLoftWallLoop(mb, rVented, rOuter, zV1 - 0.3, zV1, false);
-      mb.addWallLoop(rOuter, zV1, zFrontBev, false);
+      if (hasFluxRing && zFlux0 > zV1 + 0.5 && zFlux1 < zFrontBev - 0.5) {
+        mb.addWallLoop(rOuter, zV1, zFlux0, false);
+        addLoftWallLoop(mb, rOuter, rFlux, zFlux0, zFlux0 + 0.3, false);
+        mb.addWallLoop(rFlux, zFlux0 + 0.3, zFlux1 - 0.3, false);
+        addLoftWallLoop(mb, rFlux, rOuter, zFlux1 - 0.3, zFlux1, false);
+        mb.addWallLoop(rOuter, zFlux1, zFrontBev, false);
+      } else {
+        mb.addWallLoop(rOuter, zV1, zFrontBev, false);
+      }
       addLoftWallLoop(mb, rOuter, rFront, zFrontBev, 0, false);
       mb.addTriangulatedZ(rFront, [], 0, true);
     } else {
       addCylinder(mb, 0, 0, -L, 0, motorR, 40, 1.5, 1.0);
+    }
+    if (rearProt > 0.5) {
+      // Rear bearing boss + rear shaft + twin power terminal spade envelope (-L - rearProt .. -L)
+      addCylinder(mb, 0, 0, -L - Math.min(3.5, rearProt * 0.4), -L, 8.0, 24, 0.3, 0);
+      addCylinder(mb, 0, 0, -L - rearProt, -L, 2.5, 16, 0.25, 0);
+      addCylinder(mb, 0, +12.5, -L - rearProt, -L, 2.2, 12, 0.2, 0);
+      addCylinder(mb, 0, -12.5, -L - rearProt, -L, 2.2, 12, 0.2, 0);
     }
     addCylinder(mb, 0, 0, 0, bossL, params.motorBossOD * 0.5, 28, 0, 0.4);
     addCylinder(mb, 0, 0, bossL, bossL + params.motorShaftLength, params.motorShaftOD * 0.5, 20, 0, 0.3);
@@ -1495,7 +1553,7 @@ export function buildMotorMount(params, kin) {
 
     parts.push(createPart({
       id: 'ref_motor_775',
-      name: `${params.motorName} Motor (Ø${params.motorOD} × ${L} mm, +${bossL} mm boss, +${params.motorShaftLength} mm shaft${hasVents ? `, ${ventW} mm vents @ ${ventFromRear} mm` : ''})`,
+      name: `${params.motorName} Motor (Ø${params.motorOD}×${L} mm${hasFluxRing ? `, Ø${(fluxR * 2).toFixed(1)}×${fluxLen.toFixed(0)} flux ring` : ''}${rearProt > 0 ? `, +${rearProt.toFixed(0)} rear leads` : ''})`,
       category: 'hardware',
       filename: 'ref_motor.stl',
       mesh: mb,
@@ -1513,29 +1571,27 @@ export function buildMotorMount(params, kin) {
   }
 
   // =========================================================================
-  // 4. NON-PRINTED REFERENCE: On-Hand Metal GT2 Motor Pulley (16 mm total: 7.5 mm hub + 8.5 mm teeth!)
+  // 4. NON-PRINTED REFERENCE: Caliper-Verified 20T Metal GT2 Motor Pulley
+  //    Exact 15.8 mm total = 1.3 mm outer flange (Ø16.0) + 7.0 mm teeth (6.9 mm groove) + 7.5 mm hub (Ø16.0)!
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
     const mp = kin.motorPulleySpec;
-    const beltSlotW = mp.beltSlotW;
-    const flangeT = mp.flangeT;
-    const nominalOuterR = (params.motorPulleyTeeth * 2.0) / (Math.PI * 2) - 0.254;
-    const flangeR = nominalOuterR + 1.8;
-    const hubR = Math.min(flangeR - 0.55, Math.max(params.motorShaftOD * 0.5 + 3.0, 6.2));
-    addToothedPulley(mb, {
-      teeth: params.motorPulleyTeeth,
-      pitch: 2.0,
+    const flangePoly = makeCircle2D(0, 0, mp.flangeR, 40);
+    const hubPoly = makeCircle2D(0, 0, mp.hubR, 40);
+    const borePoly = makeCircle2D(0, 0, params.motorShaftOD * 0.5, 24);
+    const teethPoly = makeGt2PulleyRing2D(0, 0, params.motorPulleyTeeth, 2.0, {
       toothDepth: 0.72,
-      beltWidth: beltSlotW,
-      flangeThick: flangeT,
-      flangeMargin: 1.8,
-      boreR: params.motorShaftOD * 0.5,
-      hubR,
-      hubHeight: mp.hubW,
-      flangeSegs: 40,
-      boreSegs: 24
+      toothClearance: 0
     });
+    const z1 = mp.flangeT;
+    const z2 = z1 + mp.beltSlotW;
+    const z3 = z2 + mp.hubW;
+    addStackedZLayers(mb, [
+      { zLow: 0,  zHigh: z1, outer: flangePoly, holes: [borePoly] },
+      { zLow: z1, zHigh: z2, outer: teethPoly,  holes: [borePoly] },
+      { zLow: z2, zHigh: z3, outer: hubPoly,    holes: [borePoly] }
+    ]);
     mb.ensureOutwardWinding();
     mb.shiftToBedOrigin(true);
 

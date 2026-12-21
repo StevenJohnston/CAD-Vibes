@@ -349,7 +349,7 @@ function buildFrontSumpFoot(xL, xR, y0, ySeam, radius, cornerSegs, chuteOpts = n
  * with flat front glue seam (carrying twin vertical 45° female dovetail slots / anchor splits),
  * 45° left-wall widening flare from xFrontL -> xRearL, cross-bolt right splits, and optional Station 3 rear PSU rail!
  */
-function buildRearChassisBody(xFrontL, xRearL, xR, yStart, y1, yStepEnd, radius, cornerSegs, rightSplitYs = [], rearRail = null, slotOpts = null) {
+function buildRearChassisBody(xFrontL, xRearL, xR, yStart, y1, yStepStart, yStepEnd, radius, cornerSegs, rightSplitYs = [], rearRail = null, slotOpts = null, leftSplitYs = []) {
   const r = Math.max(0, Math.min(radius, (xR - xRearL) * 0.5 - 0.1, (y1 - yStart) * 0.5 - 0.1));
   const segs = Math.max(2, Math.round(cornerSegs));
   const arc = (cx, cy, a0, a1) => {
@@ -395,7 +395,18 @@ function buildRearChassisBody(xFrontL, xRearL, xR, yStart, y1, yStepEnd, radius,
   }
 
   const hasStep = xRearL < xFrontL - 0.5 && yStepEnd > yStart + 0.5 && yStepEnd < y1 - r - 0.5;
-  const leftSplits = hasStep ? [{ x: xRearL, y: yStepEnd }] : [];
+  const stepS = Math.max(yStart, Math.min(yStepEnd - 0.5, yStepStart));
+  const leftSplits = [];
+  if (hasStep) {
+    leftSplits.push({ x: xRearL, y: yStepEnd });
+    if (stepS > yStart + 0.05) leftSplits.push({ x: xFrontL, y: stepS });
+  }
+  const leftFlatMaxY = hasStep ? stepS : (y1 - r);
+  const leftYsDesc = [...leftSplitYs]
+    .filter(y => y > yStart + 0.05 && y < leftFlatMaxY - 0.05)
+    .sort((a, b) => b - a)
+    .filter((y, idx, arr) => idx === 0 || arr[idx - 1] - y > 0.05);
+  for (const y of leftYsDesc) leftSplits.push({ x: xFrontL, y });
 
   const poly = ensureCCW2D([...frontEdge, ...rightSplits, ...tr, ...topSplits, ...tl, ...leftSplits]);
   return { poly, frontEdge, rightSplits, tr, topSplits, tl, leftSplits };
@@ -1323,13 +1334,16 @@ export function buildHousingBase(params, kin) {
     {
       const mbR = new ManifoldMeshBuilder();
 
-      const rearBodyStepEndY = yRearStart + Math.max(8.0, (xSumpL - xRearL) * 0.72);
-      const rearFootStepEndL = yRearStart + Math.max(8.0, (footSeamL - footRearL) * 0.72);
+      const rearBodyStepStartY = cm.rearLeftStepStartY || yRearStart;
+      const rearBodyStepEndY = cm.rearLeftStepEndY || (rearBodyStepStartY + Math.max(8.0, (xSumpL - xRearL) * 0.72));
+      const rearFootStepEndL = Math.min(rearBodyStepStartY, yRearStart + Math.max(8.0, (footSeamL - footRearL) * 0.72));
       const rearFootStepEndR = yRearStart + Math.max(8.0, footR - footSeamR);
       const rearRightSplitYs = [
-        cb0.y - chHW, cb0.y + chHW,
         cb1.y - chHW, cb1.y + chHW,
         cb2.y - chHW, cb2.y + chHW
+      ];
+      const rearLeftSplitYs = [
+        cb0.y - chHW, cb0.y + chHW
       ];
 
       const rearFootHoles = rearFootCenters.map(c => makeCircle2D(c.x, c.y, kin.boltHoleR, 24));
@@ -1372,13 +1386,13 @@ export function buildHousingBase(params, kin) {
       // Forward-extended chamfered front-left corner matching 01b's outer left step wall (>= 4.5 mm perpendicular wall!)
       const hasLeftBodyStep = (xSumpL - xRearL) > 1.5;
       const leftStepDyDx = hasLeftBodyStep
-        ? ((rearBodyStepEndY - yRearStart) / (xSumpL - xRearL))
+        ? ((rearBodyStepEndY - rearBodyStepStartY) / (xSumpL - xRearL))
         : 1.0;
       const leftWallShiftX = 4.6 * Math.hypot(1, 1 / Math.max(0.25, leftStepDyDx));
-      const leftChamfY = Math.min(bay.maxY - 8.0, yRearStart + Math.max(0, (xSumpL - leftVaultBaseMinX) * leftStepDyDx) + leftWallShiftX * leftStepDyDx);
+      const leftChamfY = Math.min(bay.maxY - 8.0, rearBodyStepStartY + Math.max(0, (xSumpL - leftVaultBaseMinX) * leftStepDyDx) + leftWallShiftX * leftStepDyDx);
       const leftChamfX = Math.min(
         leftVaultBaseMaxX - 6.0,
-        Math.max(leftVaultBaseMinX + 4.5, xSumpL - Math.max(0, (leftBayFrontY - yRearStart) / Math.max(0.25, leftStepDyDx)) + leftWallShiftX)
+        Math.max(leftVaultBaseMinX + 4.5, xSumpL - Math.max(0, (leftBayFrontY - rearBodyStepStartY) / Math.max(0.25, leftStepDyDx)) + leftWallShiftX)
       );
       const useLeftFrontChamfer = hasLeftBodyStep && (leftChamfY > leftBayFrontY + 2.5) && (leftChamfX > leftVaultBaseMinX + 2.5) && (leftBasePolyRaw.length === 20);
       const fullBayPoly = useLeftFrontChamfer
@@ -1482,19 +1496,19 @@ export function buildHousingBase(params, kin) {
         : null;
 
       const rearBodyDoveBuilt = buildRearChassisBody(
-        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('anchor'), slotSpecDove
+        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepStartY, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('anchor'), slotSpecDove, rearLeftSplitYs
       );
       const rearBodyBlockBuilt = buildRearChassisBody(
-        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('block'), slotSpecDove
+        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepStartY, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('block'), slotSpecDove, rearLeftSplitYs
       );
       const rearBodyRailBuilt = buildRearChassisBody(
-        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('dovetail'), slotSpecDove
+        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepStartY, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('dovetail'), slotSpecDove, rearLeftSplitYs
       );
       const rearBodyRectBuilt = buildRearChassisBody(
-        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('anchor'), slotSpecRect
+        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepStartY, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('anchor'), slotSpecRect, rearLeftSplitYs
       );
       const rearBodyFlatBuilt = buildRearChassisBody(
-        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('anchor'), slotSpecFlat
+        xSumpL, xRearL, xR, yRearStart, yRear, rearBodyStepStartY, rearBodyStepEndY, 5.0, 5, rearRightSplitYs, makeBackRailSpec('anchor'), slotSpecFlat, rearLeftSplitYs
       );
 
       // Single U-shaped top cap for 01b's chamfered stabilizer plinth at Z = zFloor (ZERO coincident hole edges!)
@@ -1538,62 +1552,65 @@ export function buildHousingBase(params, kin) {
       const lY1 = cm.leftSlotMaxY;
       const n0X0 = cm.leftNutX0;
       const n0X1 = cm.leftNutX1;
-      const n0TipX = cm.leftTipX0;
+      const n0TipX = cm.leftTipX1;
       const n1X0 = cm.spineNutX0;
       const n1X1 = cm.spineNutX1;
       const n1TipX = cm.spineTipX0;
 
-      const allBoltYs = [cb0.y - chHW, cb0.y + chHW, cb1.y - chHW, cb1.y + chHW, cb2.y - chHW, cb2.y + chHW];
       const b0Ys = [cb0.y - chHW, cb0.y + chHW];
       const b1Ys = [cb1.y - chHW, cb1.y + chHW];
       const b2Ys = [cb2.y - chHW, cb2.y + chHW];
+      const b12Ys = [cb1.y - chHW, cb1.y + chHW, cb2.y - chHW, cb2.y + chHW];
 
-      const spineSlotPoly = makeSplitRect(sX0, sX1, sY0, sY1, allBoltYs, allBoltYs);
+      const spineSlotPoly = makeSplitRect(sX0, sX1, sY0, sY1, b12Ys, b12Ys);
       const leftSlotPoly = makeSplitRect(lX0, lX1, lY0, lY1, b0Ys, b0Ys);
       const nut0Poly = makeSplitRect(n0X0, n0X1, cb0.y - nutHY, cb0.y + nutHY, b0Ys, b0Ys);
       const nut1Poly = makeSplitRect(n1X0, n1X1, cb1.y - nutHY, cb1.y + nutHY, b1Ys, b1Ys);
       const nut2Poly = makeSplitRect(n1X0, n1X1, cb2.y - nutHY, cb2.y + nutHY, b2Ys, b2Ys);
       const nutSlots = [nut0Poly, nut1Poly, nut2Poly];
 
-      const boltDetour = [
-        { x: sX1, y: cb0.y - chHW }, { x: sX1, y: sY0 }, { x: sX0, y: sY0 }, { x: sX0, y: cb0.y - chHW },
-        { x: lX1, y: cb0.y - chHW }, { x: lX1, y: lY0 }, { x: lX0, y: lY0 }, { x: lX0, y: cb0.y - chHW },
-        { x: n0X1, y: cb0.y - chHW }, { x: n0X1, y: cb0.y - nutHY }, { x: n0X0, y: cb0.y - nutHY }, { x: n0X0, y: cb0.y - chHW },
-        { x: n0TipX, y: cb0.y - chHW }, { x: n0TipX, y: cb0.y + chHW }, { x: n0X0, y: cb0.y + chHW },
-        { x: n0X0, y: cb0.y + nutHY }, { x: n0X1, y: cb0.y + nutHY }, { x: n0X1, y: cb0.y + chHW },
-        { x: lX0, y: cb0.y + chHW }, { x: lX0, y: lY1 }, { x: lX1, y: lY1 }, { x: lX1, y: cb0.y + chHW },
-        { x: sX0, y: cb0.y + chHW },
-        { x: sX0, y: cb1.y - chHW }, { x: n1X1, y: cb1.y - chHW }, { x: n1X1, y: cb1.y - nutHY },
-        { x: n1X0, y: cb1.y - nutHY }, { x: n1X0, y: cb1.y - chHW }, { x: n1TipX, y: cb1.y - chHW },
-        { x: n1TipX, y: cb1.y + chHW }, { x: n1X0, y: cb1.y + chHW }, { x: n1X0, y: cb1.y + nutHY },
-        { x: n1X1, y: cb1.y + nutHY }, { x: n1X1, y: cb1.y + chHW }, { x: sX0, y: cb1.y + chHW },
+      // Right-wall cross-bolt detour (b1 & b2: 2× M4×40 SHCS entering from RIGHT wall x = xR locking Spine tenon!)
+      const rightBoltDetour = [
+        { x: sX1, y: cb1.y - chHW }, { x: sX1, y: sY0 }, { x: sX0, y: sY0 }, { x: sX0, y: cb1.y - chHW },
+        { x: n1X1, y: cb1.y - chHW }, { x: n1X1, y: cb1.y - nutHY }, { x: n1X0, y: cb1.y - nutHY }, { x: n1X0, y: cb1.y - chHW },
+        { x: n1TipX, y: cb1.y - chHW }, { x: n1TipX, y: cb1.y + chHW }, { x: n1X0, y: cb1.y + chHW },
+        { x: n1X0, y: cb1.y + nutHY }, { x: n1X1, y: cb1.y + nutHY }, { x: n1X1, y: cb1.y + chHW },
+        { x: sX0, y: cb1.y + chHW },
         { x: sX0, y: cb2.y - chHW }, { x: n1X1, y: cb2.y - chHW }, { x: n1X1, y: cb2.y - nutHY },
         { x: n1X0, y: cb2.y - nutHY }, { x: n1X0, y: cb2.y - chHW }, { x: n1TipX, y: cb2.y - chHW },
         { x: n1TipX, y: cb2.y + chHW }, { x: n1X0, y: cb2.y + chHW }, { x: n1X0, y: cb2.y + nutHY },
         { x: n1X1, y: cb2.y + nutHY }, { x: n1X1, y: cb2.y + chHW }, { x: sX0, y: cb2.y + chHW },
         { x: sX0, y: sY1 }, { x: sX1, y: sY1 }, { x: sX1, y: cb2.y + chHW }
       ];
+      // Left-wall cross-bolt detour (b0: 1× M4×35 SHCS entering from LEFT flat wall x = xSumpL locking Left Bridge tenon!)
+      const leftBoltDetour = [
+        { x: lX0, y: cb0.y + chHW }, { x: lX0, y: lY1 }, { x: lX1, y: lY1 }, { x: lX1, y: cb0.y + chHW },
+        { x: n0X0, y: cb0.y + chHW }, { x: n0X0, y: cb0.y + nutHY }, { x: n0X1, y: cb0.y + nutHY }, { x: n0X1, y: cb0.y + chHW },
+        { x: n0TipX, y: cb0.y + chHW }, { x: n0TipX, y: cb0.y - chHW }, { x: n0X1, y: cb0.y - chHW },
+        { x: n0X1, y: cb0.y - nutHY }, { x: n0X0, y: cb0.y - nutHY }, { x: n0X0, y: cb0.y - chHW },
+        { x: lX1, y: cb0.y - chHW }, { x: lX1, y: lY0 }, { x: lX0, y: lY0 }, { x: lX0, y: cb0.y - chHW }
+      ];
       const rearBodyBolted = ensureCCW2D([
         ...rearBodyFlatBuilt.frontEdge,
-        ...rearBodyFlatBuilt.rightSplits.filter(p => p.y <= cb0.y - chHW + 1e-4),
-        ...boltDetour,
+        ...rearBodyFlatBuilt.rightSplits.filter(p => p.y <= cb1.y - chHW + 1e-4),
+        ...rightBoltDetour,
         ...rearBodyFlatBuilt.rightSplits.filter(p => p.y >= cb2.y + chHW - 1e-4),
         ...rearBodyFlatBuilt.tr,
         ...rearBodyFlatBuilt.topSplits,
         ...rearBodyFlatBuilt.tl,
-        ...rearBodyFlatBuilt.leftSplits
+        ...rearBodyFlatBuilt.leftSplits.filter(p => p.y >= cb0.y + chHW - 1e-4),
+        ...leftBoltDetour,
+        ...rearBodyFlatBuilt.leftSplits.filter(p => p.y <= cb0.y - chHW + 1e-4)
       ]);
-      const cheekIsland1 = makeSplitRect(sX1, xR, cb0.y + chHW, cb1.y - chHW);
-      const cheekIsland2 = makeSplitRect(sX1, xR, cb1.y + chHW, cb2.y - chHW);
+      const cheekIslandR = makeSplitRect(sX1, xR, cb1.y + chHW, cb2.y - chHW);
       const boltChannelCaps = [
-        makeSplitRect(sX1, xR, cb0.y - chHW, cb0.y + chHW),
+        makeSplitRect(xSumpL, lX0, cb0.y - chHW, cb0.y + chHW),
+        makeSplitRect(lX1, n0X0, cb0.y - chHW, cb0.y + chHW),
+        makeSplitRect(n0X1, n0TipX, cb0.y - chHW, cb0.y + chHW),
         makeSplitRect(sX1, xR, cb1.y - chHW, cb1.y + chHW),
-        makeSplitRect(sX1, xR, cb2.y - chHW, cb2.y + chHW),
-        makeSplitRect(lX1, sX0, cb0.y - chHW, cb0.y + chHW),
-        makeSplitRect(n0X1, lX0, cb0.y - chHW, cb0.y + chHW),
-        makeSplitRect(n0TipX, n0X0, cb0.y - chHW, cb0.y + chHW),
         makeSplitRect(n1X1, sX0, cb1.y - chHW, cb1.y + chHW),
         makeSplitRect(n1TipX, n1X0, cb1.y - chHW, cb1.y + chHW),
+        makeSplitRect(sX1, xR, cb2.y - chHW, cb2.y + chHW),
         makeSplitRect(n1X1, sX0, cb2.y - chHW, cb2.y + chHW),
         makeSplitRect(n1TipX, n1X0, cb2.y - chHW, cb2.y + chHW)
       ];
@@ -1747,8 +1764,7 @@ export function buildHousingBase(params, kin) {
 
       boltChannelCaps.forEach(cap => mbR.addTriangulatedZ(cap, [], zBoltBot, true));
       mbR.addWallLoop(rearBodyBolted, zBoltBot, zBoltTop, false);
-      mbR.addWallLoop(cheekIsland1, zBoltBot, zBoltTop, false);
-      mbR.addWallLoop(cheekIsland2, zBoltBot, zBoltTop, false);
+      mbR.addWallLoop(cheekIslandR, zBoltBot, zBoltTop, false);
       boltChannelCaps.forEach(cap => mbR.addTriangulatedZ(cap, [], zBoltTop, false));
 
       mbR.addWallLoop(rearBodyFlatBuilt.poly, zBoltTop, zTop, false);
@@ -1784,10 +1800,12 @@ export function buildHousingBase(params, kin) {
       if (dams && dams.ramp && dams.ramp.enabled) {
         const r = dams.ramp;
         const yRearBeg = Math.max(r.y0, yRearStart + 0.15);
-        if (r.y1 - yRearBeg >= 2.0) {
+        // Keep 01b's rear ramp strictly right of left-entry mortise nut pocket (nut0) so top-drop nut access stays 100% open!
+        const rRearX0 = Math.max(r.x0, cm.leftNutX1 + 1.2);
+        if (r.y1 - yRearBeg >= 2.0 && r.x1 - rRearX0 >= 3.5) {
           const frac = (yRearBeg - r.y0) / Math.max(1e-4, r.y1 - r.y0);
           const hSeam = r.frontH + frac * (r.rearH - r.frontH);
-          addDeckRampSegment(mbR, rearDeckHoles, r.x0, r.x1, yRearBeg, r.y1, hSeam, r.rearH);
+          addDeckRampSegment(mbR, rearDeckHoles, rRearX0, r.x1, yRearBeg, r.y1, hSeam, r.rearH);
         }
       }
 

@@ -114,7 +114,7 @@ export function buildThroatArm(params, kin) {
     const gt2NutZTop = gt.nutZTop;
 
     const leadHW = 2.85; // Clears M5 leadscrew cleanly inside middle sandwich core!
-    const nutHW = 4.25;  // Traps standard M5 hex nut (8.0 mm AF + 0.5 mm clearance) anti-rotation!
+    const nutHW = kin.m5HexAF * 0.5; // Traps verified 8.0 mm M5 hex nut anti-rotation!
 
     // Outer C-Frame Spine silhouette in (u = Y_saw, v = Z_saw) — single clean CCW polygon!
     // Bottom belly under P2 matches kin.sumpCradle.zSeat so it rests directly on the sump floor cradle pedestal!
@@ -433,7 +433,7 @@ export function buildThroatArm(params, kin) {
     const motorBodyRecess = makeSlot2D(
       kin.motorY - tensionTravel, kin.motorZ,
       kin.motorY + tensionTravel, kin.motorZ,
-      params.motorOD + 2.4,
+      kin.motorRecessR * 2, // Clears verified Ø44.5 mm magnetic flux ring cleanly (Ø46.0 mm)!
       16
     );
     const pilotSlot = makeSlot2D(
@@ -457,18 +457,18 @@ export function buildThroatArm(params, kin) {
       8
     );
 
-    // 4. 3-point Belt Cover (flush -X captive hex nuts at wCore0) and 3x Full-Depth Horizontal Base-Mortise
-    //    Cross-Bolt Through-Bores right through the solid 18 mm tenon! (06_full_splash_shroud uses 2× integral
-    //    45° mushroom bayonet pins on the -X face — ZERO bolt holes needed in the upper-front spine arch!)
+    // 4. 3-point Belt Cover (captive hex nuts @ wCoverNut = 10.0 mm for on-hand M4×40 SHCS!) and 2× Horizontal Base-Mortise
+    //    Cross-Bolt Through-Bores right through the solid 18 mm tenon (b1 & b2; b0 enters from the left wall into Left Bridge!)
     const coverHoles = kin.beltCoverBolts.map(b => makeCircle2D(b.y, b.z, kin.boltHoleR, 22));
     const coverHexes = kin.beltCoverBolts.map(b => makeHex2D(b.y, b.z, kin.boltHexAF));
-    const mortiseHoles = cm.crossBolts.map(b => makeCircle2D(b.y, b.z, kin.boltHoleR, 22));
+    const mortiseHoles = cm.crossBolts.filter(b => !b.fromLeft).map(b => makeCircle2D(b.y, b.z, kin.boltHoleR, 22));
 
     // Assemble watertight multi-layer Z_print stack (w = 0 is inner wet-facing side X=spineInnerX, w = thick is outer flat bed face X=spineOuterX):
     // P_drive bearing bore runs as its own decoupled wall stack with a 45° support-free conical outer bearing stop
     // (eliminates the floating Ø22.08 -> Ø16.4 mm mid-air circular overhang when flat-printed!)
     const wCore0 = kin.wCore0;
     const wCore1 = kin.wCore1;
+    const wCovStep = Math.max(wCore0 + 0.4, Math.min(wCore1 - 0.3, kin.wCoverNut));
     const wDriveOut = kin.wDriveOuterPocket;
     const wDriveConeLen = Math.max(0.5, Math.min(wDriveOut - bPocketD - 0.5, kin.bearingPocketR - kin.driveCenterBoreR));
     const wDriveConeStart = wDriveOut - wDriveConeLen;
@@ -484,7 +484,8 @@ export function buildThroatArm(params, kin) {
     // Note: P_drive bore is emitted independently below, so h0..h4 contain all OTHER through/stepped holes!
     const h0Rec = [...idlerBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2FlangeRecessRect, gt2NutWindow, ...coverHexes, ...mortiseHoles];
     const h0 = [...idlerBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...coverHexes, ...mortiseHoles];
-    const h1 = [...idlerHexes, ...midGuideHoles, motorBodyRecess, ...coverHoles, ...mortiseHoles];
+    const h1a = [...idlerHexes, ...midGuideHoles, motorBodyRecess, ...coverHexes, ...mortiseHoles];
+    const h1b = [...idlerHexes, ...midGuideHoles, motorBodyRecess, ...coverHoles, ...mortiseHoles];
     const h3 = [...idlerHexes, ...outerGuideHoles, motorBodyRecess, tensSlotRect, gt2SlotRect, gt2NutWindow, ...coverHoles, ...mortiseHoles];
     const h4NoCover = [...idlerHexes, ...outerGuideHoles, pilotSlot, motorSlotTop, motorSlotBot, tensSlotRect, gt2SlotRect, ...mortiseHoles];
     const h4 = [...h4NoCover, ...coverHoles];
@@ -569,7 +570,7 @@ export function buildThroatArm(params, kin) {
 
     // Transition at wCore0:
     //   - Both M5 leadscrew channels open (+w)
-    //   - Inner stabilizer M4 nut track & belt cover hex pockets step to through-bores (-w)
+    //   - Inner stabilizer M4 nut track steps to through-slot (-w)
     //   - All double-shear axle bores (P1–P4, P6–P8, G1–G4) widen to hex/washer head seats (+w) for M4×30 bolts!
     mb.addTriangulatedZ(leadChannelRect, [], wCore0, true);
     mb.addTriangulatedZ(gt2LeadUpperRect, [], wCore0, true);
@@ -577,9 +578,6 @@ export function buildThroatArm(params, kin) {
     if (stabNutTrack && stabBoltSlot) {
       mb.addTriangulatedZ(stabNutTrack, [stabBoltSlot], wCore0, false);
     }
-    coverHexes.forEach((hex, i) => {
-      mb.addTriangulatedZ(hex, [coverHoles[i]], wCore0, false);
-    });
     idlerHexes.forEach((hex, i) => {
       mb.addTriangulatedZ(hex, [idlerBores[i]], wCore0, true);
     });
@@ -590,9 +588,18 @@ export function buildThroatArm(params, kin) {
       mb.addTriangulatedZ(hex, [railBores[i]], wCore0, true);
     });
 
-    // Layer 1–2 [wCore0 .. wCore1]
-    mb.addWallLoop(spineMidPoly, wCore0, wCore1, false);
-    h1.forEach(h => mb.addWallLoop(h, wCore0, wCore1, true));
+    // Layer 1a [wCore0 .. wCovStep]: Deep open-top belt cover captive hex pockets (prints straight UP -> ZERO overhangs!)
+    mb.addWallLoop(spineMidPoly, wCore0, wCovStep, false);
+    h1a.forEach(h => mb.addWallLoop(h, wCore0, wCovStep, true));
+
+    // Step at wCovStep: Belt cover captive M4 hex pockets step cleanly down to through-bores (-w = upward floor when printed!)
+    coverHexes.forEach((hex, i) => {
+      mb.addTriangulatedZ(hex, [coverHoles[i]], wCovStep, false);
+    });
+
+    // Layer 1b [wCovStep .. wCore1]
+    mb.addWallLoop(spineMidPoly, wCovStep, wCore1, false);
+    h1b.forEach(h => mb.addWallLoop(h, wCovStep, wCore1, true));
 
     // Transition at wCore1:
     //   - Primary & GT2 M5 leadscrew channels close (-w); gt2NutWindow stays open deeper to zFlangeStart!
@@ -975,25 +982,26 @@ export function buildThroatArm(params, kin) {
 
   // =========================================================================
   // 3. PRINTABLE: Tall Enclosed ABS Knurled M5 Primary C-Belt Tensioner Nut-Knob
-  //    Printed in zero-creep ABS Black (handles continuous tight-side belt load!).
-  //    45° beveled stem base prints right-side UP on Z=0 with ZERO supports!
-  //    Drop an M5 hex nut straight down into the deep recessed top well onto the solid 3.5 mm
-  //    thrust floor; the M5×60 stud rises invisibly inside the 19.5 mm deep sleeve across normal tension!
+  //    Redesigned for on-hand M5×30 Hex + 1.0 mm Steel M5 Washer + 3.9 mm M5 Hex Nut!
+  //    Bottom-entry snug M5 hex pocket seats the steel M5 nut directly metal-on-metal on top of
+  //    the steel M5 washer (zero ABS thrust creep!) with a 42.7° conical internal roof lofting
+  //    cleanly to the Ø6.2 mm stud sleeve — 100% support-free, zero bridges!
   // =========================================================================
   {
     const mb = new ManifoldMeshBuilder();
-    const zNutFloor = 3.5;   // Solid thrust floor below M5 hex nut (keeps M5×60 engagement identical!)
-    const zNutTop = 7.9;     // Straight Ø13.6 mm stem rises to 7.9 mm (X >= +8.45 mm) so 06_full_splash_shroud lifts +6.0 mm cleanly!
+    const washerT = kin.fasteners?.[5]?.washerH || 1.0;
+    const zHexTop = 4.4;     // Seats verified 3.9 mm M5 hex nut flush on top of 1.0 mm steel M5 washer!
+    const zConeTop = 6.2;    // 42.7° self-supporting internal hex-to-circle roof loft (ZERO bridge, ZERO supports!)
+    const zStemTop = 7.9;    // Straight Ø13.6 mm stem clears 06_full_splash_shroud's +6.0 mm bayonet lift!
     const bevelH = 6.7;      // 45° self-supporting conical flare from stemR (6.8) -> outerR (13.5)!
-    const zBevelTop = zNutTop + bevelH; // 14.6 mm
-    const totalH = 30.0;     // Tall ergonomic knurled sleeve enclosing the M5×60 stud across normal tension!
+    const zBevelTop = zStemTop + bevelH; // 14.6 mm
+    const totalH = 24.0;     // Encloses the M5×30 stud cleanly across the full 0..15 mm tensioner stroke!
     const stemR = 6.8;
     const outerR = 13.5;
     const fluteDepth = 1.4;
     const flutes = 16;
-    const boreR = 2.85;
-    const hexAF = 8.35;      // Traps standard M5 hex nut (8.0 mm AF) anti-rotation at bottom of well
-    const wellR = hexAF / Math.sqrt(3) + 0.25; // Ø10.1 mm recessed sleeve clearing nut drop-in & M5 stud!
+    const hexAF = 8.25;      // Snug press-fit over verified 8.0 mm M5 hex nut!
+    const wellR = 3.10;      // Ø6.2 mm stud sleeve clearing M5 stud cleanly
     const segs = flutes * 4;
 
     const makeFlutedRing = (rMax, depth) => {
@@ -1006,60 +1014,72 @@ export function buildThroatArm(params, kin) {
       return ensureCCW2D(pts);
     };
 
+    // Subdivide 6-sided hex into 24 CCW vertices matching 24-vertex wellPoly 1-to-1 for watertight 42.7° roof loft!
+    const rawHex6 = makeHex2D(0, 0, hexAF);
+    const hexPoly24 = [];
+    for (let i = 0; i < 6; i++) {
+      const p0 = rawHex6[i];
+      const p1 = rawHex6[(i + 1) % 6];
+      for (let k = 0; k < 4; k++) {
+        const t = k / 4;
+        hexPoly24.push({ x: p0.x + t * (p1.x - p0.x), y: p0.y + t * (p1.y - p0.y) });
+      }
+    }
+    const wellPoly24 = [];
+    for (let i = 0; i < 24; i++) {
+      const a = Math.atan2(hexPoly24[i].y, hexPoly24[i].x);
+      wellPoly24.push({ x: Math.cos(a) * wellR, y: Math.sin(a) * wellR });
+    }
+
     const stemRing = makeFlutedRing(stemR, 0);
     const gripRing = makeFlutedRing(outerR, fluteDepth);
     const topChamfRing = makeFlutedRing(outerR - 1.0, fluteDepth * 0.6);
-    const borePoly = makeCircle2D(0, 0, boreR, 28);
-    const hexPoly = makeHex2D(0, 0, hexAF);
-    const wellPoly = makeCircle2D(0, 0, wellR, 32);
     const zChamfBot = totalH - 1.0;
 
-    // Layer 0 [0 .. zNutFloor]: Solid thrust stem base with M5 through-bore
-    mb.addTriangulatedZ(stemRing, [borePoly], 0, false);
-    mb.addWallLoop(stemRing, 0, zNutFloor, false);
-    mb.addWallLoop(borePoly, 0, zNutFloor, true);
+    // Layer 0 [0 .. zHexTop]: Straight stem with bottom-entry snug M5 hex nut pocket
+    mb.addTriangulatedZ(stemRing, [hexPoly24], 0, false);
+    mb.addWallLoop(stemRing, 0, zHexTop, false);
+    mb.addWallLoop(hexPoly24, 0, zHexTop, true);
 
-    // Step at zNutFloor: M5 through-bore widens UPWARD to captive M5 hex nut pocket (ZERO overhangs!)
-    mb.addTriangulatedZ(hexPoly, [borePoly], zNutFloor, true);
+    // Layer 1 [zHexTop .. zConeTop]: 42.7° internal conical loft from M5 hex socket to Ø6.2 mm stud sleeve!
+    mb.addWallLoop(stemRing, zHexTop, zConeTop, false);
+    addLoftWallLoop(mb, hexPoly24, wellPoly24, zHexTop, zConeTop, true);
 
-    // Layer 1 [zNutFloor .. zNutTop]: Straight stem wall clearing 06_full_splash_shroud's +6.0 mm bayonet lift + M5 hex nut pocket!
-    mb.addWallLoop(stemRing, zNutFloor, zNutTop, false);
-    mb.addWallLoop(hexPoly, zNutFloor, zNutTop, true);
+    // Layer 2 [zConeTop .. zStemTop]: Straight stem clearing 06_full_splash_shroud's +6.0 mm bayonet lift!
+    mb.addWallLoop(stemRing, zConeTop, zStemTop, false);
+    mb.addWallLoop(wellPoly24, zConeTop, zStemTop, true);
 
-    // Step at zNutTop: Hex nut seat opens UPWARD to recessed circular stud-enclosure well!
-    mb.addTriangulatedZ(wellPoly, [hexPoly], zNutTop, true);
+    // Layer 3 [zStemTop .. zBevelTop]: 45° self-supporting outward flare to full knurled grip!
+    addLoftWallLoop(mb, stemRing, gripRing, zStemTop, zBevelTop, false);
+    mb.addWallLoop(wellPoly24, zStemTop, zBevelTop, true);
 
-    // Layer 2 [zNutTop .. zBevelTop]: 45° self-supporting outward flare to full knurled grip + stud well!
-    addLoftWallLoop(mb, stemRing, gripRing, zNutTop, zBevelTop, false);
-    mb.addWallLoop(wellPoly, zNutTop, zBevelTop, true);
-
-    // Layer 3 [zBevelTop .. zChamfBot]: Tall knurled ABS grip + enclosed stud sleeve
+    // Layer 4 [zBevelTop .. zChamfBot]: Tall knurled ABS grip + enclosed stud sleeve
     mb.addWallLoop(gripRing, zBevelTop, zChamfBot, false);
-    mb.addWallLoop(wellPoly, zBevelTop, zChamfBot, true);
+    mb.addWallLoop(wellPoly24, zBevelTop, zChamfBot, true);
 
-    // Layer 4 [zChamfBot .. totalH]: Top bevel + top cap
+    // Layer 5 [zChamfBot .. totalH]: Top bevel + top cap
     addLoftWallLoop(mb, gripRing, topChamfRing, zChamfBot, totalH, false);
-    mb.addWallLoop(wellPoly, zChamfBot, totalH, true);
-    mb.addTriangulatedZ(topChamfRing, [wellPoly], totalH, true);
+    mb.addWallLoop(wellPoly24, zChamfBot, totalH, true);
+    mb.addTriangulatedZ(topChamfRing, [wellPoly24], totalH, true);
 
     mb.ensureOutwardWinding();
     mb.shiftToBedOrigin(true);
 
     parts.push(createPart({
       id: 'tensioner_knob',
-      name: 'Tall Enclosed ABS Primary C-Belt Tensioner Nut-Knob (M5)',
+      name: 'Tall Enclosed ABS Primary C-Belt Tensioner Nut-Knob (M5×30)',
       category: 'throat',
       filename: '05_tensioner_knob.stl',
       mesh: mb,
       printable: true,
       qty: 1,
-      ...partFilamentSpec('ABS_BLACK', 'Zero long-term creep under continuous tight-side primary C-belt tension (replaces PLA!), with a tall 29.0 mm recessed sleeve enclosing the M5×60 stud.'),
+      ...partFilamentSpec('ABS_BLACK', 'Zero creep under continuous primary C-belt tension; bottom hex pocket seats the steel M5 nut directly metal-on-metal on the 1.0 mm steel M5 washer so on-hand M5×30 Hex engages 100% across the full 15 mm stroke.'),
       assemblyTransform: {
-        position: [kin.leadCenterX, kin.primaryTensioner.y, kin.cframeTopZ],
+        position: [kin.leadCenterX, kin.primaryTensioner.y, kin.cframeTopZ + washerT],
         rotation: [0, 0, 0]
       },
       explodedOffset: [0, 8, 86],
-      printOrientationNote: 'ABS — Black (40101). Print right-side UP on Z=0 (5 walls, 40% infill, ZERO supports — 45° base flare prints cleanly!). Drop an M5 hex nut straight down the top well into the hex seat, place an M5 washer under the stem, and turn CW to pull P5 up (the M5×60 stud stays hidden inside the sleeve!).'
+      printOrientationNote: 'ABS — Black (40101). Print right-side UP on Z=0 (5 walls, 40% infill, ZERO supports — 42.7° internal nut roof & 45° base flare print cleanly!). Press an M5 hex nut snugly into the bottom hex socket, place an M5 steel washer on the spine top, and spin CW onto the M5×30 stud.'
     }));
   }
 

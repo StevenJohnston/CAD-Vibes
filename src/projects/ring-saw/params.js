@@ -66,76 +66,149 @@ export const BLADE_PRESETS = {
 
 export const BEARING_PRESETS = {
   '608-2RS': {
-    label: '608-2RS (8 × 22 × 7 mm) — Standard',
+    label: '608-2RS (8 × 22 × 7 mm, Ø11.75 inner land) — Verified',
     bearingName: '608-2RS',
     bearingOD: 22.0,
     bearingID: 8.0,
-    bearingWidth: 7.0
+    bearingWidth: 7.0,
+    bearingInnerRaceOD: 11.75
   },
   '627ZZ': {
     label: '627ZZ (7 × 22 × 7 mm) — On-Hand Kit',
     bearingName: '627ZZ',
     bearingOD: 22.0,
     bearingID: 7.0,
-    bearingWidth: 7.0
+    bearingWidth: 7.0,
+    bearingInnerRaceOD: 11.0
   },
   '685ZZ': {
     label: '685ZZ (5 × 11 × 5 mm, M5) — On-Hand Kit',
     bearingName: '685ZZ',
     bearingOD: 11.0,
     bearingID: 5.0,
-    bearingWidth: 5.0
+    bearingWidth: 5.0,
+    bearingInnerRaceOD: 6.8
   },
   '624ZZ': {
-    label: '624ZZ (4 × 13 × 5 mm, M4) — On-Hand Kit',
+    label: '624ZZ (4 × 13 × 5 mm, Ø6.10 inner land) — Verified',
     bearingName: '624ZZ',
     bearingOD: 13.0,
     bearingID: 4.0,
-    bearingWidth: 5.0
+    bearingWidth: 5.0,
+    bearingInnerRaceOD: 6.10
   },
   '687ZZ': {
     label: '687ZZ (7 × 14 × 5 mm) — On-Hand Kit',
     bearingName: '687ZZ',
     bearingOD: 14.0,
     bearingID: 7.0,
-    bearingWidth: 5.0
+    bearingWidth: 5.0,
+    bearingInnerRaceOD: 9.0
   },
   '623ZZ': {
     label: '623ZZ (3 × 10 × 4 mm, M3) — On-Hand Kit',
     bearingName: '623ZZ',
     bearingOD: 10.0,
     bearingID: 3.0,
-    bearingWidth: 4.0
+    bearingWidth: 4.0,
+    bearingInnerRaceOD: 5.0
   },
   '625-2RS': {
     label: '625-2RS (5 × 16 × 5 mm) — Compact',
     bearingName: '625-2RS',
     bearingOD: 16.0,
     bearingID: 5.0,
-    bearingWidth: 5.0
+    bearingWidth: 5.0,
+    bearingInnerRaceOD: 7.8
   },
   '688-2RS': {
     label: '688-2RS (8 × 16 × 5 mm) — Low-Profile',
     bearingName: '688-2RS',
     bearingOD: 16.0,
     bearingID: 8.0,
-    bearingWidth: 5.0
+    bearingWidth: 5.0,
+    bearingInnerRaceOD: 10.2
   },
   '626-2RS': {
     label: '626-2RS (6 × 19 × 6 mm)',
     bearingName: '626-2RS',
     bearingOD: 19.0,
     bearingID: 6.0,
-    bearingWidth: 6.0
+    bearingWidth: 6.0,
+    bearingInnerRaceOD: 9.5
   }
+};
+
+/**
+ * Caliper-verified on-hand metric fastener & washer specs (mm).
+ * Single source of truth shared across kinematics, printed nut/head pockets, reference fasteners & BOM.
+ */
+export const VERIFIED_FASTENERS = {
+  3: {
+    d: 3.0,
+    hexAF: 5.4,
+    hexHeadH: 2.0,
+    shcsOD: 5.4,
+    shcsH: 3.0,
+    shcsKey: 2.5,
+    nutAF: 5.5,
+    nutH: 2.3,
+    nylocAF: 5.5,
+    nylocH: 4.0,
+    lengthsHex: [8, 12, 16, 20],
+    lengthsShcs: [8, 12, 16, 20]
+  },
+  4: {
+    d: 4.0,
+    hexAF: 6.9,
+    hexHeadH: 3.0,
+    shcsOD: 7.0,
+    shcsH: 4.2,
+    shcsKey: 3.0,
+    nutAF: 7.0,
+    nutH: 3.0,
+    nylocAF: 6.8,
+    nylocH: 4.9,
+    washerOD: 8.8,
+    washerID: 4.5,
+    washerH: 0.8,
+    socketWrenchOD: 11.0,
+    lengthsHex: [12, 16, 20, 30],
+    lengthsShcs: [8, 12, 16, 20, 25, 30, 35, 40]
+  },
+  5: {
+    d: 5.0,
+    hexAF: 8.0,
+    hexHeadH: 3.7,
+    shcsOD: 8.5,
+    shcsH: 5.0,
+    shcsKey: 4.0,
+    nutAF: 8.0,
+    nutH: 3.9,
+    nylocAF: 7.8,
+    nylocH: 4.9,
+    washerOD: 9.8,
+    washerID: 5.3,
+    washerH: 1.0,
+    lengthsHex: [16, 20, 25, 30],
+    lengthsShcs: [8, 12, 16, 20]
+  },
+  6: { d: 6.0, hexAF: 10.0, hexHeadH: 4.0, shcsOD: 10.0, shcsH: 6.0, shcsKey: 5.0, nutAF: 10.0, nutH: 5.0, nylocAF: 10.0, nylocH: 6.0 },
+  7: { d: 7.0, hexAF: 11.0, hexHeadH: 4.8, shcsOD: 11.5, shcsH: 7.0, shcsKey: 5.5, nutAF: 11.0, nutH: 5.5, nylocAF: 11.0, nylocH: 7.0 },
+  8: { d: 8.0, hexAF: 13.0, hexHeadH: 5.3, shcsOD: 13.0, shcsH: 8.0, shcsKey: 6.0, nutAF: 13.0, nutH: 6.5, nylocAF: 13.0, nylocH: 8.0 }
 };
 
 export const MOTOR_PRESETS = {
   '775-dc': {
-    label: '775 DC Motor (Ø42 × 70 mm, M4×29, +5 mm boss, +16 mm Ø5 shaft)',
+    label: '775 DC Motor (Ø42 × 70 mm, Ø44.5 flux ring, M4×29, +5 boss, +16 Ø5 shaft) — Verified',
     motorName: '775 DC 12–24V',
     motorOD: 42.0,
     motorLength: 70.0,
+    motorFluxRingOD: 44.5,
+    motorFluxRingLength: 34.0,
+    motorFluxRingFromFront: 6.0,
+    motorRearProtrusion: 10.0,
+    motorSafeThreadDepth: 6.0,
     motorBossOD: 17.5,
     motorBossLength: 5.0,
     motorMountPitch: 29.0,
@@ -151,6 +224,11 @@ export const MOTOR_PRESETS = {
     motorName: '550 DC 12V',
     motorOD: 36.0,
     motorLength: 57.0,
+    motorFluxRingOD: 38.0,
+    motorFluxRingLength: 26.0,
+    motorFluxRingFromFront: 5.0,
+    motorRearProtrusion: 8.0,
+    motorSafeThreadDepth: 5.0,
     motorBossOD: 13.0,
     motorBossLength: 3.5,
     motorMountPitch: 25.0,
@@ -166,6 +244,11 @@ export const MOTOR_PRESETS = {
     motorName: 'BLDC 3536',
     motorOD: 35.0,
     motorLength: 36.0,
+    motorFluxRingOD: 35.0,
+    motorFluxRingLength: 0.0,
+    motorFluxRingFromFront: 0.0,
+    motorRearProtrusion: 4.0,
+    motorSafeThreadDepth: 5.0,
     motorBossOD: 14.0,
     motorBossLength: 3.0,
     motorMountPitch: 25.0,
@@ -288,48 +371,59 @@ export const DEFAULT_PARAMS = {
   bearingSnapPreset: 'abs-recommended',
   throatPreset: 'low-stabilized',
 
-  // Diamond Ring Blade (open center — rides on the outer grooved drive belt!)
+  // Diamond Ring Blade — NOMINAL catalog default (not yet caliper-measured!)
   bladeOD: 146.05,
   bladeThickness: 1.83,
   bladeRadialHeight: 1.83,
   bladeProfile: 'round',
 
-  // Primary C-Loop Drive Belt (1220mm GT2 6mm×2mm pitch for closed-throat C-frame, flipped inside-out so blade rides in slit on TOOTHED side!)
-  primaryBeltWidth: 6.0,      // Standard 6mm GT2 timing belt width along X
-  primaryBeltThick: 1.5,      // Total GT2 belt radial thickness (~0.75 mm toothed/slit side + ~0.75 mm smooth fiberglass backing)
+  // Primary C-Loop Drive Belt — NOMINAL closed-loop GT2 6mm×2mm default (not yet caliper-measured!)
+  primaryBeltWidth: 6.0,      // Nominal 6 mm GT2 timing belt width along X
+  primaryBeltThick: 1.5,      // Nominal GT2 belt radial thickness (~0.75 mm toothed/slit side + ~0.75 mm smooth backing)
 
-  // Bearings & Fasteners
+  // Bearings & Fasteners (Caliper-verified 608-2RS & 624ZZ inner race lands!)
   bearingName: '608-2RS',
   bearingOD: 22.0,
   bearingID: 8.0,
   bearingWidth: 7.0,
+  bearingInnerRaceOD: 11.75,  // Verified 608-2RS inner-race land OD (all spacers capped <= Ø11.3 mm!)
+  miniBearingInnerRaceOD: 6.1,// Verified 624ZZ inner-race land OD (all contact noses stepped <= Ø5.9 mm!)
   boltSize: 4.0,
-  useM4IdlerBushings: true,   // 3D-print stepped Ø8->M4 idler bushings + cap washers to replace expensive M8 idler bolts!
+  useM4IdlerBushings: true,   // 3D-print stepped Ø8->M4 idler bushings + cap washers for on-hand M4×30 hex bolts!
 
-  // Belt Pulleys, Dual Adjustable Tensioners & Secondary Motor GT2 Reduction (16 mm metal 20T pulley: 7.5 mm hub + 8.5 mm toothed!)
+  // Belt Pulleys, Dual Adjustable Tensioners & Secondary Motor GT2 Reduction
+  // Verified 20T Metal GT2 Pulley: 15.8 mm total = 7.5 mm hub (Ø16.0) + 7.0 mm teeth (6.9 mm groove) + 1.3 mm outer flange (Ø16.0)!
   driveWheelOD: 32.0,         // Pitch diameter of exterior TOOTHED rear primary drive gear (P_drive, CCW ~226 deg / ~31T wrap!)
   idlerWheelOD: 28.0,         // Groove diameter of the 8× SMOOTH flanged interior C-belt idlers (P1–P8, rolling on smooth belt back!)
-  motorPulleyTeeth: 20,       // On-hand 20T metal GT2 pulley on 5mm motor shaft
-  motorPulleyTotalWidth: 16.0,// Total axial width of metal GT2 pulley (7.5 mm mounting hub + 8.5 mm toothed section!)
-  motorPulleyHubWidth: 7.5,   // Shaft-clamping set-screw hub width on metal GT2 pulley
+  motorPulleyTeeth: 20,       // Verified on-hand 20T metal GT2 pulley on Ø5 mm motor shaft
+  motorPulleyTotalWidth: 15.8,// Verified total axial width: 7.5 mm hub + 7.0 mm toothed groove + 1.3 mm outer flange!
+  motorPulleyHubWidth: 7.5,   // Verified Ø16.0 mm shaft-clamping set-screw hub (inner face acts as second flange!)
+  motorPulleyFlangeOD: 16.0,  // Verified Ø16.0 mm outer flange & hub OD
+  motorPulleyFlangeThick: 1.3,// Verified 1.3 mm outer flange thickness
+  motorPulleyGrooveWidth: 6.9,// Verified 6.9–7.0 mm inner belt groove width
   motorPulleyOrientation: 'teeth-near', // 'teeth-near' (compact belt line) | 'teeth-far' (hub inboard, deep root shaft grip!)
   drivenPulleyTeeth: 60,      // 60T printed GT2 pulley on high-and-dry P_drive shaft (3:1 reduction)
-  beltWidth: 6.0,             // Secondary motor GT2 timing belt width
-  primaryTensionerPosMm: 18.0,// Live preview travel of P5 primary C-belt tensioner (0..36 mm stroke, mid-travel = 18 mm -> ~1220 mm belt!)
-  gt2TensionerPosMm: 16.0,    // Live preview downward press of secondary GT2 backside idler tensioner (0..22 mm stroke)
+  beltWidth: 6.0,             // Nominal secondary motor GT2 timing belt width (not yet caliper-measured)
+  primaryTensionerPosMm: 7.5, // Live preview travel of P5 M5×30 tensioner (0..15 mm stroke, mid-travel = 7.5 mm -> 1220 mm belt!)
+  gt2TensionerPosMm: 8.0,     // Live preview downward press of secondary GT2 M5×30 backside idler tensioner (0..15 mm stroke)
 
-  // Motor Dimensions (775 DC mounted high & dry at the rear, above the waterline!)
+  // Motor Dimensions (Caliper-verified 775 DC mounted high & dry at rear, above waterline!)
   motorName: '775 DC 12–24V',
   motorOD: 42.0,
-  motorLength: 70.0,          // Measured 70 mm main body length (rear cooling vents 17..25 mm from rear end!)
-  motorBossOD: 17.5,          // Measured Ø17.5 mm front centering boss around shaft
-  motorBossLength: 5.0,       // Measured +5.0 mm front boss protrusion past 70 mm motor face
-  motorMountPitch: 29.0,      // Measured 29.0 mm center-to-center M4 mounting screw pitch
+  motorLength: 70.0,          // Verified 70 mm main body length (rear cooling vents 17..25 mm from rear end!)
+  motorFluxRingOD: 44.5,      // Verified Ø44.5 mm installed magnetic flux ring OD (spine recess widened to Ø46.0 mm!)
+  motorFluxRingLength: 34.0,  // Verified 34.0 mm flux ring axial length
+  motorFluxRingFromFront: 6.0,// Verified flux ring starts 6.0 mm behind motor front face
+  motorRearProtrusion: 10.0,  // Verified +10.0 mm rear shaft & solder-lead protrusion behind 70 mm rear face
+  motorSafeThreadDepth: 6.0,  // Verified 6.0 mm max safe M4 front thread depth (M4×12 SHCS + 4 mm flange + 2 mm spacer = exact 6.0 mm!)
+  motorBossOD: 17.5,          // Verified Ø17.5 mm front centering boss around shaft
+  motorBossLength: 5.0,       // Verified +5.0 mm front boss protrusion past 70 mm motor face
+  motorMountPitch: 29.0,      // Verified 29.0 mm center-to-center M4 mounting screw pitch
   motorShaftOD: 5.0,
-  motorShaftLength: 16.0,     // Measured +16.0 mm exposed Ø5 mm shaft BEYOND the 5.0 mm front boss
+  motorShaftLength: 16.0,     // Verified +16.0 mm exposed Ø5 mm shaft BEYOND the 5.0 mm front boss
   motorMountBolt: 4.0,
-  motorVentFromRear: 17.0,    // Measured side cooling vents starting 17.0 mm from rear end of motor
-  motorVentWidth: 8.0,        // Measured 8.0 mm wide side cooling vents (kept 100% uncovered by rear cradle!)
+  motorVentFromRear: 17.0,    // Verified side cooling vents starting 17.0 mm from rear end of motor
+  motorVentWidth: 8.0,        // Verified 8.0 mm wide side cooling vents (kept 100% uncovered by rear cradle!)
 
   // Chassis, Water Sump & Worktable
   wallThickness: 4.0,
@@ -343,15 +437,15 @@ export const DEFAULT_PARAMS = {
   includeBeltCover: true,
   includeUpperStabilizer: true,
 
-  // Integrated Dry Power Supply & PWM Speed Control Bay (Henxlco B083QLZXPX 24V 10A + RioRand B071NQ5G71 30A PWM)
+  // Integrated Dry Drip-Proof Power Supply & Side-Facing PWM Speed Control Bay (Caliper-verified!)
   includeElectronicsBay: true,
   acEntryStyle: 'cord-clamp', // 'cord-clamp' (printable strain-relief saddle) | 'iec-c14-switched' (27.5×47.5 mm switched fused inlet)
-  psuLength: 200.0,           // Henxlco 24V 10A 240W PSU length (mounted vertically as a 200 mm convection chimney!)
-  psuWidth: 110.0,            // Henxlco PSU width (terminal edge width)
-  psuHeight: 50.0,            // Henxlco PSU thickness (slim front-to-back depth behind rear chassis!)
-  pwmLength: 86.4,            // RioRand 7-70V 30A PWM controller length (3.4 in)
-  pwmWidth: 58.4,             // RioRand PWM width (2.3 in — terminal + Run/Stop/Brake edge!)
-  pwmHeight: 35.6,            // RioRand PWM thickness (1.4 in — tucks flush inside 188 mm worktable width!)
+  psuLength: 200.0,           // Verified Henxlco 24V 10A 240W PSU length (vertical convection chimney)
+  psuWidth: 110.0,            // Verified Henxlco PSU width (terminals at bottom, 41 mm AC/DC barrier from AC-side edge)
+  psuHeight: 50.0,            // Verified Henxlco PSU depth (front-to-back)
+  pwmLength: 85.0,            // Verified RioRand 30A PWM metal case length (knob face width = 85 mm; +5 mm PCB on terminal side!)
+  pwmWidth: 59.0,             // Verified RioRand PWM depth front-to-back (59 mm along X in side-facing right pod!)
+  pwmHeight: 32.0,            // Verified RioRand PWM metal case height (32 mm bottom-to-top, PCB flat horizontal!)
 
   // Lateral Blade-Centering & Stabilization (4x 624ZZ Pinch Bearings + 3x Plastic V-Groove Tires over 624ZZ)
   stabilizerHeightMm: 12.5,   // Height of adjustable upper pinch stabilizer center above worktable (12.5 mm = ~5.2 mm fork / ~6.0 mm bearing above table for 4 mm glass; adjusts up to 15.1 mm for 7 mm glass!)
@@ -394,6 +488,13 @@ export function validateParams(raw = {}) {
   p.bearingOD = clamp(p.bearingOD, 10, 30, DEFAULT_PARAMS.bearingOD);
   p.bearingID = clamp(p.bearingID, 3, Math.min(12, p.bearingOD - 5), DEFAULT_PARAMS.bearingID);
   p.bearingWidth = clamp(p.bearingWidth, 3.5, 11, DEFAULT_PARAMS.bearingWidth);
+  p.bearingInnerRaceOD = clamp(
+    p.bearingInnerRaceOD,
+    p.bearingID + 1.2,
+    p.bearingOD - 2.0,
+    Math.min(p.bearingOD - 2.4, p.bearingID + Math.min(3.75, (p.bearingOD - p.bearingID) * 0.30))
+  );
+  p.miniBearingInnerRaceOD = clamp(p.miniBearingInnerRaceOD, 5.2, 7.2, DEFAULT_PARAMS.miniBearingInnerRaceOD);
   p.boltSize = clamp(p.boltSize, 3.0, 6.0, DEFAULT_PARAMS.boltSize);
   p.useM4IdlerBushings = Boolean(p.useM4IdlerBushings);
 
@@ -406,17 +507,25 @@ export function validateParams(raw = {}) {
 
   p.motorPulleyTeeth = Math.round(clamp(p.motorPulleyTeeth, 16, 36, DEFAULT_PARAMS.motorPulleyTeeth));
   p.motorPulleyTotalWidth = clamp(p.motorPulleyTotalWidth, 12.0, 24.0, DEFAULT_PARAMS.motorPulleyTotalWidth);
-  p.motorPulleyHubWidth = clamp(p.motorPulleyHubWidth, 3.0, Math.max(3.5, p.motorPulleyTotalWidth - (p.beltWidth + 1.6)), DEFAULT_PARAMS.motorPulleyHubWidth);
+  p.motorPulleyHubWidth = clamp(p.motorPulleyHubWidth, 3.0, Math.max(3.5, p.motorPulleyTotalWidth - (p.beltWidth + 1.4)), DEFAULT_PARAMS.motorPulleyHubWidth);
+  p.motorPulleyFlangeOD = clamp(p.motorPulleyFlangeOD, 12.0, 28.0, DEFAULT_PARAMS.motorPulleyFlangeOD);
+  p.motorPulleyFlangeThick = clamp(p.motorPulleyFlangeThick, 0.8, 2.2, DEFAULT_PARAMS.motorPulleyFlangeThick);
+  p.motorPulleyGrooveWidth = clamp(p.motorPulleyGrooveWidth, p.beltWidth + 0.3, 10.5, DEFAULT_PARAMS.motorPulleyGrooveWidth);
   p.motorPulleyOrientation = ['teeth-near', 'teeth-far'].includes(p.motorPulleyOrientation)
     ? p.motorPulleyOrientation
     : DEFAULT_PARAMS.motorPulleyOrientation;
   p.drivenPulleyTeeth = Math.round(clamp(p.drivenPulleyTeeth, 36, 80, DEFAULT_PARAMS.drivenPulleyTeeth));
   p.beltWidth = clamp(p.beltWidth, 5.0, 10.0, DEFAULT_PARAMS.beltWidth);
-  p.primaryTensionerPosMm = clamp(p.primaryTensionerPosMm, 0.0, 36.0, DEFAULT_PARAMS.primaryTensionerPosMm);
-  p.gt2TensionerPosMm = clamp(p.gt2TensionerPosMm, 0.0, 24.0, DEFAULT_PARAMS.gt2TensionerPosMm);
+  p.primaryTensionerPosMm = clamp(p.primaryTensionerPosMm, 0.0, 15.0, DEFAULT_PARAMS.primaryTensionerPosMm);
+  p.gt2TensionerPosMm = clamp(p.gt2TensionerPosMm, 0.0, 12.0, DEFAULT_PARAMS.gt2TensionerPosMm);
 
   p.motorOD = clamp(p.motorOD, 24, 54, DEFAULT_PARAMS.motorOD);
   p.motorLength = clamp(p.motorLength, 28, 90, DEFAULT_PARAMS.motorLength);
+  p.motorFluxRingOD = clamp(p.motorFluxRingOD, p.motorOD, p.motorOD + 6.0, Math.max(p.motorOD, DEFAULT_PARAMS.motorFluxRingOD));
+  p.motorFluxRingLength = clamp(p.motorFluxRingLength, 0.0, p.motorLength - 4.0, DEFAULT_PARAMS.motorFluxRingLength);
+  p.motorFluxRingFromFront = clamp(p.motorFluxRingFromFront, 0.0, Math.max(0.0, p.motorLength - p.motorFluxRingLength), DEFAULT_PARAMS.motorFluxRingFromFront);
+  p.motorRearProtrusion = clamp(p.motorRearProtrusion, 0.0, 20.0, DEFAULT_PARAMS.motorRearProtrusion);
+  p.motorSafeThreadDepth = clamp(p.motorSafeThreadDepth, 3.5, 10.0, DEFAULT_PARAMS.motorSafeThreadDepth);
   p.motorBossOD = clamp(p.motorBossOD, 8, p.motorOD - 6, DEFAULT_PARAMS.motorBossOD);
   p.motorBossLength = clamp(p.motorBossLength, 1.0, 10.0, DEFAULT_PARAMS.motorBossLength);
   p.motorMountPitch = clamp(p.motorMountPitch, 16, p.motorOD - 4, DEFAULT_PARAMS.motorMountPitch);
