@@ -7,6 +7,28 @@ Reference context for CAD iterations and BOM decisions. Dimensions marked **Veri
 - **100% on-hand fastener compatibility:** Every bolted joint in the Ring Saw is sized to use strictly the on-hand metric fastener stock listed below (zero specialty bolt purchases required!).
 - **Plastic-over-bearing blade guides:** Press-fit **3D-printed TPU 95A grooved tires over standard `624ZZ` bearings** rather than buying steel V-groove bearings (`V624ZZ`). All spacer contact noses stay strictly inside the measured inner-race land OD so zero plastic touches bearing seals/shields.
 
+## Printed & Frozen Parts — Ring Saw (DO NOT MODIFY)
+
+Parts listed here are **already physically 3D-printed**. Any fit, clearance, or alignment tweaks discovered during assembly **must be absorbed exclusively in unprinted mating parts** (never modify the frozen part's geometry or shared parameters that alter it).
+
+| STL File | Part ID | Printed Date | Print Config | Freeze Rule |
+| :--- | :--- | :---: | :--- | :--- |
+| **`03_cframe_drive_spine.stl`** | `cframe_drive_spine` | 2026-12-21 | All `DEFAULT_PARAMS` (`taurus3`, `608-2RS`, `775-dc`, `low-stabilized`, `bearingFitClearance=0.04`, `boltClearance=0.20`, `slidingClearance=0.25`, `mortiseClearance=0.10`, `includeSplashHood=true`, `includeBeltCover=true`, `includeUpperStabilizer=true`) | **FROZEN.** Keep all spine geometry, holes, slots, pockets, bayonet pins, arc keys, motor recess, and mortise tenon unchanged; adjust only mating parts (`01`, `01b`, `03b`, `04`–`19d`). |
+
+### Frozen `03_cframe_drive_spine.stl` Interface Baseline (at `DEFAULT_PARAMS`)
+- **Spine X Planes & Core Layers (mm):** `spineInnerX = 7.895`, `spineOuterX = 25.895` (`spineThick = 18.0`), `wCore0 = 4.2`, `wCoverNut = 10.0`, `wCore1 = 10.8`, `wDriveOuterPocket = 10.8`, `zFlangeStart = 14.0` (4.0 mm motor flange), `bPocketD = 7.2`.
+- **Envelope & Seats (mm):** `cframeTopZ = 272.0`, `cframeRearY = 202.5`, `zMotorTop = 211.0`, `zMotorPodTop = 187.0`, `tableBottomZ = 119.375`, `sumpCradle.zSeat = 16.020`.
+- **Rear Base Mortise Tenon (`01b`):** `Y = 120.600..196.900`, `X = 7.895..25.895`, `Z = 85.875..119.375` (2.5 mm 45° bottom chamfers); 2× `Ø4.4 mm` cross-bolt bores at `(154.0, 100.375)` and `(190.0, 100.375)`.
+- **`P_drive` Dual Bearing Bore:** `(73.162, 195.100)`, `Ø22.08 mm` pockets (`bearingPocketR = 11.04`), `Ø16.4 mm` center bore (`driveCenterBoreR = 8.2`), 45° conical outer stop.
+- **7× Fixed Idler Bores (`Ø4.4 mm` + `7.25 mm` AF hex at `w = 4.2..18.0`):** `P1 (-75.180, 81.572)`, `P2 (-9.917, 32.520)`, `P3 (74.763, 68.464)`, `P4 (86.921, 139.091)`, `P6 (-77.501, 168.083)`, `P7 (105.779, 215.481)`, `P8 (107.731, 178.239)`.
+- **Primary Tensioner Tower (`04`/`05`):** `Y = 9.917`, slot `W = 18.0 × Z = 223.730..266.930`, M5 lead channel `W = 5.70` (`w = 4.2..10.8`).
+- **Secondary GT2 Tensioner (`12a`–`12d`):** `Y = 137.0`, slot `W = 11.4 × Z = 172.0..200.0`, `-X` flange recess `W = 13.9 × Z = 170.85..201.15 × D = 2.3`, captive M5 nut pocket (`8.35 mm` AF) `Z = 202.95..207.35` (`w = 0..14.0`).
+- **775 Motor Mount (`11`/`11b`/`11c`):** `(170.452, 151.880)` ±3.0 mm Y slots; `Ø46.0 mm` flux-ring recess (`w = 0..14.0`), `Ø18.3 mm` pilot slot, 2× `Ø4.4 mm` M4 slots at `Z = 151.88 ± 14.5`.
+- **Belt Cover (`12`):** 3× `Ø4.4 mm` bolts + `7.35 mm` AF captive hex (`w = 0..10.0`) + `+X` 45° conical sockets (`R = 4.45`, `1.35 + 2.25 mm`) at `(194.952, 179.380)`, `(194.952, 127.380)`, `(55.162, 224.644)`.
+- **Splash Shroud Bayonet Pins (`06`):** 4× `-X` 45° mushroom pins (`neckR = 3.0`, `headR = 4.3`, `neckH = 2.2`, `flareH = 1.3`, `headH = 1.5`, `totalH = 5.0`) at `(-69.501, 215.340)`, `(-49.501, 233.563)`, `(66.000, 258.000)`, `(127.030, 142.130)`.
+- **Curved Belt Guide Rails (`19a`–`19d`):** 5× `Ø4.4 mm` bores + `7.35 mm` AF hexes at `L1 (-42.910, 58.204)`, `L2 (22.320, 49.037)`, `L3 (76.092, 99.180)`, `U1 (70.822, 166.132)`, `U2 (-45.281, 194.006)`; 4× `-X` arc keys (`r = 74.025..75.425` around `(0, 126.875)`, `keyH = 1.6`).
+- **V-Guides (`G1–G4`) & Upper Stabilizer (`15a`–`15c`):** `G1 (-43.308, 82.028)`, `G2 (36.645, 177.313)`, `G3 (-17.185, 186.805)`, `G4 (43.308, 82.028)` (±2.0 mm radial `Ø4.4 mm` / `7.45 mm` hex slots); stabilizer blade-tangent M4 slot `(-90.880, 164.049)..(-89.321, 175.118)` with `7.35 mm` `-X` nut track and `8.0 mm` `+X` guide track.
+
 ## Caliper-Verified Fastener & Tool Stock (Verified)
 
 | Fastener / Tool | Head / Nut Thickness (mm) | Head OD / Hex AF (mm) | On-Hand Lengths (mm, fully threaded) |

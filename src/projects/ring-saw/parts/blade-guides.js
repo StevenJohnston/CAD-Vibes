@@ -54,8 +54,8 @@ function addLoftWallLoop(mb, polyBot, polyTop, zBot, zTop, invert = false) {
 
 /**
  * Helper: Builds a watertight flat-printed pinch-bearing plate (local z = 0..thickY) with:
- *   - Front hex/washer recesses at z = 0..hexD
- *   - Left fixed M4 bore + Right horizontal M4 adjustment slot (±slotHalfTravel along X)
+ *   - Front anti-rotation hex-head channel recesses at z = 0..hexD on BOTH sides
+ *   - Dual horizontal M4 adjustment slots (±slotHalfTravel along X on BOTH left & right for exact blade centering!)
  *   - Rear raised bearing inner-race standoff bosses at z = thickY..thickY+standoffY (ZERO overhangs!)
  *   - Optional `tanTilt` shears the outer contour linearly in local Y (`-z * tanTilt`) so world-horizontal
  *     ledges (top edge, sump saddle ears, bottom edge) stay 100% horizontal while the bearing face tilts
@@ -66,7 +66,7 @@ function buildPinchBearingBody(mb, outerPoly, opts) {
     thickY,
     standoffY,
     hexD,
-    leftX,       // local x (= -worldX) of fixed left bearing
+    leftX,       // local x (= -worldX) of slotted left bearing
     rightX,      // local x (= -worldX) of slotted right bearing
     bearingZ,    // local y (= tilted tangent coord) of both bearings
     m4HoleR,
@@ -80,40 +80,41 @@ function buildPinchBearingBody(mb, outerPoly, opts) {
   const outer0 = outerPoly;
   const outerHex = shiftY(outerPoly, -hexD * tanTilt);
   const outerTop = shiftY(outerPoly, -thickY * tanTilt);
+  const hexChannelW = m4HexAF + 0.20; // 7.45 mm: slides 6.9 mm M4 hex head smoothly anti-rotation (corners 7.97 mm) & clears 7.0 mm SHCS!
 
-  const boreL = makeCircle2D(leftX, bearingZ, m4HoleR, 24);
-  const hexL = makeHex2D(leftX, bearingZ, m4HexAF);
-  const bossL = makeCircle2D(leftX, bearingZ, bossR, 28);
+  const slotL = makeSlot2D(leftX - slotHalfTravel, bearingZ, leftX + slotHalfTravel, bearingZ, m4HoleR * 2, 10);
+  const recessL = makeSlot2D(leftX - slotHalfTravel, bearingZ, leftX + slotHalfTravel, bearingZ, hexChannelW, 10);
+  const bossLPoly = makeSlot2D(leftX - slotHalfTravel, bearingZ, leftX + slotHalfTravel, bearingZ, bossR * 2, 10);
 
   const slotR = makeSlot2D(rightX - slotHalfTravel, bearingZ, rightX + slotHalfTravel, bearingZ, m4HoleR * 2, 10);
-  const recessR = makeSlot2D(rightX - slotHalfTravel, bearingZ, rightX + slotHalfTravel, bearingZ, m4HexAF + 0.4, 10);
+  const recessR = makeSlot2D(rightX - slotHalfTravel, bearingZ, rightX + slotHalfTravel, bearingZ, hexChannelW, 10);
   const bossRPoly = makeSlot2D(rightX - slotHalfTravel, bearingZ, rightX + slotHalfTravel, bearingZ, bossR * 2, 10);
 
-  // Layer 0 [0 .. hexD]: front face with hex trap (left) + nut/washer slot recess (right)
-  mb.addTriangulatedZ(outer0, [hexL, recessR], 0, false);
+  // Layer 0 [0 .. hexD]: front face with anti-rotation hex-head slot channels on BOTH sides
+  mb.addTriangulatedZ(outer0, [recessL, recessR], 0, false);
   if (Math.abs(tanTilt) > 1e-7) addLoftWallLoop(mb, outer0, outerHex, 0, hexD, false);
   else mb.addWallLoop(outer0, 0, hexD, false);
-  mb.addWallLoop(hexL, 0, hexD, true);
+  mb.addWallLoop(recessL, 0, hexD, true);
   mb.addWallLoop(recessR, 0, hexD, true);
 
-  // Step at z = hexD: hexL -> boreL and recessR -> slotR (downward-facing floor inside front recesses -> faces -z)
-  mb.addTriangulatedZ(hexL, [boreL], hexD, false);
+  // Step at z = hexD: recessL -> slotL and recessR -> slotR (downward-facing floor inside front recesses -> faces -z)
+  mb.addTriangulatedZ(recessL, [slotL], hexD, false);
   mb.addTriangulatedZ(recessR, [slotR], hexD, false);
 
-  // Layer 1 [hexD .. thickY]: solid body with M4 bore (left) & M4 slot (right)
+  // Layer 1 [hexD .. thickY]: solid body with dual horizontal M4 adjustment slots
   if (Math.abs(tanTilt) > 1e-7) addLoftWallLoop(mb, outerHex, outerTop, hexD, thickY, false);
   else mb.addWallLoop(outer0, hexD, thickY, false);
-  mb.addWallLoop(boreL, hexD, thickY, true);
+  mb.addWallLoop(slotL, hexD, thickY, true);
   mb.addWallLoop(slotR, hexD, thickY, true);
 
   // Top face of main body at z = thickY EXCLUDING the two raised boss footprints (exact edge matching!)
-  mb.addTriangulatedZ(outerTop, [bossL, bossRPoly], thickY, true);
+  mb.addTriangulatedZ(outerTop, [bossLPoly, bossRPoly], thickY, true);
 
   // Layer 2 [thickY .. thickY + standoffY]: two raised inner-race standoff bosses (pure upward islands!)
   const zTop = thickY + standoffY;
-  mb.addWallLoop(bossL, thickY, zTop, false);
-  mb.addWallLoop(boreL, thickY, zTop, true);
-  mb.addTriangulatedZ(bossL, [boreL], zTop, true);
+  mb.addWallLoop(bossLPoly, thickY, zTop, false);
+  mb.addWallLoop(slotL, thickY, zTop, true);
+  mb.addTriangulatedZ(bossLPoly, [slotL], zTop, true);
 
   mb.addWallLoop(bossRPoly, thickY, zTop, false);
   mb.addWallLoop(slotR, thickY, zTop, true);
@@ -214,7 +215,7 @@ export function buildBladeGuides(params, kin) {
     //     Built with local y = 0 at tilted bearing centerline so assemblyTransform tracks along the blade tangent!
     {
       const mb = new ManifoldMeshBuilder();
-      const forkLeftX = ph.xLeft - 7.5;
+      const forkLeftX = ph.xLeft - 9.0; // Generous 3.7+ mm solid wall outboard of ±1.5 mm left centering slot!
       const forkBotZ = -7.3;
       const forkTopZ = +7.3;
       const headBotZ = armSpanS - footHeadHalfZ;

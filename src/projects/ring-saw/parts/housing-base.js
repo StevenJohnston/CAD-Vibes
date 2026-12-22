@@ -926,9 +926,9 @@ export function buildHousingBase(params, kin) {
       const cy0 = sc.yMin;
       const cy1 = sc.yMax;
       const xCradleL_In = kin.leftBridgeInnerX - 0.5;
-      const xCradleL_Lip = kin.leftBridgeOuterX - tol;
+      const xCradleL_Lip = kin.leftBridgeOuterX - cm.tol;
       const xCradleR_In = kin.spineInnerX + 0.5;
-      const xCradleR_Lip = kin.spineOuterX + tol;
+      const xCradleR_Lip = kin.spineOuterX + cm.tol;
 
       const markY0 = yNotchMaxBot + 6.0;
       const markY1 = Math.min(cy0 - 6.0, markY0 + 36.0);

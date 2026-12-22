@@ -143,6 +143,152 @@ export function buildPrintableDriveShaftMesh(rShaft, flatDepth, length, dimpleXs
   return { mesh: mb, flatDist, zTop, dimpleCount: dimplePolys.length };
 }
 
+/**
+ * Builds a 100% support-free, watertight M3 Set-Screw D-Bore Axial Locking Collar with an integrated
+ * stepped inner-race thrust nose (<= mainBearingSafeLandR) so the collar presses EXCLUSIVELY against
+ * a bearing's rotating inner race with ZERO contact on the stationary outer race, seal, or housing rim!
+ *
+ * Local frame:
+ *   - z = 0 .. bodyW (7.0 mm): main collar body w/ captive top-drop M3 hex-nut slot & bridged radial M3×8 passage
+ *   - z = bodyW .. bodyW + noseH: stepped circular inner-race thrust nose (prints straight UP, 0° overhang!)
+ *   - D-flat & radial M3 set-screw boss lie on +x.
+ */
+export function buildDriveShaftLockCollarMesh(kin) {
+  const cs = kin.driveShaftCollarSpec;
+  const collarW = cs.bodyW;
+  const noseH = cs.noseH;
+  const boreR = kin.shaftSnugR;
+  const flatX = cs.flatX;
+  const m3NutHY = kin.m3HexAF * 0.5;
+  const m3ScrewHW = 1.75;
+  const xNut0 = cs.xNut0;
+  const xNut1 = cs.xNut1;
+  const colOutR = cs.colOutR;
+  const bossHalfY = cs.bossHalfY;
+  const bossX = cs.bossX;
+  const rNose = cs.rNose;
+  const noseChamf = Math.min(0.25, Math.max(0.08, (rNose - boreR) * 0.30));
+  const zNoseChamf = collarW + Math.max(0.25, noseH - noseChamf);
+  const zNoseTop = collarW + noseH;
+
+  const zNutFloor = 0.8;
+  const zScrewBot = 1.9;
+  const zScrewTop = zScrewBot + m3ScrewHW * 2; // 5.4 mm (center z = 3.65 mm)
+
+  const aBoss = Math.atan2(bossHalfY, bossX);
+  const colArcPts = [];
+  const arcSegs = 32;
+  for (let i = 0; i <= arcSegs; i++) {
+    const a = aBoss + (i / arcSegs) * (Math.PI * 2 - 2 * aBoss);
+    colArcPts.push({ x: Math.cos(a) * colOutR, y: Math.sin(a) * colOutR });
+  }
+  const colOuterSolid = ensureCCW2D([
+    ...colArcPts,
+    { x: bossX, y: -m3ScrewHW },
+    { x: bossX, y: +m3ScrewHW }
+  ]);
+
+  const dAlpha = Math.acos(Math.max(-0.99, Math.min(0.99, flatX / boreR)));
+  const dArcPts = [];
+  const boreSegs = 32;
+  for (let i = 0; i <= boreSegs; i++) {
+    const a = dAlpha + (i / boreSegs) * (Math.PI * 2 - 2 * dAlpha);
+    dArcPts.push({ x: Math.cos(a) * boreR, y: Math.sin(a) * boreR });
+  }
+  const dFlatY = Math.sin(dAlpha) * boreR;
+  const useFlatSplits = dFlatY > m3ScrewHW + 0.15;
+  const colBoreClosed = ensureCCW2D(useFlatSplits
+    ? [...dArcPts, { x: flatX, y: -m3ScrewHW }, { x: flatX, y: +m3ScrewHW }]
+    : dArcPts
+  );
+
+  const nutSlotPoly = ensureCCW2D([
+    { x: xNut0, y: -m3NutHY },
+    { x: xNut1, y: -m3NutHY },
+    { x: xNut1, y: -m3ScrewHW },
+    { x: xNut1, y: +m3ScrewHW },
+    { x: xNut1, y: +m3NutHY },
+    { x: xNut0, y: +m3NutHY },
+    { x: xNut0, y: +m3ScrewHW },
+    { x: xNut0, y: -m3ScrewHW }
+  ]);
+
+  const colScrewBandPoly = ensureCCW2D([
+    ...colArcPts,
+    { x: bossX, y: -m3ScrewHW },
+    { x: xNut1, y: -m3ScrewHW },
+    { x: xNut1, y: -m3NutHY },
+    { x: xNut0, y: -m3NutHY },
+    { x: xNut0, y: -m3ScrewHW },
+    ...(useFlatSplits ? [{ x: flatX, y: -m3ScrewHW }] : []),
+    ...dArcPts.slice().reverse(),
+    ...(useFlatSplits ? [{ x: flatX, y: +m3ScrewHW }] : []),
+    { x: xNut0, y: +m3ScrewHW },
+    { x: xNut0, y: +m3NutHY },
+    { x: xNut1, y: +m3NutHY },
+    { x: xNut1, y: +m3ScrewHW },
+    { x: bossX, y: +m3ScrewHW }
+  ]);
+
+  const screwOuterCap = ensureCCW2D([
+    { x: xNut1, y: -m3ScrewHW }, { x: bossX, y: -m3ScrewHW },
+    { x: bossX, y: +m3ScrewHW }, { x: xNut1, y: +m3ScrewHW }
+  ]);
+  const screwInnerCap = ensureCCW2D(useFlatSplits
+    ? [
+        { x: flatX, y: -m3ScrewHW }, { x: xNut0, y: -m3ScrewHW },
+        { x: xNut0, y: +m3ScrewHW }, { x: flatX, y: +m3ScrewHW }
+      ]
+    : [
+        dArcPts[boreSegs], { x: xNut0, y: -m3ScrewHW },
+        { x: xNut0, y: +m3ScrewHW }, dArcPts[0]
+      ]
+  );
+
+  const noseOuter = makeCircle2D(0, 0, rNose, 36);
+  const noseTip = makeCircle2D(0, 0, Math.max(boreR + 0.30, rNose - noseChamf), 36);
+
+  const colMb = new ManifoldMeshBuilder();
+  // Layer 0 [0 .. zNutFloor]: Solid base with D-flat bore
+  colMb.addTriangulatedZ(colOuterSolid, [colBoreClosed], 0, false);
+  colMb.addWallLoop(colOuterSolid, 0, zNutFloor, false);
+  colMb.addWallLoop(colBoreClosed, 0, zNutFloor, true);
+
+  // Step at zNutFloor: Top-drop captive M3 hex-nut pocket opens UPWARD (+z)
+  colMb.addTriangulatedZ(nutSlotPoly, [], zNutFloor, true);
+
+  // Layer 1 [zNutFloor .. zScrewBot]: Nut pocket + D-flat bore below radial M3 set-screw channel
+  colMb.addWallLoop(colOuterSolid, zNutFloor, zScrewBot, false);
+  colMb.addWallLoop(colBoreClosed, zNutFloor, zScrewBot, true);
+  colMb.addWallLoop(nutSlotPoly, zNutFloor, zScrewBot, true);
+
+  // Step at zScrewBot: Radial M3 set-screw passage opens (+z)
+  colMb.addTriangulatedZ(screwOuterCap, [], zScrewBot, true);
+  colMb.addTriangulatedZ(screwInnerCap, [], zScrewBot, true);
+
+  // Layer 2 [zScrewBot .. zScrewTop]: Continuous radial set-screw passage connecting outer boss -> nut -> D-flat!
+  colMb.addWallLoop(colScrewBandPoly, zScrewBot, zScrewTop, false);
+
+  // Step at zScrewTop: Tiny 3.5 mm radial set-screw ceilings bridge cleanly closed (-z, zero supports!)
+  colMb.addTriangulatedZ(screwOuterCap, [], zScrewTop, false);
+  colMb.addTriangulatedZ(screwInnerCap, [], zScrewTop, false);
+
+  // Layer 3 [zScrewTop .. collarW]: Upper collar walls + open top-drop M3 nut pocket
+  colMb.addWallLoop(colOuterSolid, zScrewTop, collarW, false);
+  colMb.addWallLoop(nutSlotPoly, zScrewTop, collarW, true);
+  colMb.addTriangulatedZ(colOuterSolid, [noseOuter, nutSlotPoly], collarW, true);
+
+  // Layer 4 [collarW .. zNoseTop]: Raised stepped inner-race thrust nose (strictly <= mainBearingSafeLandR!)
+  colMb.addWallLoop(noseOuter, collarW, zNoseChamf, false);
+  addLoftWallLoop(colMb, noseOuter, noseTip, zNoseChamf, zNoseTop, false);
+  colMb.addWallLoop(colBoreClosed, zScrewTop, zNoseTop, true);
+  colMb.addTriangulatedZ(noseTip, [colBoreClosed], zNoseTop, true);
+
+  colMb.ensureOutwardWinding();
+  colMb.shiftToBedOrigin(false);
+  return colMb;
+}
+
 export function buildBladeAndRollers(params, kin) {
   const parts = [];
 
@@ -465,179 +611,57 @@ export function buildBladeAndRollers(params, kin) {
       }));
     }
 
-    // 4c. Printable Twin M3 Set-Screw D-Bore Axial Shaft Locking Collars (08c right + 08d left!)
-    //     Captive top-drop M3 hex-nut pocket + bridged radial M3×8 set-screw passage press squarely
-    //     against the D-flat on BOTH ends of the Ø8 mm steel shaft — ZERO axial walk, ZERO CA glue!
+    // 4c. Printable Twin Stepped-Nose M3 Set-Screw D-Bore Axial Shaft Locking Collars (08c right + 08d left!)
+    //     Integrated Ø11.3 mm stepped inner-race thrust nose presses EXCLUSIVELY against the bearing inner race
+    //     (zero outer-race, rubber-seal, or snap-lip housing rub!) while captive M3 nut + radial M3×8 SHCS
+    //     lock positively onto the shaft D-flat dimples — ZERO axial walk, ZERO CA glue!
     {
-      const collarW = kin.driveShaftCollarW; // 7.0 mm
-      const boreR = kin.shaftSnugR;
-      const flatX = boreR - kin.shaftFlatDepth;
-      const m3NutT = (kin.fasteners?.M3?.nutH || 2.3) + 0.5; // Fits verified 2.3 mm M3 hex nut + 0.5 mm clearance
-      const m3NutHY = kin.m3HexAF * 0.5;                     // Anti-rotation flat width for verified 5.5 mm M3 hex nut
-      const m3ScrewHW = 1.75;                                // 3.5 mm bridged radial M3×8 SHCS passage
-      const xNut0 = flatX + 1.6;
-      const xNut1 = xNut0 + m3NutT;
-      const colOutR = Math.max(xNut1 + 2.6, boreR + 6.8, 11.2); // Seats M3×8 SHCS squarely into D-flat lock dimple!
-      const zNutFloor = 0.8;                 // Solid 0.8 mm bottom seat; 6.2 mm tall pocket seats M3 nut cleanly!
-      const zScrewBot = 1.9;
-      const zScrewTop = zScrewBot + m3ScrewHW * 2; // 5.4 mm (< 7.0 mm -> 1.6 mm bridged top cap!)
-
-      // Build exact vertex-matched circular collar with flat set-screw boss on +X & exact splits at ±m3ScrewHW!
-      const bossHalfY = Math.max(m3NutHY + 0.8, 3.8);
-      const bossX = Math.sqrt(Math.max(1, colOutR * colOutR - bossHalfY * bossHalfY));
-      const aBoss = Math.atan2(bossHalfY, bossX);
-      const colArcPts = [];
-      const arcSegs = 32;
-      for (let i = 0; i <= arcSegs; i++) {
-        const a = aBoss + (i / arcSegs) * (Math.PI * 2 - 2 * aBoss);
-        colArcPts.push({ x: Math.cos(a) * colOutR, y: Math.sin(a) * colOutR });
-      }
-      const colOuterSolid = ensureCCW2D([
-        ...colArcPts,
-        { x: bossX, y: -m3ScrewHW },
-        { x: bossX, y: +m3ScrewHW }
-      ]);
-
-      // D-flat bore with exact collinear split vertices on the +X flat at ±m3ScrewHW!
-      const dAlpha = Math.acos(Math.max(-0.99, Math.min(0.99, flatX / boreR)));
-      const dArcPts = [];
-      const boreSegs = 32;
-      for (let i = 0; i <= boreSegs; i++) {
-        const a = dAlpha + (i / boreSegs) * (Math.PI * 2 - 2 * dAlpha);
-        dArcPts.push({ x: Math.cos(a) * boreR, y: Math.sin(a) * boreR });
-      }
-      const dFlatY = Math.sin(dAlpha) * boreR;
-      const useFlatSplits = dFlatY > m3ScrewHW + 0.15;
-      const colBoreClosed = ensureCCW2D(useFlatSplits
-        ? [...dArcPts, { x: flatX, y: -m3ScrewHW }, { x: flatX, y: +m3ScrewHW }]
-        : dArcPts
-      );
-
-      const nutSlotPoly = ensureCCW2D([
-        { x: xNut0, y: -m3NutHY },
-        { x: xNut1, y: -m3NutHY },
-        { x: xNut1, y: -m3ScrewHW },
-        { x: xNut1, y: +m3ScrewHW },
-        { x: xNut1, y: +m3NutHY },
-        { x: xNut0, y: +m3NutHY },
-        { x: xNut0, y: +m3ScrewHW },
-        { x: xNut0, y: -m3ScrewHW }
-      ]);
-
-      // Mid-band [zScrewBot .. zScrewTop]: single simple CCW polygon merging outer boss -> radial M3 slot -> nut pocket -> inner bore!
-      const colScrewBandPoly = ensureCCW2D([
-        ...colArcPts,
-        { x: bossX, y: -m3ScrewHW },
-        { x: xNut1, y: -m3ScrewHW },
-        { x: xNut1, y: -m3NutHY },
-        { x: xNut0, y: -m3NutHY },
-        { x: xNut0, y: -m3ScrewHW },
-        ...(useFlatSplits ? [{ x: flatX, y: -m3ScrewHW }] : []),
-        ...dArcPts.slice().reverse(),
-        ...(useFlatSplits ? [{ x: flatX, y: +m3ScrewHW }] : []),
-        { x: xNut0, y: +m3ScrewHW },
-        { x: xNut0, y: +m3NutHY },
-        { x: xNut1, y: +m3NutHY },
-        { x: xNut1, y: +m3ScrewHW },
-        { x: bossX, y: +m3ScrewHW }
-      ]);
-
-      const screwOuterCap = ensureCCW2D([
-        { x: xNut1, y: -m3ScrewHW }, { x: bossX, y: -m3ScrewHW },
-        { x: bossX, y: +m3ScrewHW }, { x: xNut1, y: +m3ScrewHW }
-      ]);
-      const screwInnerCap = ensureCCW2D(useFlatSplits
-        ? [
-            { x: flatX, y: -m3ScrewHW }, { x: xNut0, y: -m3ScrewHW },
-            { x: xNut0, y: +m3ScrewHW }, { x: flatX, y: +m3ScrewHW }
-          ]
-        : [
-            dArcPts[boreSegs], { x: xNut0, y: -m3ScrewHW },
-            { x: xNut0, y: +m3ScrewHW }, dArcPts[0]
-          ]
-      );
-
-      const buildLockCollarMesh = () => {
-        const colMb = new ManifoldMeshBuilder();
-        // Layer 0 [0 .. zNutFloor]: Solid base with D-flat bore
-        colMb.addTriangulatedZ(colOuterSolid, [colBoreClosed], 0, false);
-        colMb.addWallLoop(colOuterSolid, 0, zNutFloor, false);
-        colMb.addWallLoop(colBoreClosed, 0, zNutFloor, true);
-
-        // Step at zNutFloor: Top-drop captive M3 hex-nut pocket opens UPWARD (+z)
-        colMb.addTriangulatedZ(nutSlotPoly, [], zNutFloor, true);
-
-        // Layer 1 [zNutFloor .. zScrewBot]: Nut pocket + D-flat bore below radial M3 set-screw channel
-        colMb.addWallLoop(colOuterSolid, zNutFloor, zScrewBot, false);
-        colMb.addWallLoop(colBoreClosed, zNutFloor, zScrewBot, true);
-        colMb.addWallLoop(nutSlotPoly, zNutFloor, zScrewBot, true);
-
-        // Step at zScrewBot: Radial M3 set-screw passage opens (+z)
-        colMb.addTriangulatedZ(screwOuterCap, [], zScrewBot, true);
-        colMb.addTriangulatedZ(screwInnerCap, [], zScrewBot, true);
-
-        // Layer 2 [zScrewBot .. zScrewTop]: Continuous radial set-screw passage connecting outer boss -> nut -> D-flat!
-        colMb.addWallLoop(colScrewBandPoly, zScrewBot, zScrewTop, false);
-
-        // Step at zScrewTop: Tiny 3.5 mm radial set-screw ceilings bridge cleanly closed (-z, zero supports!)
-        colMb.addTriangulatedZ(screwOuterCap, [], zScrewTop, false);
-        colMb.addTriangulatedZ(screwInnerCap, [], zScrewTop, false);
-
-        // Layer 3 [zScrewTop .. collarW]: Upper collar walls + open top-drop M3 nut pocket + top cap
-        colMb.addWallLoop(colOuterSolid, zScrewTop, collarW, false);
-        colMb.addWallLoop(colBoreClosed, zScrewTop, collarW, true);
-        colMb.addWallLoop(nutSlotPoly, zScrewTop, collarW, true);
-        colMb.addTriangulatedZ(colOuterSolid, [colBoreClosed, nutSlotPoly], collarW, true);
-        colMb.ensureOutwardWinding();
-        colMb.shiftToBedOrigin(false);
-        return colMb;
-      };
-
-      const colMbRight = buildLockCollarMesh();
-      const colMbLeft = buildLockCollarMesh();
+      const cs = kin.driveShaftCollarSpec;
+      const colMbRight = buildDriveShaftLockCollarMesh(kin);
+      const colMbLeft = buildDriveShaftLockCollarMesh(kin);
 
       parts.push(createPart({
         id: 'drive_shaft_collar',
-        name: 'Main Drive Shaft Right M3 Set-Screw D-Bore Locking Collar',
+        name: `Main Drive Shaft Right M3 Set-Screw Locking Collar (Stepped Ø${(cs.rNose * 2).toFixed(1)} mm Nose)`,
         category: 'drive',
         filename: '08c_drive_shaft_collar_right.stl',
         mesh: colMbRight,
         printable: true,
         qty: 1,
-        ...partFilamentSpec('ABS_BLACK', 'Heat-safe zero-creep ABS locking collar with captive M3 nut & radial set-screw pressing directly onto the shaft D-flat (zero CA glue!).', { alt: true }),
+        ...partFilamentSpec('ABS_BLACK', 'Heat-safe zero-creep ABS locking collar with stepped inner-race thrust nose, captive M3 nut & radial set-screw pressing directly onto the shaft D-flat (zero CA glue!).', { alt: true }),
         assemblyTransform: {
-          position: [drivenPulleyEndX + 0.05, kin.pDrive.y, kin.pDrive.z],
-          rotation: [0, Math.PI * 0.5, 0]
+          position: [cs.rightOuterX, kin.pDrive.y, kin.pDrive.z],
+          rotation: [Math.PI, -Math.PI * 0.5, 0]
         },
         explodedOffset: [74, 0, 0],
         animation: {
           axis: 'z',
-          pivot: [0, 0, collarW * 0.5],
-          speedMultiplier: +1.0
+          pivot: [0, 0, cs.totalW * 0.5],
+          speedMultiplier: -1.0
         },
-        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (100% walls, ZERO supports — 3.5 mm M3 screw passage bridges cleanly!). Drop an M3 hex nut into the top slot and snug an M3×8 set screw straight into the molded D-flat lock dimple on 08e_main_drive_shaft.stl.'
+        printOrientationNote: `ABS — Black (40101). Print flat on Z=0 (100% walls, stepped Ø${(cs.rNose * 2).toFixed(1)} mm thrust nose UP, ZERO supports!). Identical to 08d: orient nose-inward (-X) against the 60T pulley hub, drop an M3 hex nut into the top slot, and snug an M3×8 SHCS straight into the molded D-flat lock dimple on 08e_main_drive_shaft.stl.`
       }));
 
       parts.push(createPart({
         id: 'drive_shaft_left_collar',
-        name: 'Main Drive Shaft Left M3 Set-Screw D-Bore Locking Collar',
+        name: `Main Drive Shaft Left M3 Set-Screw Locking Collar (Stepped Ø${(cs.rNose * 2).toFixed(1)} mm Nose)`,
         category: 'drive',
         filename: '08d_drive_shaft_collar_left.stl',
         mesh: colMbLeft,
         printable: true,
         qty: 1,
-        ...partFilamentSpec('ABS_BLACK', 'Twin outboard M3 set-screw D-bore collar locks the -X end of the drive shaft against the 3rd outboard bearing (eliminates axial walk in BOTH directions!).', { alt: true }),
+        ...partFilamentSpec('ABS_BLACK', 'Twin outboard stepped-nose M3 locking collar reaches cleanly inside the left-bridge snap-fit pocket to press ONLY on the rotating bearing inner race (zero outer-race or housing rub!).', { alt: true }),
         assemblyTransform: {
-          position: [kin.leftBridgeDriveOuterX - collarW - 0.10, kin.pDrive.y, kin.pDrive.z],
+          position: [cs.leftOuterX, kin.pDrive.y, kin.pDrive.z],
           rotation: [0, Math.PI * 0.5, 0]
         },
         explodedOffset: [-86, 0, 0],
         animation: {
           axis: 'z',
-          pivot: [0, 0, collarW * 0.5],
+          pivot: [0, 0, cs.totalW * 0.5],
           speedMultiplier: +1.0
         },
-        printOrientationNote: 'ABS — Black (40101). Print flat on Z=0 (100% walls, ZERO supports!). Twin of 08c indexing into the left molded D-flat dimple on 08e_main_drive_shaft.stl outside 03b_cframe_left_bridge\'s outboard bearing.'
+        printOrientationNote: `ABS — Black (40101). Print flat on Z=0 (100% walls, stepped Ø${(cs.rNose * 2).toFixed(1)} mm × ${cs.noseH.toFixed(1)} mm thrust nose UP, ZERO supports!). Identical to 08c: orient nose-inward (+X) so it contacts ONLY the ${params.bearingName} inner race while holding the wide collar clear of the outer race & bridge rim.`
       }));
     }
   }
@@ -1016,12 +1040,12 @@ export function buildBladeAndRollers(params, kin) {
   // (5–8× stronger in torsion & bending than vertical printing!), with 45° bed-side anti-elephant-foot chamfers,
   // 45° end lead-in chamfers, bearing-tuned OD, and 2× molded M3 set-screw axial lock dimples for 08c & 08d!
   {
-    const xStart = kin.leftBridgeDriveOuterX - kin.driveShaftCollarW - 0.6;
-    const drivenEndX = kin.beltPlaneX + (kin.drivenPulleyBodyW - kin.drivenBeltCenterZ) + kin.drivenPulleyHubH;
-    const xEnd = drivenEndX + 0.05 + kin.driveShaftCollarW + 0.5;
+    const cs = kin.driveShaftCollarSpec;
+    const xStart = cs.leftOuterX - 0.5;
+    const xEnd = cs.rightOuterX + 0.5;
     const shaftLen = xEnd - xStart;
-    const xLeftColCenter = kin.leftBridgeDriveOuterX - kin.driveShaftCollarW - 0.10 + 3.65;
-    const xRightColCenter = drivenEndX + 0.05 + 3.65;
+    const xLeftColCenter = cs.leftScrewX;
+    const xRightColCenter = cs.rightScrewX;
     const built = buildPrintableDriveShaftMesh(
       kin.printedDriveShaftR,
       kin.shaftFlatDepth,

@@ -66,6 +66,12 @@ export function buildThroatArm(params, kin) {
 
   // =========================================================================
   // 1. PRINTABLE: Unified C-Frame Belt-Drive Spine & High-and-Dry Motor Bulkhead
+  //    *** FROZEN / ALREADY PRINTED (2026-12-21, ALL DEFAULT_PARAMS) ***
+  //    DO NOT MODIFY THIS PART (03_cframe_drive_spine.stl) OR ANY SHARED
+  //    KINEMATICS/TOLERANCES THAT ALTER ITS GEOMETRY! Any fit, clearance, or
+  //    alignment adjustments discovered during assembly MUST be absorbed
+  //    exclusively in the unprinted mating parts. See AGENTS.md & HARDWARE_INVENTORY.md.
+  //
   //    Holds ALL 6 primary C-belt pulleys (P1, P2, P3, P_drive, P5, P6) AND the
   //    high-and-dry rear 775 DC motor mount in ONE flat-printed XY plane!
   //    C-mouth strictly clears the flat worktable (below tableBottomZ, behind tableMaxY,
@@ -181,9 +187,9 @@ export function buildThroatArm(params, kin) {
     const yP5LeftFlat = Math.max(yCrownLeft + 2.0, pt.y - Math.max(13.5, tensSlotW * 0.5 + 4.0));
 
     const cm = kin.cframeMortise;
-    const tol = params.slidingClearance;
-    const spTenonMinY = cm.spineSlotMinY + tol;
-    const spTenonMaxY = cm.spineSlotMaxY - tol;
+    const mTol = cm.tol;
+    const spTenonMinY = cm.spineSlotMinY + mTol;
+    const spTenonMaxY = cm.spineSlotMaxY - mTol;
     const zTenonBot = cm.tenonBotZ;
     const tCh = 2.5; // 45-deg bottom lead-in chamfer for effortless drop-in alignment into base mortise!
 
@@ -683,8 +689,8 @@ export function buildThroatArm(params, kin) {
       const driveBossR = kin.bearingPocketR + 5.0;      // 5.0 mm radial wall around outboard drive bearing
 
       const yBridgeRear = kin.yBridgeRear;
-      const lbTenonMinY = cm.leftSlotMinY + tol;
-      const lbTenonMaxY = cm.leftSlotMaxY - tol;
+      const lbTenonMinY = cm.leftSlotMinY + mTol;
+      const lbTenonMaxY = cm.leftSlotMaxY - mTol;
       const yLeftFootRear = cm.yLeftFootRear;
       const zDriveTop = Math.max(pDrv.z + driveBossR + 2.5, p7.z + rBossIdler);
       const p5BridgeHalfW = Math.max(12.5, kin.idlerSocketR + 5.2);

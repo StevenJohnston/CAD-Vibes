@@ -1094,8 +1094,12 @@ export function computeSawKinematics(rawParams) {
   const drivenTopRim = 0.6;
   const drivenPulleyBodyW = drivenFlangeBot + drivenBeltSlotW + drivenTopBevel + drivenTopRim;
   const drivenBeltCenterZ = drivenFlangeBot + drivenBeltSlotW * 0.5;
-  const drivenPulleyHubH = 2.6;
-  const driveShaftCollarW = 7.0; // Positive M3×8 SHCS D-bore axial locking collar (zero CA glue!)
+  const drivenPulleyHubH = 0.8; // Compact +X hub paired with 1.8 mm stepped locking-collar thrust nose (keeps beltCoverOuterX compact for M4×40 SHCS!)
+  const driveShaftCollarW = 7.0; // Positive M3×8 SHCS D-bore axial locking collar body (zero CA glue!)
+  const leftDriveBearOuterX = leftBridgeInnerX - leftBridgeWall - p.bearingWidth - 0.1;
+  const leftDriveBearInset = Math.max(0.2, leftDriveBearOuterX - leftBridgeDriveOuterX);
+  const driveShaftCollarNoseH = Number(Math.max(1.8, leftDriveBearInset + 0.85).toFixed(2)); // Stepped inner-race thrust nose clears snap-fit rim, bearing seal & outer race!
+  const driveShaftCollarTotalW = Number((driveShaftCollarW + driveShaftCollarNoseH).toFixed(2));
 
   const motorBossEndX = motorMountFaceX + p.motorBossLength;
   const motorShaftEndX = motorBossEndX + p.motorShaftLength;
@@ -1137,10 +1141,43 @@ export function computeSawKinematics(rawParams) {
     setScrewFromTipMm: Number((motorShaftEndX - motorPulleySetScrewX).toFixed(2))
   };
   const beltCoverOuterX = Math.max(
-    beltPlaneX + (drivenPulleyBodyW - drivenBeltCenterZ) + drivenPulleyHubH + 0.05 + driveShaftCollarW + 4.8,
+    beltPlaneX + (drivenPulleyBodyW - drivenBeltCenterZ) + drivenPulleyHubH + 0.05 + driveShaftCollarTotalW + 4.8,
     motorPulleyMaxX + 4.8
-  ); // Clears driven 60T pulley + M3 locking collar AND metal motor pulley hub by >= 1.6 mm inside 3.2 mm cover wall!
+  ); // Clears driven 60T pulley + stepped M3 locking collar AND metal motor pulley hub by >= 1.6 mm inside 3.2 mm cover wall!
   const shaftFlatDepth = Math.min(1.0, Math.max(0.55, p.bearingID * 0.11)); // Positive D-flat torque lock on drive shaft & both pulleys!
+
+  // Shared Stepped Inner-Race Drive-Shaft Locking Collar Spec (used by 08c, 08d, fasteners.js, 08e shaft & T3!)
+  const collarRNose = Math.min(mainBearingSafeLandR, Math.max(shaftSnugR + 0.55, p.bearingInnerRaceOD * 0.5 - 0.22));
+  const collarFlatX = shaftSnugR - shaftFlatDepth;
+  const collarM3NutT = (fM3.nutH || 2.3) + 0.5; // 2.8 mm fits verified 2.3 mm M3 hex nut + 0.5 mm clearance
+  const collarXNut0 = Math.max(collarFlatX + 1.6, collarRNose + 0.35); // Strictly outside thrust nose so top-drop M3 nut slot stays 100% unobstructed!
+  const collarXNut1 = collarXNut0 + collarM3NutT;
+  const collarOutR = Math.max(collarXNut1 + 2.4, shaftSnugR + 6.8, 11.2);
+  const collarBossHalfY = Math.max(m3HexAF * 0.5 + 0.8, 3.8);
+  const collarBossX = Math.sqrt(Math.max(1, collarOutR * collarOutR - collarBossHalfY * collarBossHalfY));
+  const collarScrewCenterZ = 3.65; // Center of z = 1.9..5.4 mm bridged radial M3×8 passage from flat outer face (z = 0)
+  const drivenPulleyEndXRef = beltPlaneX + (drivenPulleyBodyW - drivenBeltCenterZ) + drivenPulleyHubH;
+  const leftCollarOuterX = Number((leftDriveBearOuterX - 0.05 - driveShaftCollarTotalW).toFixed(3));
+  const rightCollarOuterX = Number((drivenPulleyEndXRef + 0.05 + driveShaftCollarTotalW).toFixed(3));
+  const driveShaftCollarSpec = {
+    bodyW: driveShaftCollarW,
+    noseH: driveShaftCollarNoseH,
+    totalW: driveShaftCollarTotalW,
+    rNose: collarRNose,
+    flatX: collarFlatX,
+    m3NutT: collarM3NutT,
+    xNut0: collarXNut0,
+    xNut1: collarXNut1,
+    colOutR: collarOutR,
+    bossHalfY: collarBossHalfY,
+    bossX: collarBossX,
+    screwCenterZ: collarScrewCenterZ,
+    leftBearOuterX: leftDriveBearOuterX,
+    leftOuterX: leftCollarOuterX,
+    leftScrewX: Number((leftCollarOuterX + collarScrewCenterZ).toFixed(3)),
+    rightOuterX: rightCollarOuterX,
+    rightScrewX: Number((rightCollarOuterX - collarScrewCenterZ).toFixed(3))
+  };
 
   // Dedicated GT2 Backside Idler Tensioner (uses 1× on-hand 624ZZ 4×13×5 mm bearing inside support-free 45° flanged roller!)
   const gt2IdlerBearingOD = 13.0;
@@ -1859,6 +1896,7 @@ export function computeSawKinematics(rawParams) {
   const rearDeckThick = rearDeckSolidT + rearDeckNutPocketD; // 10.0 mm for M4
 
   const tol = p.slidingClearance;
+  const mortiseTol = p.mortiseClearance; // Snug structural mortise clearance (default 0.10 mm/side = 0.20 mm total)
   const mortiseSlotDepth = 34.0;
   const mortiseFloorT = 6.0;
   const zSlotFloor = tableBottomZ - mortiseSlotDepth;
@@ -1874,10 +1912,10 @@ export function computeSawKinematics(rawParams) {
   const zBoltBot = crossBoltZ - chHW;
   const zBoltTop = crossBoltZ + chHW;
 
-  const spineSlotX0 = spineInnerX - tol;
-  const spineSlotX1 = spineOuterX + tol;
-  const leftSlotX0 = leftBridgeOuterX - tol;
-  const leftSlotX1 = leftBridgeInnerX + tol;
+  const spineSlotX0 = spineInnerX - mortiseTol;
+  const spineSlotX1 = spineOuterX + mortiseTol;
+  const leftSlotX0 = leftBridgeOuterX - mortiseTol;
+  const leftSlotX1 = leftBridgeInnerX + mortiseTol;
 
   const leftCrossBoltLen = 35; // Verified on-hand M4×35 SHCS entering from LEFT flat wall (X = sumpLeftOuterX)!
   const leftNutWallT = 3.6;
@@ -2110,6 +2148,7 @@ export function computeSawKinematics(rawParams) {
   };
 
   const cframeMortise = {
+    tol: mortiseTol,
     slotDepth: mortiseSlotDepth,
     floorT: mortiseFloorT,
     zSlotFloor,
@@ -2712,7 +2751,7 @@ export function computeSawKinematics(rawParams) {
     leftBridgeInnerX, leftBridgeWall, leftBridgeThick, leftBridgeOuterX, leftBridgeDriveOuterX, leftBridgeDrivePocketD, leftBridgeDriveSnapMetrics,
     axleHeadSeatX, axleNutSeatX,
     motorPulleyPitchR, motorPulleyFlangeR, drivenPulleyPitchR, drivenPulleyFlangeR, gearRatio,
-    motorPulleyHubInboard, motorPulleySpec, motorVentSpec, beltPlaneX, drivenFlangeBot, drivenBeltSlotW, drivenTopBevel, drivenTopRim, drivenPulleyBodyW, drivenBeltCenterZ, drivenPulleyHubH, driveShaftCollarW, beltCoverOuterX, shaftFlatDepth, motorBeltLengthMm, motorBeltCenterDist, motorY, motorZ, motorRecessR,
+    motorPulleyHubInboard, motorPulleySpec, motorVentSpec, beltPlaneX, drivenFlangeBot, drivenBeltSlotW, drivenTopBevel, drivenTopRim, drivenPulleyBodyW, drivenBeltCenterZ, drivenPulleyHubH, driveShaftCollarW, driveShaftCollarNoseH, driveShaftCollarTotalW, driveShaftCollarSpec, beltCoverOuterX, shaftFlatDepth, motorBeltLengthMm, motorBeltCenterDist, motorY, motorZ, motorRecessR,
     secondaryBelt, gt2Tensioner,
     wallT, sumpInnerMinX, sumpInnerMaxX, sumpLeftOuterX, rearChassisLeftX, sumpRightOuterX,
     sumpInnerMinY, sumpOuterMinY, sumpInnerMaxY, sumpRearWallOuterY, rearChassisOuterY,
@@ -2801,9 +2840,8 @@ function buildSawHardwareBom(params, kin, parts, validation) {
   const fM4 = kin.fasteners?.M4 || { hexHeadH: 3.0, shcsH: 4.2, nutH: 3.0, nylocH: 4.9, washerH: 0.8 };
   const fM5 = kin.fasteners?.M5 || { hexHeadH: 3.7, nutH: 3.9, nylocH: 4.9, washerH: 1.0 };
 
-  const shaftStartX = kin.leftBridgeDriveOuterX - kin.driveShaftCollarW - 0.6;
-  const drivenEndX = kin.beltPlaneX + (kin.drivenPulleyBodyW - kin.drivenBeltCenterZ) + kin.drivenPulleyHubH;
-  const shaftEndX = drivenEndX + 0.05 + kin.driveShaftCollarW + 0.5;
+  const shaftStartX = kin.driveShaftCollarSpec.leftOuterX - 0.5;
+  const shaftEndX = kin.driveShaftCollarSpec.rightOuterX + 0.5;
   const shaftLenMm = Math.round(shaftEndX - shaftStartX);
 
   const idlerDia = kin.idlerBoltDia;

@@ -793,15 +793,11 @@ export function buildFasteners(params, kin) {
   //     inside twin 08c_drive_shaft_collar_right & 08d_drive_shaft_collar_left!
   // =========================================================================
   {
-    const flatX = kin.shaftSnugR - kin.shaftFlatDepth;
-    const xNut0 = flatX + 1.6;
-    const xNut1 = xNut0 + 2.8;
-    const colOutR = Math.max(xNut1 + 2.4, kin.shaftSnugR + 6.8, 11.2);
-    const bossHalfY = 3.8;
-    const bossX = Math.sqrt(Math.max(1, colOutR * colOutR - bossHalfY * bossHalfY));
-    const drivenEndX = kin.beltPlaneX + (kin.drivenPulleyBodyW - kin.drivenBeltCenterZ) + kin.drivenPulleyHubH;
-    const xRightColCenter = drivenEndX + 0.05 + 3.65;
-    const xLeftColCenter = kin.leftBridgeDriveOuterX - kin.driveShaftCollarW - 0.10 + 3.65;
+    const cs = kin.driveShaftCollarSpec;
+    const xNut1 = cs.xNut1;
+    const bossX = cs.bossX;
+    const xRightColCenter = cs.rightScrewX;
+    const xLeftColCenter = cs.leftScrewX;
 
     // Verified M3×8 SHCS (3.0 mm head H, Ø5.4 mm OD) enters from -Z pointing +Z onto molded D-flat lock dimple!
     const setScrewMesh = buildSocketHeadBoltMesh(3.0, 8.0);

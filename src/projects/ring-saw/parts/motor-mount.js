@@ -66,7 +66,7 @@ export function buildMotorMount(params, kin) {
     const tol = params.slidingClearance;
     const zDeck = kin.tableBottomZ;
     const zCenter = kin.motorZ;
-    const motorR = params.motorOD * 0.5 + 0.35; // Snug saddle fit around 775 motor OD
+    const motorR = params.motorOD * 0.5 + 0.25; // Tight clamping saddle fit around 775 motor OD (-0.20 mm Ø tighter!)
     const zTop = zCenter + 1.5;
     const boltDY = mc.boltOffsetY;
     const chHW = Math.max(2.3, kin.boltHoleR + 0.1); // 4.6 mm M4 clamp bolt channel width

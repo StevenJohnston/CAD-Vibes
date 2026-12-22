@@ -177,6 +177,7 @@ export const ringSawProject = {
         { key: 'tpuSnapLip', label: 'TPU V-Tire Snap Lip (+radial)', min: 0.00, max: 0.60, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'boltClearance', label: 'Bolt Clearance (+radial)', min: 0.10, max: 0.35, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'slidingClearance', label: 'Sliding Fit Clearance', min: 0.15, max: 0.45, step: 0.05, unit: 'mm', decimals: 2 },
+        { key: 'mortiseClearance', label: 'C-Frame Mortise Fit (/side)', min: 0.05, max: 0.25, step: 0.01, unit: 'mm', decimals: 2 },
         { key: 'gt2ToothClearance', label: 'GT2 Pulley Tooth Clearance', min: -0.04, max: 0.20, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'gt2ToothDepth', label: 'GT2 Pulley Tooth Depth', min: 0.75, max: 1.15, step: 0.05, unit: 'mm', decimals: 2 },
         { key: 'bladeGuideClearance', label: 'Pinch Guide Clearance (/side)', min: 0.04, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },

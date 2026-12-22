@@ -41,7 +41,7 @@ import {
 } from '../../../cad/stencil-text.js';
 import { createPart } from '../../../cad/part-contract.js';
 import { buildMotorMount } from './motor-mount.js';
-import { buildPrintableDriveShaftMesh } from './blade-and-rollers.js';
+import { buildPrintableDriveShaftMesh, buildDriveShaftLockCollarMesh } from './blade-and-rollers.js';
 
 // Standard Three.js Euler XYZ transforms matching the main Ring Saw assembly
 const SIDE_PROFILE_POS = [Math.PI * 0.5, Math.PI * 0.5, 0];  // local (u, v, w) -> world (+w, +u, +v)
@@ -1083,91 +1083,22 @@ function buildTestSection3DriveShaft(params, kin) {
       explodedOffset: [-18, 0, 0]
     }));
 
-    // Real 7.0 mm M3 Set-Screw D-Bore Locking Collar (exact replica of 08c_drive_shaft_collar_right!)
-    const collarW = kin.driveShaftCollarW;
-    const boreR = kin.shaftSnugR;
-    const flatX = boreR - kin.shaftFlatDepth;
-    const m3NutT = 2.8;
-    const m3NutHY = kin.m3HexAF * 0.5;
-    const m3ScrewHW = 1.75;
-    const xNut0 = flatX + 1.6;
-    const xNut1 = xNut0 + m3NutT;
-    const colOutR = Math.max(xNut1 + 2.4, boreR + 6.8, 11.2);
-    const zNutFloor = 0.8;
-    const zScrewBot = 1.9;
-    const zScrewTop = zScrewBot + m3ScrewHW * 2;
-    const bossHalfY = Math.max(m3NutHY + 0.8, 3.8);
-    const bossX = Math.sqrt(Math.max(1, colOutR * colOutR - bossHalfY * bossHalfY));
-    const aBoss = Math.atan2(bossHalfY, bossX);
-    const colArcPts = [];
-    for (let i = 0; i <= 28; i++) {
-      const a = aBoss + (i / 28) * (Math.PI * 2 - 2 * aBoss);
-      colArcPts.push({ x: Math.cos(a) * colOutR, y: Math.sin(a) * colOutR });
-    }
-    const colOuterSolid = ensureCCW2D([...colArcPts, { x: bossX, y: -m3ScrewHW }, { x: bossX, y: +m3ScrewHW }]);
-    const dAlpha = Math.acos(Math.max(-0.99, Math.min(0.99, flatX / boreR)));
-    const dArcPts = [];
-    for (let i = 0; i <= 28; i++) {
-      const a = dAlpha + (i / 28) * (Math.PI * 2 - 2 * dAlpha);
-      dArcPts.push({ x: Math.cos(a) * boreR, y: Math.sin(a) * boreR });
-    }
-    const dFlatY = Math.sin(dAlpha) * boreR;
-    const useFlatSplits = dFlatY > m3ScrewHW + 0.15;
-    const colBoreClosed = ensureCCW2D(useFlatSplits
-      ? [...dArcPts, { x: flatX, y: -m3ScrewHW }, { x: flatX, y: +m3ScrewHW }]
-      : dArcPts);
-    const nutSlotPoly = ensureCCW2D([
-      { x: xNut0, y: -m3NutHY }, { x: xNut1, y: -m3NutHY },
-      { x: xNut1, y: -m3ScrewHW }, { x: xNut1, y: +m3ScrewHW },
-      { x: xNut1, y: +m3NutHY }, { x: xNut0, y: +m3NutHY },
-      { x: xNut0, y: +m3ScrewHW }, { x: xNut0, y: -m3ScrewHW }
-    ]);
-    const colScrewBandPoly = ensureCCW2D([
-      ...colArcPts, { x: bossX, y: -m3ScrewHW }, { x: xNut1, y: -m3ScrewHW },
-      { x: xNut1, y: -m3NutHY }, { x: xNut0, y: -m3NutHY }, { x: xNut0, y: -m3ScrewHW },
-      ...(useFlatSplits ? [{ x: flatX, y: -m3ScrewHW }] : []),
-      ...dArcPts.slice().reverse(),
-      ...(useFlatSplits ? [{ x: flatX, y: +m3ScrewHW }] : []),
-      { x: xNut0, y: +m3ScrewHW }, { x: xNut0, y: +m3NutHY },
-      { x: xNut1, y: +m3NutHY }, { x: xNut1, y: +m3ScrewHW }, { x: bossX, y: +m3ScrewHW }
-    ]);
-    const screwOuterCap = ensureCCW2D([
-      { x: xNut1, y: -m3ScrewHW }, { x: bossX, y: -m3ScrewHW },
-      { x: bossX, y: +m3ScrewHW }, { x: xNut1, y: +m3ScrewHW }
-    ]);
-    const screwInnerCap = ensureCCW2D(useFlatSplits
-      ? [{ x: flatX, y: -m3ScrewHW }, { x: xNut0, y: -m3ScrewHW }, { x: xNut0, y: +m3ScrewHW }, { x: flatX, y: +m3ScrewHW }]
-      : [dArcPts[28], { x: xNut0, y: -m3ScrewHW }, { x: xNut0, y: +m3ScrewHW }, dArcPts[0]]);
-    const colMb = new ManifoldMeshBuilder();
-    colMb.addTriangulatedZ(colOuterSolid, [colBoreClosed], 0, false);
-    colMb.addWallLoop(colOuterSolid, 0, zNutFloor, false);
-    colMb.addWallLoop(colBoreClosed, 0, zNutFloor, true);
-    colMb.addTriangulatedZ(nutSlotPoly, [], zNutFloor, true);
-    colMb.addWallLoop(colOuterSolid, zNutFloor, zScrewBot, false);
-    colMb.addWallLoop(colBoreClosed, zNutFloor, zScrewBot, true);
-    colMb.addWallLoop(nutSlotPoly, zNutFloor, zScrewBot, true);
-    colMb.addTriangulatedZ(screwOuterCap, [], zScrewBot, true);
-    colMb.addTriangulatedZ(screwInnerCap, [], zScrewBot, true);
-    colMb.addWallLoop(colScrewBandPoly, zScrewBot, zScrewTop, false);
-    colMb.addTriangulatedZ(screwOuterCap, [], zScrewTop, false);
-    colMb.addTriangulatedZ(screwInnerCap, [], zScrewTop, false);
-    colMb.addWallLoop(colOuterSolid, zScrewTop, collarW, false);
-    colMb.addWallLoop(colBoreClosed, zScrewTop, collarW, true);
-    colMb.addWallLoop(nutSlotPoly, zScrewTop, collarW, true);
-    colMb.addTriangulatedZ(colOuterSolid, [colBoreClosed, nutSlotPoly], collarW, true);
-    colMb.ensureOutwardWinding();
-    colMb.shiftToBedOrigin(false);
+    // Real Stepped-Nose M3 Set-Screw D-Bore Locking Collar (exact 1:1 replica of 08c/08d — zero outer-race rub!)
+    const cs = kin.driveShaftCollarSpec;
+    const colMb = buildDriveShaftLockCollarMesh(kin);
     items.push(colMb);
 
+    const t3RightBearOuterX = kin.spineOuterX - 0.1;
+    const t3CollarOuterX = t3RightBearOuterX + 0.05 + cs.totalW;
     subParts.push(makeKitSubPart({
       id: 't3_dflat_collar',
-      name: 'M3 Set-Screw D-Bore Locking Collar (7.0 mm)',
+      name: `Stepped-Nose M3 Set-Screw D-Bore Locking Collar (Ø${(cs.rNose * 2).toFixed(1)} mm Nose)`,
       mesh: colMb,
       color: 0xf59e0b,
-      assemblyTransform: { position: [kin.spineOuterX + 1.0, 0, zMid], rotation: [0, Math.PI * 0.5, 0] },
+      assemblyTransform: { position: [t3CollarOuterX, 0, zMid], rotation: [Math.PI, -Math.PI * 0.5, 0] },
       explodedOffset: [52, 0, 0],
-      animation: { axis: 'z', pivot: [0, 0, collarW * 0.5], speedMultiplier: -1.0 },
-      printOrientationNote: 'Exact replica of 08c_drive_shaft_collar_right: drop an M3 hex nut into the top slot and lock onto the D-flat with an M3×8 screw!'
+      animation: { axis: 'z', pivot: [0, 0, cs.totalW * 0.5], speedMultiplier: +1.0 },
+      printOrientationNote: `Exact 1:1 replica of 08c/08d: stepped Ø${(cs.rNose * 2).toFixed(1)} mm × ${cs.noseH.toFixed(1)} mm inner-race thrust nose faces inward (-X) so it contacts ONLY the ${params.bearingName} inner race with zero outer-race or spine rub! Drop an M3 hex nut into the top slot and lock onto the D-flat dimple with an M3×8 SHCS.`
     }));
 
     const spanGap = kin.spineInnerX - kin.leftBridgeInnerX;
@@ -1221,8 +1152,8 @@ function buildTestSection3DriveShaft(params, kin) {
 
     // 3D-Printable Horizontal ABS-GF Red D-Flat Main Drive Shaft (exact 1:1 profile of 08e_main_drive_shaft.stl, printed flat on Z=0!)
     const shaftStartX = kin.leftBridgeDriveOuterX - 2.0;
-    const shaftEndX = kin.spineOuterX + 1.0 + kin.driveShaftCollarW + 2.0;
-    const xRightColCenter = kin.spineOuterX + 1.0 + 3.65;
+    const shaftEndX = t3CollarOuterX + 2.0;
+    const xRightColCenter = t3CollarOuterX - cs.screwCenterZ;
     const builtShaft = buildPrintableDriveShaftMesh(
       kin.printedDriveShaftR,
       kin.shaftFlatDepth,
@@ -1299,10 +1230,12 @@ function buildTestSection4MotorAndGt2(params, kin) {
   const testGtTravel = Math.min(12.0, gt.maxTravelMm);
   const gtZMin = gtRelZ - gt.blockBotH - 0.5;
   const gtZMax = gtRelZ + testGtTravel + gt.blockTopH + 0.5;
-  const gtNutBot = gtZMax + 2.6;
+  const gtRecessZMin = gtRelZ - gt.blockBotH - gt.flangePadZ - tol;
+  const gtRecessZMax = gtRelZ + testGtTravel + gt.blockTopH + gt.flangePadZ + tol;
+  const gtNutBot = Math.max(gtZMax + 2.6, gtRecessZMax + 1.8);
   const gtNutTop = gtNutBot + 4.4;
   const zTop = Math.max(gtNutTop + 3.0, kin.motorRecessR + 6.0);
-  const zBot = Math.min(gtZMin - 6.5, -(kin.motorRecessR + 6.0));
+  const zBot = Math.min(gtRecessZMin - 6.0, gtZMin - 6.5, -(kin.motorRecessR + 6.0));
   const zMid = -zBot + 3.0;
   const zGtBlock = zMid + gtRelZ + testGtTravel * 0.4;
 
@@ -1344,6 +1277,11 @@ function buildTestSection4MotorAndGt2(params, kin) {
       { x: gtRelY + gt.slotW * 0.5, y: gtZMax }, { x: gtRelY + leadHW, y: gtZMax },
       { x: gtRelY - leadHW, y: gtZMax }, { x: gtRelY - gt.slotW * 0.5, y: gtZMax }
     ]);
+    const gtFlangeRecessRect = ensureCCW2D([
+      { x: gtRelY - gt.recessHalfW, y: gtRecessZMin }, { x: gtRelY + gt.recessHalfW, y: gtRecessZMin },
+      { x: gtRelY + gt.recessHalfW, y: gtRecessZMax }, { x: gtRelY - gt.recessHalfW, y: gtRecessZMax }
+    ]);
+    const wGt2Rec = Math.min(w0 - 0.6, gt.recessD);
     const gtNutWin = ensureCCW2D([
       { x: gtRelY - nutHW, y: gtNutBot }, { x: gtRelY - leadHW, y: gtNutBot },
       { x: gtRelY + leadHW, y: gtNutBot }, { x: gtRelY + nutHW, y: gtNutBot },
@@ -1375,11 +1313,20 @@ function buildTestSection4MotorAndGt2(params, kin) {
     const motorSlotBot = makeSlot2D(-tensionTravel, -pitchHalf, +tensionTravel, -pitchHalf, mBoltR * 2, 8);
 
     const mb = new ManifoldMeshBuilder();
-    mb.addTriangulatedZ(outerPoly, [motorBodyRecess, gtSlotRect, gtNutWin], 0, false);
-    mb.addWallLoop(outerPoly, 0, w0, false);
-    mb.addWallLoop(motorBodyRecess, 0, w0, true);
-    mb.addWallLoop(gtSlotRect, 0, w0, true);
-    mb.addWallLoop(gtNutWin, 0, w0, true);
+    // Layer 0a [0 .. wGt2Rec]: Flush recessed pocket for GT2 block -X lip (prints face-UP — ZERO supports, matches 03_cframe_drive_spine!)
+    mb.addTriangulatedZ(outerPoly, [motorBodyRecess, gtFlangeRecessRect, gtNutWin], 0, false);
+    mb.addWallLoop(outerPoly, 0, wGt2Rec, false);
+    mb.addWallLoop(motorBodyRecess, 0, wGt2Rec, true);
+    mb.addWallLoop(gtFlangeRecessRect, 0, wGt2Rec, true);
+    mb.addWallLoop(gtNutWin, 0, wGt2Rec, true);
+    // Step at wGt2Rec: recessed GT2 flange pocket steps cleanly down to gtSlotRect (-w -> upward floor when flat-printed!)
+    mb.addTriangulatedZ(gtFlangeRecessRect, [gtSlotRect], wGt2Rec, false);
+
+    // Layer 0b [wGt2Rec .. w0]
+    mb.addWallLoop(outerPoly, wGt2Rec, w0, false);
+    mb.addWallLoop(motorBodyRecess, wGt2Rec, w0, true);
+    mb.addWallLoop(gtSlotRect, wGt2Rec, w0, true);
+    mb.addWallLoop(gtNutWin, wGt2Rec, w0, true);
 
     mb.addTriangulatedZ(leadUpper, [], w0, true);
     mb.addTriangulatedZ(leadLower, [], w0, true);
@@ -1416,7 +1363,7 @@ function buildTestSection4MotorAndGt2(params, kin) {
       cutawayGroup: true,
       assemblyTransform: { position: [kin.spineOuterX, 0, zMid], rotation: SIDE_PROFILE_NEG },
       explodedOffset: [0, 0, 0],
-      printOrientationNote: `Toggle X-Ray to inspect the ${kin.motorFlangeT.toFixed(1)} mm motor flange step, captive M5 nut pocket, and GT2 slide channel.`
+      printOrientationNote: `Toggle X-Ray to inspect the ${kin.motorFlangeT.toFixed(1)} mm motor flange step, ${gt.recessD.toFixed(1)} mm recessed GT2 flange lip pocket, captive M5 nut pocket, and GT2 slide channel.`
     }));
   }
 
@@ -1898,26 +1845,27 @@ function buildTestSection5BladeGuides(params, kin) {
     const bridgePolyHex = shiftY(bridgePoly0, -hexD * pl.tan);
     const bridgePolyTop = shiftY(bridgePoly0, -thickY * pl.tan);
 
-    const boreL = makeCircle2D(-pl.xLeft, 0, kin.m4HoleR, 24);
-    const hexL = makeHex2D(-pl.xLeft, 0, kin.m4HexAF);
-    const bossL = makeCircle2D(-pl.xLeft, 0, kin.miniBearingSafeLandR, 24);
-    const slotR = makeSlot2D(-pl.xRight - 1.5, 0, -pl.xRight + 1.5, 0, kin.m4HoleR * 2, 8);
-    const recR = makeSlot2D(-pl.xRight - 1.5, 0, -pl.xRight + 1.5, 0, kin.m4HexAF + 0.4, 8);
-    const bossR = makeSlot2D(-pl.xRight - 1.5, 0, -pl.xRight + 1.5, 0, kin.miniBearingSafeLandR * 2, 8);
+    const hexChannelW = (kin.m4BoltHexAF || kin.m4HexAF) + 0.20; // 7.45 mm anti-rotation M4 hex slot matching 14_under_table_pinch_bridge!
+    const slotL = makeSlot2D(-pl.xLeft - 1.5, 0, -pl.xLeft + 1.5, 0, kin.m4HoleR * 2, 10);
+    const recL = makeSlot2D(-pl.xLeft - 1.5, 0, -pl.xLeft + 1.5, 0, hexChannelW, 10);
+    const bossL = makeSlot2D(-pl.xLeft - 1.5, 0, -pl.xLeft + 1.5, 0, kin.miniBearingSafeLandR * 2, 10);
+    const slotR = makeSlot2D(-pl.xRight - 1.5, 0, -pl.xRight + 1.5, 0, kin.m4HoleR * 2, 10);
+    const recR = makeSlot2D(-pl.xRight - 1.5, 0, -pl.xRight + 1.5, 0, hexChannelW, 10);
+    const bossR = makeSlot2D(-pl.xRight - 1.5, 0, -pl.xRight + 1.5, 0, kin.miniBearingSafeLandR * 2, 10);
 
-    mb.addTriangulatedZ(bridgePoly0, [hexL, recR], 0, false);
+    mb.addTriangulatedZ(bridgePoly0, [recL, recR], 0, false);
     addLoftWallLoop(mb, bridgePoly0, bridgePolyHex, 0, hexD, false);
-    mb.addWallLoop(hexL, 0, hexD, true);
+    mb.addWallLoop(recL, 0, hexD, true);
     mb.addWallLoop(recR, 0, hexD, true);
-    mb.addTriangulatedZ(hexL, [boreL], hexD, false);
+    mb.addTriangulatedZ(recL, [slotL], hexD, false);
     mb.addTriangulatedZ(recR, [slotR], hexD, false);
     addLoftWallLoop(mb, bridgePolyHex, bridgePolyTop, hexD, thickY, false);
-    mb.addWallLoop(boreL, hexD, thickY, true);
+    mb.addWallLoop(slotL, hexD, thickY, true);
     mb.addWallLoop(slotR, hexD, thickY, true);
     mb.addTriangulatedZ(bridgePolyTop, [bossL, bossR], thickY, true);
     mb.addWallLoop(bossL, thickY, zBossTop, false);
-    mb.addWallLoop(boreL, thickY, zBossTop, true);
-    mb.addTriangulatedZ(bossL, [boreL], zBossTop, true);
+    mb.addWallLoop(slotL, thickY, zBossTop, true);
+    mb.addTriangulatedZ(bossL, [slotL], zBossTop, true);
     mb.addWallLoop(bossR, thickY, zBossTop, false);
     mb.addWallLoop(slotR, thickY, zBossTop, true);
     mb.addTriangulatedZ(bossR, [slotR], zBossTop, true);
@@ -2133,7 +2081,7 @@ function buildTestSection5BladeGuides(params, kin) {
       calibratesDesc: 'Proves the upside-down waffle-grid worktable surface, 45° top-drop throat insert lock, sump-rim pinch bridge seating, and blade pinch clearance.',
       miniAssembly: subParts,
       relatedParts: [
-        { id: 'under_table_pinch_bridge', label: '14 · Under-Table Pinch Bridge', why: 'Fixed + slotted 624ZZ pinch bearing centering' },
+        { id: 'under_table_pinch_bridge', label: '14 · Under-Table Pinch Bridge', why: 'Dual ±1.5 mm slotted 624ZZ pinch bearing centering' },
         { id: 'worktable_throat_insert', label: '16 · Worktable Throat Insert', why: '45° top-drop bevel fit & narrow blade kerf' },
         { id: 'removable_worktable', label: '02 · Removable Worktable', why: 'Worktable 45° throat pocket geometry' },
         { id: 'housing_sump_base', label: '01 · Waterproof Sump Base', why: 'Top-rim pinch bridge saddle notch clearance' }
@@ -2149,7 +2097,7 @@ function buildTestSection6PortalSaddle(params, kin) {
   const items = [];
   const subParts = [];
   const cm = kin.cframeMortise;
-  const tol = params.slidingClearance;
+  const mTol = cm.tol; // Snug structural mortise clearance (default 0.10 mm/side = 0.20 mm total, matching 01b/03/03b!)
   const chHW = cm.chHW;
   const nutHY = cm.nutSlotW * 0.5;
   const slotDepth = Math.min(26.0, cm.slotDepth); // Compact 26 mm test depth (~30 min print!) with exact clearances & cross-bolt!
@@ -2301,8 +2249,8 @@ function buildTestSection6PortalSaddle(params, kin) {
 
   // 2. Right Spine Tenon Stub (18 mm) & Left Bridge Tenon Stub (7 mm) with 45° lead-in chamfers & deck shoulders!
   {
-    const tMinY = slotY0 + tol;
-    const tMaxY = slotY1 - tol;
+    const tMinY = slotY0 + mTol;
+    const tMaxY = slotY1 - mTol;
     const tBot = floorH + 0.5;
     const tCh = 2.2;
     const stubTopZ = totalH + 16.0;
@@ -2435,7 +2383,7 @@ function buildTestSection6PortalSaddle(params, kin) {
     metalness: 0.14,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: 'Structural test kit (flat on Z=0, zero supports, ~30 min). Drop an M4 hex nut from above into the captive nut slot, slide both C-frame tenon stubs straight down into the twin mortise sockets, lock with 1× M4×60 horizontal cross-bolt from the right wall, and hand-flex to verify rock-solid zero-wobble integration — plus test the Ø10 mm flush drain plug seal!',
+    printOrientationNote: `Structural test kit (flat on Z=0, zero supports, ~30 min — snug ${cm.tol.toFixed(2)} mm/side mortise clearance!). Drop an M4 hex nut from above into the captive nut slot, slide both C-frame tenon stubs straight down into the twin mortise sockets, lock with 1× M${Math.round(params.boltSize)}×${cm.spineCrossBoltLen || 40} horizontal cross-bolt from the right wall, and hand-flex to verify rock-solid zero-wobble integration — plus test the Ø10 mm flush drain plug seal!`,
     meta: {
       boardGroup: 'structural',
       boardNumber: 17,
