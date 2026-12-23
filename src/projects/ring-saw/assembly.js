@@ -1512,8 +1512,9 @@ export function computeSawKinematics(rawParams) {
 
   // Front-extended water bath depth (all added depth extends FORWARD ahead of the cutting blade to catch splash!)
   const splitTenonDepthPre = 7.0;
+  const frontDoveDepthPre = 5.5;
   const maxBaseBedSpanPre = Math.max(p.bedWidth, p.bedDepth) - 6.0;
-  const maxReachFrontYPre = Math.ceil((sumpRearWallOuterY + splitTenonDepthPre) - maxBaseBedSpanPre + 0.9);
+  const maxReachFrontYPre = Math.ceil((sumpRearWallOuterY + splitTenonDepthPre + frontDoveDepthPre) - maxBaseBedSpanPre);
   const minSumpInnerMinY = Math.floor(Math.min(
     p1.y - idlerBeltPulleyR - primaryBeltT - 2.2,
     pinchLowBridgeFrontY - 5.5
@@ -1707,17 +1708,22 @@ export function computeSawKinematics(rawParams) {
   // Station 2 (Rear-Right Side Rail on 01_water_sump_base) & Station 3 (Elongated Rear Back-Wall PSU Rail on 01b_rear_chassis_base)!
   // Two-Piece Split Anti-Tip Base Geometry (keeps 100% of wet water bath unbroken while slotting rear motor chassis via twin 45° dovetails
   // so 01_water_sump_base extends forward as far as the printer bed allows — virtually eliminating forward tipping!):
+  const dtTol = p.dovetailClearance; // Snug perpendicular cheek clearance (default 0.10 mm/side — matches verified C-frame mortise fit!)
   const splitSeamY = sumpRearWallOuterY;
   const splitGlueGapY = 0.12;
   const splitRearStartY = splitSeamY + splitGlueGapY;
   const splitTenonDepth = 7.0;
+  // FROZEN 01b_rear_chassis_base female slot baseline (printed at slidingClearance = 0.25):
+  // Keep female slot geometry unchanged while growing 01_water_sump_base's male tenons outward for `dovetailClearance`!
   const splitSlotDepth = splitTenonDepth + p.slidingClearance;
-  const splitNeckHalfX = 5.5;
+  const splitBaseNeckHalfX = 5.5;
   const splitUndercut = 3.5; // Exact 0.50 X/Y cheek flare slope over 7.0 mm depth
-  const splitHeadHalfX = splitNeckHalfX + splitUndercut;
   const splitCheekSlope = splitUndercut / splitTenonDepth;
-  const splitSlotNeckHalfX = Number((splitNeckHalfX + splitCheekSlope * splitGlueGapY + p.slidingClearance).toFixed(3));
+  const splitSlotNeckHalfX = Number((splitBaseNeckHalfX + splitCheekSlope * splitGlueGapY + p.slidingClearance).toFixed(3));
   const splitSlotHeadHalfX = Number((splitSlotNeckHalfX + splitCheekSlope * splitSlotDepth).toFixed(3));
+  const splitCheekHorizClr = dtTol * Math.hypot(1, splitCheekSlope); // Perpendicular cheek clearance -> horizontal X offset
+  const splitNeckHalfX = Number((splitBaseNeckHalfX + p.slidingClearance - splitCheekHorizClr).toFixed(3));
+  const splitHeadHalfX = Number((splitNeckHalfX + splitUndercut).toFixed(3));
   const splitSpanW = sumpRightOuterX - sumpLeftOuterX;
   const splitMidX = 0.5 * (sumpLeftOuterX + sumpRightOuterX);
   const splitOffsetX = Math.min(splitSpanW * 0.27, splitSpanW * 0.5 - splitSlotHeadHalfX - 5.2);
@@ -1737,11 +1743,8 @@ export function computeSawKinematics(rawParams) {
   const splitTenonStraightTopZ = splitTenonMidZ - 3.5;
 
   const splitRearTipY = splitSeamY + splitTenonDepth;
-  const maxBaseBedSpan = maxBaseBedSpanPre; // 334 mm usable length on 340 mm H2S bed!
-  const maxReachFrontY = maxReachFrontYPre;
-  const targetFrontBaseY = Math.max(tableMinY + 9.0, maxReachFrontY);
-  const hasFrontBaseExt = (sumpOuterMinY - targetFrontBaseY) >= 24.0;
-  const frontBaseMinY = hasFrontBaseExt ? targetFrontBaseY : sumpOuterMinY;
+  const hasFrontBaseExt = false;
+  const frontBaseMinY = sumpOuterMinY;
   const baseSplit = {
     enabled: true,
     seamY: splitSeamY,
@@ -1764,7 +1767,150 @@ export function computeSawKinematics(rawParams) {
     rearTipY: splitRearTipY,
     hasFrontBaseExt,
     frontBaseMinY,
-    frontExtMm: Math.max(0, sumpOuterMinY - frontBaseMinY)
+    frontExtMm: 0
+  };
+
+  // Station 0: Full-Height Front 45° Vertical Male Dovetail on 01_water_sump_base.stl (at default water bath front!)
+  // Keeps 01_water_sump_base.stl 100% invariant to worktable size so variable-size worktables & their separate
+  // slide-in front leg supports (02b_worktable_front_legs.stl) can be swapped tool-free without reprinting the sump!
+  const frontDoveDepth = frontDoveDepthPre; // 5.5 mm universal 45° vertical dovetail standard
+  const frontDoveNeckHalfX = sideRailNeckHalfY; // 12.0 mm -> 24.0 mm neck
+  const frontDoveHeadHalfX = sideRailHeadHalfY; // 17.5 mm -> 35.0 mm outer head (exact 45.0° locking cheeks!)
+  const frontDoveCheekSlope = (frontDoveHeadHalfX - frontDoveNeckHalfX) / frontDoveDepth; // 1.000
+  const frontDoveTipTopZ = Number(Math.min(splitTenonTipTopZ, wtWingFullZ - Math.ceil(railWingOutMax * 1.08) - 1.0).toFixed(3));
+  const frontDoveMidZ = Number(Math.min(splitTenonMidZ, frontDoveTipTopZ - 3.5).toFixed(3));
+  const frontDoveStraightTopZ = Number(Math.min(splitTenonStraightTopZ, frontDoveMidZ - 3.5).toFixed(3));
+  const frontDovetail = {
+    enabled: (sumpLeftOuterX + 5.0 < -frontDoveHeadHalfX - 1.5) && (sumpRightOuterX - 5.0 > frontDoveHeadHalfX + 1.5),
+    centerX: 0.0,
+    wallY: sumpOuterMinY,
+    depth: frontDoveDepth,
+    tipY: Number((sumpOuterMinY - frontDoveDepth).toFixed(3)),
+    neckHalfX: frontDoveNeckHalfX,
+    headHalfX: frontDoveHeadHalfX,
+    cheekSlope: frontDoveCheekSlope,
+    zStraightTop: frontDoveStraightTopZ,
+    zMid: frontDoveMidZ,
+    zTipTop: frontDoveTipTopZ
+  };
+
+  // Separate Printable Slide-In Worktable Front Leg Support (02b_worktable_front_legs.stl):
+  // Slides straight DOWN (-Z) onto 01_water_sump_base's front 45° dovetail, automatically scaling its depth (Y)
+  // and stance width (X) to support ANY worktable size with twin vertical piers, positive underside pier collars,
+  // and coplanar snap-in TPU anti-slip feet!
+  const frontLegOverhangMm = Math.max(0, sumpOuterMinY - tableMinY);
+  const frontLegFitGapY = Math.max(0.10, Number((dtTol + 0.04).toFixed(2)));
+  const frontLegRearY = Number((sumpOuterMinY - frontLegFitGapY).toFixed(3));
+  const frontLegCheekPerpClr = dtTol;
+  const frontLegCheekHorizClr = frontLegCheekPerpClr * Math.SQRT2;
+  const frontLegSlotNeckHalfX = Number((frontDoveNeckHalfX + frontDoveCheekSlope * frontLegFitGapY + frontLegCheekHorizClr).toFixed(3));
+  const frontLegSlotDepth = Number((frontDoveDepth + Math.max(0.15, dtTol + 0.05)).toFixed(3));
+  const frontLegSlotHeadHalfX = Number((frontLegSlotNeckHalfX + frontDoveCheekSlope * frontLegSlotDepth).toFixed(3));
+  const frontLegSlotRoofBotZ = Number((frontDoveTipTopZ + 0.8).toFixed(3));
+  const frontLegStage1Rise = Math.ceil((frontLegSlotHeadHalfX - frontLegSlotNeckHalfX) * 1.07 * 10) / 10;
+  const frontLegStage2Rise = Math.ceil(frontLegSlotDepth * 1.07 * 10) / 10;
+  const frontLegSlotRoofMidZ = Number((frontLegSlotRoofBotZ + frontLegStage1Rise).toFixed(3));
+  const frontLegSlotRoofTopZ = Number((frontLegSlotRoofMidZ + frontLegStage2Rise).toFixed(3));
+  const frontLegHubTopZ = Number(Math.min(tableBottomZ - 22.0, frontLegSlotRoofTopZ + 3.6).toFixed(3));
+
+  const frontLegHubBackWallT = 5.5;
+  const frontLegHubFrontY = Number((frontLegRearY - frontLegSlotDepth - frontLegHubBackWallT).toFixed(3));
+
+  const frontLegPierHalfX = 6.0;
+  const frontLegCapPadH = 3.0;     // 3.0 mm compliant TPU 95A cushion pad between leg top and worktable underside!
+  const frontLegCapSkirtH = 6.0;   // 6.0 mm snug slip-on TPU skirt gripping down around each 12×14 mm leg top!
+  const frontLegCapWallT = 2.2;
+  const frontLegCapFitTol = 0.05;  // Snug Shore 95A hand press-fit onto PETG leg top
+  const frontLegCapOuterHalfX = frontLegPierHalfX + frontLegCapFitTol + frontLegCapWallT;
+  const frontLegCapPadY = frontLegCapFitTol + frontLegCapWallT;
+
+  // Match 02_removable_worktable's underside rib coordinates so twin TPU-capped leg tops sit strictly on the
+  // flat worktable underside (ZERO table-specific slots or collars -> legs work across variable table sizes!)
+  const wtRailInnerL = tableWings.leftX - p.slidingClearance;
+  const wtRailInnerR = tableWings.rightX + p.slidingClearance;
+  const wtRailW = 4.5;
+  const wtRailOuterL = Math.max(-tableHalfW + 5.5, wtRailInnerL - wtRailW);
+  const wtRailOuterR = Math.min(tableHalfW - 5.5, wtRailInnerR + wtRailW);
+  const wtRailOuterF = (sumpOuterMinY - 0.22) - wtRailW;
+  const wtKeelOutX = 18.0 + 4.5;
+  const wtFrontBeamIn = tableMinY + 5.5 + 4.5;
+
+  const maxRibOuterX = Math.max(Math.abs(wtRailOuterL), wtRailOuterR);
+  const outerMinCenterX = maxRibOuterX + frontLegCapOuterHalfX + 2.5;
+  const outerMaxCenterX = (tableHalfW - 4.0) - frontLegCapOuterHalfX - 1.5;
+  const frontLegWideStance = outerMaxCenterX >= outerMinCenterX;
+  let frontLegCenterX;
+  if (frontLegWideStance) {
+    frontLegCenterX = Number(Math.min(outerMaxCenterX, Math.max(outerMinCenterX, tableHalfW - 22.0)).toFixed(2));
+  } else {
+    const inMinCX = wtKeelOutX + frontLegCapOuterHalfX + 2.0;
+    const inMaxCX = Math.min(Math.abs(wtRailInnerL), wtRailInnerR) - frontLegCapOuterHalfX - 2.0;
+    frontLegCenterX = Number((0.5 * (inMinCX + Math.max(inMinCX, inMaxCX))).toFixed(2));
+  }
+  // Keep rear dovetail hub strictly clear of twin pier pedestals (even on compact narrow tables!) while preserving >= 8 mm solid cheeks!
+  const frontLegMaxHubHalfX = Math.max(frontLegSlotHeadHalfX + 6.5, frontLegCenterX - frontLegPierHalfX - 3.5);
+  const frontLegHubL = Number(Math.max(sumpLeftOuterX, -34.5, -frontLegMaxHubHalfX).toFixed(2));
+  const frontLegHubR = Number(Math.min(sumpRightOuterX, +35.5, +frontLegMaxHubHalfX).toFixed(2));
+
+  const frontLegPierMaxLimitY = frontLegWideStance
+    ? (frontLegRearY - 5.5)
+    : (wtRailOuterF - frontLegCapPadY - 1.8);
+  const frontLegPierMinLimitY = frontLegWideStance
+    ? (tableMinY + 14.5)
+    : (wtFrontBeamIn + frontLegCapPadY + 1.8);
+  const frontLegPierDepthY = Number(Math.min(14.0, Math.max(0, frontLegPierMaxLimitY - frontLegPierMinLimitY)).toFixed(2));
+  const frontLegPierMinY = Number(frontLegPierMinLimitY.toFixed(2));
+  const frontLegPierMaxY = Number((frontLegPierMinY + frontLegPierDepthY).toFixed(2));
+  const frontLegPierCenterY = Number((0.5 * (frontLegPierMinY + frontLegPierMaxY)).toFixed(2));
+  const frontLegSledFrontY = Number(Math.max(tableMinY + 5.0, frontLegPierMinY - 7.0).toFixed(2));
+  const frontLegSledHalfX = Number((frontLegCenterX + frontLegPierHalfX + 4.5).toFixed(2));
+  const frontLegSledL = Math.min(frontLegHubL, -frontLegSledHalfX);
+  const frontLegSledR = Math.max(frontLegHubR, +frontLegSledHalfX);
+  const frontLegCapTopZ = Number((tableBottomZ - 0.15).toFixed(3));
+  const frontLegPierTopZ = Number((frontLegCapTopZ - frontLegCapPadH - 0.05).toFixed(3));
+  const frontLegEnabled = Boolean(
+    frontDovetail.enabled &&
+    (frontLegOverhangMm >= 26.0) &&
+    (frontLegPierDepthY >= 8.5) &&
+    (frontLegRearY - frontLegSledFrontY >= 18.0) &&
+    (frontLegHubTopZ > frontLegSlotRoofTopZ + 1.5)
+  );
+  const frontLegSupport = {
+    enabled: frontLegEnabled,
+    overhangMm: Number(frontLegOverhangMm.toFixed(1)),
+    wideStance: frontLegWideStance,
+    fitGapY: frontLegFitGapY,
+    yRear: frontLegRearY,
+    yHubFront: frontLegHubFrontY,
+    xHubL: frontLegHubL,
+    xHubR: frontLegHubR,
+    slotNeckHalfX: frontLegSlotNeckHalfX,
+    slotHeadHalfX: frontLegSlotHeadHalfX,
+    slotDepth: frontLegSlotDepth,
+    zSlotRoofBot: frontLegSlotRoofBotZ,
+    zSlotRoofMid: frontLegSlotRoofMidZ,
+    zSlotRoofTop: frontLegSlotRoofTopZ,
+    zHubTop: frontLegHubTopZ,
+    legCenterX: frontLegCenterX,
+    stanceWidthMm: Number((frontLegCenterX * 2).toFixed(1)),
+    pierHalfX: frontLegPierHalfX,
+    pierDepthY: frontLegPierDepthY,
+    yPierMin: frontLegPierMinY,
+    yPierMax: frontLegPierMaxY,
+    yPierCenter: frontLegPierCenterY,
+    zPierTop: frontLegPierTopZ,
+    zCapTop: frontLegCapTopZ,
+    capPadH: frontLegCapPadH,
+    capSkirtH: frontLegCapSkirtH,
+    capWallT: frontLegCapWallT,
+    capFitTol: frontLegCapFitTol,
+    ySledFront: frontLegSledFrontY,
+    xSledL: frontLegSledL,
+    xSledR: frontLegSledR,
+    footCenters: [
+      { x: -frontLegCenterX, y: frontLegPierCenterY },
+      { x: +frontLegCenterX, y: frontLegPierCenterY }
+    ]
   };
 
   const rearDovetailMaxZ = Math.min(railWingBotEst - 2.0, splitSlotRoofBotZ - 0.5, sideRailZRailBot + 50.0);
@@ -2437,6 +2583,7 @@ export function computeSawKinematics(rawParams) {
 
   // Verified RioRand Brake/Stop/Run Internal Switch & Dual-Rail Linear Slide Carriage (23c + 23e)
   // Switch points UP (+Z), slides 4 mm along Y (left-to-right facing knob), 11 mm housing / 13.5 mm actuator from 59 mm back edge!
+  // Shifted +8.0 mm right (+Y, toward Ø12 speed knob) from physical fit test so 23b's slot & right V-rail align with 23c's drive post!
   const pwmCaseBackX = pwmCavMinX + 0.8;
   const pwmCaseFrontX = pwmCaseBackX + p.pwmWidth; // v = 0 metal knob face!
   const pwmRailZBot = pwmSeatZ + p.pwmHeight + 1.4; // 67.4 mm (+1.4 mm above 66.0 mm metal case top)
@@ -2446,7 +2593,7 @@ export function computeSawKinematics(rawParams) {
     caseFrontX: pwmCaseFrontX,
     housingX: pwmCaseBackX + 11.0,
     actuatorX: pwmCaseBackX + 13.5,
-    yCenter: pwmCaseMinY - 2.5,       // Centered on 5 mm PCB overhang (slides ±2.0 mm = 4.0 mm total travel along Y!)
+    yCenter: pwmCaseMinY + 5.5,       // Shifted +8.0 mm right (+Y) matching physical switch alignment (keeps 23c STL geometry unchanged!)
     travelY: 4.0,
     baseTopZ: pwmSeatZ + 15.0,        // Top of switch housing base (15 mm from PCB bottom)
     tabW: 2.6,                        // Along slide axis (Y)
@@ -2456,9 +2603,17 @@ export function computeSawKinematics(rawParams) {
     railZBot: pwmRailZBot,
     railZTop: pwmRailZTop,
     railDepth: 3.0,                   // 45.0° opposed V-rails (7.6 mm base -> 1.6 mm flat nose, 76 mm wheelbase!)
-    extSlotYCenter: pwmCaseMinY - 9.6,         // Centered at Y ≈ 90.0 mm (+28.6 mm clear of Ø23 speed knob!)
+    extSlotYCenter: pwmCaseMinY - 1.6,         // Centered at Y ≈ 98.0 mm (+8.0 mm right / closer to Ø23 speed knob!)
     extSlotZCenter: 0.5 * (pwmRailZBot + pwmRailZTop) // 71.2 mm (dead-centered on dual opposed 45° V-rails!)
   };
+
+  // Verified 2× M3 Bottom Mounting Holes on RioRand 30A PWM:
+  // Centered 5.0 mm from back edge (caseBackX + 5.0 = 57.0 mm); #1 is 13.0 mm from right (caseMaxY - 13.0 = 171.6 mm),
+  // #2 is 67.0 mm left of #1 (104.6 mm = 5.0 mm from left edge of 85 mm case)!
+  const pwmMountBolts = [
+    { x: Number((pwmCaseBackX + 5.0).toFixed(2)), y: Number((pwmCaseMaxY - 13.0).toFixed(2)), role: 'rear-right' },
+    { x: Number((pwmCaseBackX + 5.0).toFixed(2)), y: Number(Math.max(pwmCaseMinY + 3.5, pwmCaseMaxY - 13.0 - 67.0).toFixed(2)), role: 'rear-left' }
+  ];
 
   const psuFrontOuterY = Math.ceil(Math.max(
     footY1Ref + 2.0,
@@ -2679,6 +2834,7 @@ export function computeSawKinematics(rawParams) {
       roofTopZ: pwmRoofTopZ,
       knob: pwmKnob,
       switchSpec: pwmSwitch,
+      mountBolts: pwmMountBolts,
       coverBolts: pwmCoverBolts,
       fuseCaddy
     },
@@ -2755,7 +2911,7 @@ export function computeSawKinematics(rawParams) {
     secondaryBelt, gt2Tensioner,
     wallT, sumpInnerMinX, sumpInnerMaxX, sumpLeftOuterX, rearChassisLeftX, sumpRightOuterX,
     sumpInnerMinY, sumpOuterMinY, sumpInnerMaxY, sumpRearWallOuterY, rearChassisOuterY,
-    drainPort, sumpCradle, sumpFloorSlope, baseSplit, frontSideAccessoryRail, sideAccessoryRail, rearSideAccessoryRail, rearAccessoryRail, worktableRearSlots, tableWings, rearAccessBay, rearSumpDams, fullSplashShroud,
+    drainPort, sumpCradle, sumpFloorSlope, baseSplit, frontDovetail, frontLegSupport, frontSideAccessoryRail, sideAccessoryRail, rearSideAccessoryRail, rearAccessoryRail, worktableRearSlots, tableWings, rearAccessBay, rearSumpDams, fullSplashShroud,
     cframeTopZ, zMotorTop, zMotorPodTop, cframeRearY, rearDeckMinY, yBridgeRear,
     cframeMortise, motorCradle, stabStemWidth, stabShoulderDepth, stabClampOuterX, stabLockBoltLen, stabBoltSeatX, stabKnobFloorH,
     bearingPocketR, shaftClearanceR, shaftSnugR, driveShaftUndersize, printedDriveShaftR, boltHoleR, boltHexAF,
@@ -2792,7 +2948,7 @@ export function computeSawKinematics(rawParams) {
         beltCoverOuterX - rearChassisLeftX,
         p.includeElectronicsBay ? (pwmOuterMaxX - Math.min(-tableHalfW, psuOuterMinX)) : 0
       ),
-      overallDepthMm: (p.includeElectronicsBay ? psuCoverOuterY : rearChassisOuterY) - Math.min(tableMinY, frontBaseMinY - 0.9),
+      overallDepthMm: (p.includeElectronicsBay ? psuCoverOuterY : rearChassisOuterY) - Math.min(tableMinY, frontDovetail.tipY, frontLegSupport.enabled ? frontLegSupport.ySledFront : sumpOuterMinY),
       overallHeightMm: Math.max(cframeTopZ + 29.0, p.includeElectronicsBay ? psuRoofOuterZ + 4.0 : 0),
       tableWidthMm: tableHalfW * 2,
       tableDepthMm,
@@ -2907,6 +3063,7 @@ function buildSawHardwareBom(params, kin, parts, validation) {
     ...(params.includeElectronicsBay
       ? [
           { qty: 4, item: `M3 × 12 mm Socket Head Cap Screws (SHCS, on-hand — mounts Henxlco PSU cleanly via its 4 real 85×126 mm rear M3 holes through 22a front firewall standoff bosses!)` },
+          { qty: 2, item: `M3 × 8 mm Socket Head Cap Screws (SHCS, on-hand — secures RioRand 30A PWM firmly through 23a's 3.6 mm horizontal floor shelf @ 5 mm from back, 13 mm from right & 67 mm spacing!)` },
           ...(kin.rearAccessoryRail?.enabled
             ? [
                 { qty: 4, item: `M4 × 12 mm Hex Bolts (on-hand) + 4× M4 Hex Nuts (4-Point Moment Lock for 22d_psu_dovetail_mount.stl onto 22a_psu_backpack_housing.stl front firewall)` },
@@ -2923,7 +3080,7 @@ function buildSawHardwareBom(params, kin, parts, validation) {
           { qty: 4, item: `M4 × 12 mm Hex Bolts (on-hand) + 4× M4 Hex Nuts (23b_pwm_side_cover.stl drip-proof louvered side control cover into 23a)` }
         ]
       : []),
-    { qty: 0, item: `Zero O-Ring Needed — 13_sump_drain_plug.stl printed in TPU 95A HF features dual Ø10.44 mm interference sealing ribs + a tall dry-hand pull stem rising +16 mm ABOVE the waterline, draining out the anti-wick front-left pour spout! Plus 4× snap-in 20_anti_slip_foot.stl TPU feet on the same plate.` }
+    { qty: 0, item: `Zero O-Ring Needed — 13_sump_drain_plug.stl printed in TPU 95A HF features dual Ø10.44 mm interference sealing ribs + a tall dry-hand pull stem rising +16 mm ABOVE the waterline, draining out the anti-wick front-left pour spout! Plus ${kin.frontLegSupport?.enabled ? '6×' : '4×'} snap-in 20_anti_slip_foot.stl TPU feet${kin.frontLegSupport?.enabled ? ' and 2× slip-on 20c_leg_tpu_cap.stl vibration-damping leg caps' : ''} on the same TPU plate.` }
   ];
 
   // Compute accurate per-filament weight breakdown using each Bambu spool's real density
@@ -3075,7 +3232,7 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     `  7. Slide 03b_cframe_left_bridge.stl onto the protruding M4×30 bolts and drive shaft from -X, zip all M4 Nyloc nuts tight using your Ø11 mm 7 mm socket inside the Ø14 mm pockets, and tension the C-belt via 05_tensioner_knob.stl. Drop 3× M4 hex nuts into the top-drop nut slots in 01b_rear_chassis_base.stl, drop the C-frame straight DOWN into the 34 mm mortise slots, and lock with 1× M4×${crossLeftLenMm} SHCS from the LEFT flat wall (Left Bridge tenon) + 2× M4×${crossRightLenMm} SHCS from the RIGHT wall (Spine tenon)! Drop 11_motor_rear_cradle.stl onto the raised 45° V-rail, bolt with 2× M4×20 Hex + underside captive nuts, and clamp 11b_motor_clamp_strap.stl with 2× M4×20 Hex + side-load nuts.`,
     '  8. Mount 2× 624ZZ pinch bearings onto 14_under_table_pinch_bridge.stl (Ø5.86 mm raised bosses clear 624ZZ shields!), drop into the sump saddle notches, and adjust the right slotted bearing to ~0.1 mm from the blade face.',
     `  9. Attach 06_full_splash_shroud.stl tool-free onto all ${kin.splashGuardBolts.length} mushroom bayonet pins (+6 mm high, push +X, slide DOWN 6 mm!). Snap tapered 12_upper_belt_cover.stl onto the spine's 3 conical locating sockets and secure with 3× M4×${beltCoverBoltLenMm} SHCS into spine captive nuts at w=${kin.wCoverNut.toFixed(1)} mm; install the upper stabilizer (15a + 15b + press-on yellow 15c knob over M4×${Math.round(kin.stabLockBoltLen || 40)} SHCS + M4 flat washer).`,
-    ` 10. Push 4× snap-in TPU 20_anti_slip_foot.stl feet into the base underside sockets and push tall dry-hand TPU 13_sump_drain_plug.stl into the front-left Ø10 mm drain port. Install 02_removable_worktable.stl (rear 45° tongues first, then press front down onto rim & piers), drop 16_worktable_throat_insert.stl into the 45° seat, fill to the interior fill ledge, spin by hand, and test at low RPM!`,
+    ` 10. Push ${kin.frontLegSupport?.enabled ? '6×' : '4×'} snap-in TPU 20_anti_slip_foot.stl feet into the base underside sockets${kin.frontLegSupport?.enabled ? ' (2× sump, 2× rear chassis, 2× under 02b_worktable_front_legs.stl)' : ''} and push tall dry-hand TPU 13_sump_drain_plug.stl into the front-left Ø10 mm drain port.${kin.frontLegSupport?.enabled ? ' Press 2× TPU 20c_leg_tpu_cap.stl vibration-damping caps onto the tops of 02b_worktable_front_legs.stl and slide 02b straight DOWN (-Z) onto the front 45° dovetail of 01_water_sump_base.stl until dead-flush on the bench (universal flat-resting leg tops — swap worktable sizes anytime!).' : ''} Install 02_removable_worktable.stl (rear 45° tongues first, then lower the front straight down flat onto the sump rim${kin.frontLegSupport?.enabled ? ' & TPU leg cushion caps' : ''}), drop 16_worktable_throat_insert.stl into the 45° seat, fill to the interior fill ledge, spin by hand, and test at low RPM!`,
     ...(params.includeElectronicsBay
       ? [
           ' 11. DRIP-PROOF OPEN-AIRFLOW POWER SUPPLY & SIDE-FACING PWM CONTROL BAY:',

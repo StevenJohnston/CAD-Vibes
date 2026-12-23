@@ -139,7 +139,11 @@ export function buildElectronicsBay(params, kin) {
   const tie = el.tieBracket;
   const dct = el.dcTunnel;
   const tol = params.slidingClearance;
-  const m3R = 1.5 + params.boltClearance; // Ø3.4 mm clearance bore for 4× M3×12 SHCS PSU mount bolts!
+  const dtTol = params.dovetailClearance; // Snug perpendicular cheek clearance for rigid 45° dovetail cleats (default 0.10 mm/side)
+  const dtHoriz = dtTol * Math.SQRT2;     // Exact horizontal X/Y offset for 45° dovetail cheeks
+  const dtFaceGap = Math.max(0.10, Number((dtTol + 0.04).toFixed(2)));
+  const dtTipGap = Math.max(0.15, dtTol + 0.05);
+  const m3R = 1.5 + params.boltClearance; // Ø3.4 mm clearance bore for M3 SHCS PSU & PWM mount bolts!
   const m4R = kin.m4HoleR;
   const m4Hex = kin.m4HexAF;
 
@@ -249,8 +253,8 @@ export function buildElectronicsBay(params, kin) {
 
     // Independent Rear 45° Dovetail Mount Bolts (4-bolt moment lock strictly clear of 41 mm AC/DC barrier,
     // horizontal AC floor shelf, side support shelves, AND 4× real M3 PSU rear mounting bosses!)
-    const dtHead0X = useRearDovetail ? (br.centerX - (br.headHalfX + tol)) : 0;
-    const dtHead1X = useRearDovetail ? (br.centerX + (br.headHalfX + tol)) : 0;
+    const dtHead0X = useRearDovetail ? (br.centerX - (br.neckHalfX + br.depth + dtTipGap + dtHoriz)) : 0;
+    const dtHead1X = useRearDovetail ? (br.centerX + (br.neckHalfX + br.depth + dtTipGap + dtHoriz)) : 0;
     const clearMarginX = shelfW + 5.5;
     const psuDoveBoltL_X = useRearDovetail
       ? Math.min(bX0 - 5.8, Math.max(cx0 + clearMarginX, dtHead0X - 8.5))
@@ -823,21 +827,23 @@ export function buildElectronicsBay(params, kin) {
   if (kin.rearAccessoryRail && kin.rearAccessoryRail.enabled && el.psuDovetailBolts?.length >= 2) {
     const br = kin.rearAccessoryRail;
     const mb = new ManifoldMeshBuilder();
-    const xHead0 = br.centerX - (br.headHalfX + tol);
-    const xHead1 = br.centerX + (br.headHalfX + tol);
-    const xNeck0 = br.centerX - (br.neckHalfX + tol);
-    const xNeck1 = br.centerX + (br.neckHalfX + tol);
+    const xNeckHalf = br.neckHalfX + dtFaceGap + dtHoriz;
+    const xHeadHalf = br.neckHalfX + br.depth + dtTipGap + dtHoriz;
+    const xHead0 = br.centerX - xHeadHalf;
+    const xHead1 = br.centerX + xHeadHalf;
+    const xNeck0 = br.centerX - xNeckHalf;
+    const xNeck1 = br.centerX + xNeckHalf;
     const minBoltX = Math.min(...el.psuDovetailBolts.map(b => b.x));
     const maxBoltX = Math.max(...el.psuDovetailBolts.map(b => b.x));
     const xBody0 = Math.min(xHead0 - 4.8, minBoltX - 6.8);
     const xBody1 = Math.max(xHead1 + 4.8, maxBoltX + 6.8);
     const zBot = br.zRailBot;
-    const zSlotTop = br.zRailTop + tol;
+    const zSlotTop = br.zRailTop + Math.max(0.15, dtTol + 0.05);
     const zTop = br.zRailTop + 4.0;
     const cTopD = 3.5;
 
-    const wSlotFloor = Math.max(3.0, psu.frontOuterY - (br.wallY + br.depth + tol));
-    const wTotal = psu.frontOuterY - (br.wallY + 0.25);
+    const wSlotFloor = Math.max(3.0, psu.frontOuterY - (br.wallY + br.depth + dtTipGap));
+    const wTotal = psu.frontOuterY - (br.wallY + dtFaceGap);
     let wHexStart = Math.max(3.6, Math.min(wTotal - 3.4, 4.6));
     if (Math.abs(wHexStart - wSlotFloor) < 0.35) {
       wHexStart = (wSlotFloor + 0.4 <= Math.min(wTotal - 3.4, 5.0)) ? (wSlotFloor + 0.4) : (wSlotFloor - 0.4);
@@ -1051,8 +1057,9 @@ export function buildElectronicsBay(params, kin) {
     // Stacked vertically inside the open front wire bay (strictly ahead of 5 mm PCB overhang & PWM metal case!)
     const rsr = kin.rearSideAccessoryRail;
     const usePwmDovetail = Boolean(rsr && rsr.enabled);
-    const rsrHead0 = usePwmDovetail ? (rsr.centerY - (rsr.headHalfY + tol)) : 0;
-    const rsrHead1 = usePwmDovetail ? (rsr.centerY + (rsr.headHalfY + tol)) : 0;
+    const rsrHeadHalf = usePwmDovetail ? (rsr.neckHalfY + rsr.depth + dtTipGap + dtHoriz) : 0;
+    const rsrHead0 = usePwmDovetail ? (rsr.centerY - rsrHeadHalf) : 0;
+    const rsrHead1 = usePwmDovetail ? (rsr.centerY + rsrHeadHalf) : 0;
     const frontBayMaxY = yCase0 - pwm.pcbOverhangY - 5.5; // Strictly ahead of 5 mm PCB overhang!
     const pwmDoveY = usePwmDovetail
       ? Math.max(yCav0 + 6.5, rsrHead0 + 6.0, Math.min(frontBayMaxY, rsrHead1 - 6.0, 0.5 * (yCav0 + (yCase0 - pwm.pcbOverhangY))))
@@ -1125,35 +1132,74 @@ export function buildElectronicsBay(params, kin) {
     const wPeg1_1 = wPeg1_0 + (pegFullH - pegBaseH);                         // 8.2 mm (45.0° ramp!)
     const wPeg1_2 = wPeg1_0 + 2.4;                                           // 9.6 mm
 
+    // Verified 2× vertical Ø3.4 mm (3.4×3.4 mm bridged pass-through) M3 mounting holes through horizontal PWM shelf [zSeat - shelfT .. zSeat]:
+    // Centered 5.0 mm from back edge (caseBackX + 5.0 -> w = 9.0 mm), #1 @ 13.0 mm from right (y = 171.6) & #2 @ 67.0 mm left (y = 104.6)!
+    const pwmBoltsSorted = [...(pwm.mountBolts || [])].sort((a, b) => a.y - b.y);
+    const hasPwmM3Holes = pwmBoltsSorted.length === 2;
+    const hL = hasPwmM3Holes ? { y0: pwmBoltsSorted[0].y - m3R, y1: pwmBoltsSorted[0].y + m3R } : null;
+    const hR = hasPwmM3Holes ? { y0: pwmBoltsSorted[1].y - m3R, y1: pwmBoltsSorted[1].y + m3R } : null;
+    const wM3Center = hasPwmM3Holes ? (pwmBoltsSorted[0].x - pwm.innerWallX) : 9.0; // 9.0 mm (57.0 - 48.0)
+    const wM3_0 = Number((wM3Center - m3R).toFixed(3)); // 7.30 mm
+    const wM3_1 = Number((wM3Center + m3R).toFixed(3)); // 10.70 mm
+
     const wCovStart = depth - 10.0;                                          // 53.8 mm
     const wCovNutEnd = depth - 4.0;                                          // 59.8 mm
     const wPeg3_0 = (pwm.switchSpec.caseFrontX - 3.5 - pwm.innerWallX) - 1.3; // 58.2 mm
     const wPeg3_1 = wPeg3_0 + (pegFullH - pegBaseH);                          // 59.2 mm (45.0° ramp!)
     const wPeg3_2 = wPeg3_0 + 2.4;                                            // 60.6 mm
 
-    // Unified single-polygon cavity builder parameterized by (hPeg1, hPeg3) -> exact vertex match across all bands!
-    const makeCavPoly = (hPeg1 = 0, hPeg3 = 0) => {
-      const shelfTopPts = [];
-      if (hPeg1 > 1e-4) {
-        shelfTopPts.push(
-          { x: peg1U1, y: zSeat },
-          { x: peg1U1, y: zSeat + hPeg1 },
-          { x: peg1U0, y: zSeat + hPeg1 },
-          { x: peg1U0, y: zSeat }
-        );
-      } else {
-        shelfTopPts.push({ x: peg1U1, y: zSeat }, { x: peg1U0, y: zSeat });
+    // Exact shared collinear split coordinates on PWM shelf top (zSeat) & underside (zSeat - shelfT) -> ZERO T-junctions!
+    const shelfBotSplitsDesc = hasPwmM3Holes
+      ? filterSorted([hL.y0, hL.y1, hR.y0, hR.y1], yCase0, rearWallX, true)
+      : [];
+    const shelfTopSplitsAsc = filterSorted(
+      [peg3U0, peg3U1, peg1U0, peg1U1, ...(hasPwmM3Holes ? [hL.y0, hL.y1, hR.y0, hR.y1] : [])],
+      yCase0,
+      rearWallX,
+      false
+    );
+
+    const buildShelfTopAsc = (yStart, yEnd, hPeg1 = 0, hPeg3 = 0) => {
+      const pts = [];
+      const xs = shelfTopSplitsAsc.filter(x => x > yStart + 1e-4 && x < yEnd - 1e-4);
+      for (const x of xs) {
+        if (hPeg3 > 1e-4 && Math.abs(x - peg3U0) < 1e-4) {
+          pts.push({ x: peg3U0, y: zSeat }, { x: peg3U0, y: zSeat + hPeg3 });
+        } else if (hPeg3 > 1e-4 && Math.abs(x - peg3U1) < 1e-4) {
+          pts.push({ x: peg3U1, y: zSeat + hPeg3 }, { x: peg3U1, y: zSeat });
+        } else if (hPeg3 > 1e-4 && x > peg3U0 + 1e-4 && x < peg3U1 - 1e-4) {
+          pts.push({ x, y: zSeat + hPeg3 });
+        } else if (hPeg1 > 1e-4 && Math.abs(x - peg1U0) < 1e-4) {
+          pts.push({ x: peg1U0, y: zSeat }, { x: peg1U0, y: zSeat + hPeg1 });
+        } else if (hPeg1 > 1e-4 && Math.abs(x - peg1U1) < 1e-4) {
+          pts.push({ x: peg1U1, y: zSeat + hPeg1 }, { x: peg1U1, y: zSeat });
+        } else if (hPeg1 > 1e-4 && x > peg1U0 + 1e-4 && x < peg1U1 - 1e-4) {
+          pts.push({ x, y: zSeat + hPeg1 });
+        } else {
+          pts.push({ x, y: zSeat });
+        }
       }
-      if (hPeg3 > 1e-4) {
-        shelfTopPts.push(
-          { x: peg3U1, y: zSeat },
-          { x: peg3U1, y: zSeat + hPeg3 },
-          { x: peg3U0, y: zSeat + hPeg3 },
-          { x: peg3U0, y: zSeat }
-        );
-      } else {
-        shelfTopPts.push({ x: peg3U1, y: zSeat }, { x: peg3U0, y: zSeat });
-      }
+      return pts;
+    };
+
+    const makeSplitShelfRect = (x0, x1, z0, z1) => {
+      const botSplits = filterSorted(shelfBotSplitsDesc, x0, x1, false);
+      const topSplits = filterSorted(shelfTopSplitsAsc, x0, x1, true);
+      return ensureCCW2D([
+        { x: x0, y: z0 },
+        ...botSplits.map(x => ({ x, y: z0 })),
+        { x: x1, y: z0 },
+        { x: x1, y: z1 },
+        ...topSplits.map(x => ({ x, y: z1 })),
+        { x: x0, y: z1 }
+      ]);
+    };
+
+    // Unified single-polygon cavity builder parameterized by (hPeg1, hPeg3, m3Open) -> exact vertex match across all bands!
+    const makeCavPoly = (hPeg1 = 0, hPeg3 = 0, m3Open = false) => {
+      const shelfMinY = (m3Open && hasPwmM3Holes) ? hR.y1 : yCase0;
+      const botSplits = shelfBotSplitsDesc.filter(x => x > shelfMinY + 1e-4 && x < rearWallX - 1e-4);
+      const topPtsAsc = buildShelfTopAsc(shelfMinY, rearWallX, hPeg1, m3Open ? 0 : hPeg3);
       return ensureCCW2D([
         { x: yCav0,        y: zFloor },
         { x: fY0 - 2.6,    y: zFloor },
@@ -1168,9 +1214,10 @@ export function buildElectronicsBay(params, kin) {
         { x: rearLapInY,   y: rearLapTopInZ },
         { x: rearWallX,    y: rearLapTopInZ },
         { x: rearWallX,    y: zSeat - shelfT },
-        { x: yCase0,       y: zSeat - shelfT },
-        { x: yCase0,       y: zSeat },
-        ...shelfTopPts.reverse(),
+        ...botSplits.map(x => ({ x, y: zSeat - shelfT })),
+        { x: shelfMinY,    y: zSeat - shelfT },
+        { x: shelfMinY,    y: zSeat },
+        ...topPtsAsc,
         { x: rearWallX,    y: zSeat },
         { x: rearWallX,    y: mgZ0 },
         { x: rearGalleryY, y: mgZ0 },
@@ -1181,16 +1228,31 @@ export function buildElectronicsBay(params, kin) {
       ]);
     };
 
-    const cavFlat = makeCavPoly(0, 0);
-    const cavPeg1Base = makeCavPoly(pegBaseH, 0);
-    const cavPeg1Full = makeCavPoly(pegFullH, 0);
-    const cavPeg3Base = makeCavPoly(0, pegBaseH);
-    const cavPeg3Full = makeCavPoly(0, pegFullH);
+    const cavFlat = makeCavPoly(0, 0, false);
+    const cavPeg3Base = makeCavPoly(0, pegBaseH, false);
+    const cavPeg3Full = makeCavPoly(0, pegFullH, false);
 
-    const peg1BaseCap = makeRect(peg1U0, peg1U1, zSeat, zSeat + pegBaseH);
-    const peg1FullCap = makeRect(peg1U0, peg1U1, zSeat, zSeat + pegFullH);
-    const peg3BaseCap = makeRect(peg3U0, peg3U1, zSeat, zSeat + pegBaseH);
-    const peg3FullCap = makeRect(peg3U0, peg3U1, zSeat, zSeat + pegFullH);
+    const makePegCap = (u0, u1, h) => {
+      const innerXs = filterSorted(shelfTopSplitsAsc, u0, u1, false);
+      return ensureCCW2D([
+        { x: u0, y: zSeat },
+        ...innerXs.map(x => ({ x, y: zSeat })),
+        { x: u1, y: zSeat },
+        { x: u1, y: zSeat + h },
+        ...[...innerXs].reverse().map(x => ({ x, y: zSeat + h })),
+        { x: u0, y: zSeat + h }
+      ]);
+    };
+    const peg1BaseCap = makePegCap(peg1U0, peg1U1, pegBaseH);
+    const peg1FullCap = makePegCap(peg1U0, peg1U1, pegFullH);
+    const peg3BaseCap = makePegCap(peg3U0, peg3U1, pegBaseH);
+    const peg3FullCap = makePegCap(peg3U0, peg3U1, pegFullH);
+
+    // Detached shelf islands & M3 vertical pass-through bore caps for w in [wM3_0 .. wM3_1]
+    const shelfIslandL = hasPwmM3Holes ? makeSplitShelfRect(yCase0, hL.y0, zSeat - shelfT, zSeat) : null;
+    const shelfIslandMid = hasPwmM3Holes ? makeSplitShelfRect(hL.y1, hR.y0, zSeat - shelfT, zSeat) : null;
+    const m3HoleCapL = hasPwmM3Holes ? makeSplitShelfRect(hL.y0, hL.y1, zSeat - shelfT, zSeat) : null;
+    const m3HoleCapR = hasPwmM3Holes ? makeSplitShelfRect(hR.y0, hR.y1, zSeat - shelfT, zSeat) : null;
 
     const pwmBoltCircles = pwm.coverBolts.map(b => makeCircle2D(b.y, b.z, m4R, 22));
     // Horizontal flats (rot = 0) keep captive M4 hex pockets strictly inside top & bottom solid rails (±3.675 mm Z)!
@@ -1214,21 +1276,60 @@ export function buildElectronicsBay(params, kin) {
     addLoftWallLoop(mb, leftRailBase, leftRailTip, wT, wT + railD, false);
     mb.addTriangulatedZ(leftRailTip, [], wT + railD, true);
 
-    // Band 1 [wT .. wPeg1_0]: Open cavity
-    mb.addWallLoop(outerSideClosed, wT, wPeg1_0, false);
-    mb.addWallLoop(cavFlat, wT, wPeg1_0, true);
+    // Bands 1–3 [wT .. wCovStart]: Open cavity + Slot 1 zero-nut 45° peg + 2× vertical Ø3.4 mm M3 PWM shelf bores!
+    // Uses sorted unique w breakpoints so Slot 1 peg [wPeg1_0..wPeg1_2] and M3 bores [wM3_0..wM3_1] compose watertightly for all params!
+    {
+      const rawBreaks = [wT, wPeg1_0, wPeg1_1, wPeg1_2, ...(hasPwmM3Holes ? [wM3_0, wM3_1] : []), wCovStart]
+        .filter(w => w >= wT - 1e-4 && w <= wCovStart + 1e-4)
+        .sort((a, b) => a - b);
+      const wBreaks = [];
+      for (const w of rawBreaks) {
+        if (!wBreaks.length || Math.abs(w - wBreaks[wBreaks.length - 1]) > 1e-4) wBreaks.push(w);
+      }
+      const hPeg1At = (w) => {
+        if (w <= wPeg1_0 + 1e-4) return pegBaseH;
+        if (w >= wPeg1_1 - 1e-4) return pegFullH;
+        const t = (w - wPeg1_0) / Math.max(1e-4, wPeg1_1 - wPeg1_0);
+        return pegBaseH + t * (pegFullH - pegBaseH);
+      };
 
-    // Band 2 [wPeg1_0 .. wPeg1_2]: Slot 1 zero-nut 45.0° alignment peg (back-right base of PWM!)
-    mb.addTriangulatedZ(peg1BaseCap, [], wPeg1_0, false);
-    mb.addWallLoop(outerSideClosed, wPeg1_0, wPeg1_1, false);
-    addLoftWallLoop(mb, cavPeg1Base, cavPeg1Full, wPeg1_0, wPeg1_1, true);
-    mb.addWallLoop(outerSideClosed, wPeg1_1, wPeg1_2, false);
-    mb.addWallLoop(cavPeg1Full, wPeg1_1, wPeg1_2, true);
-    mb.addTriangulatedZ(peg1FullCap, [], wPeg1_2, true);
+      for (let i = 0; i < wBreaks.length - 1; i++) {
+        const wA = wBreaks[i];
+        const wB = wBreaks[i + 1];
+        const wMid = 0.5 * (wA + wB);
+        const peg1On = wMid > wPeg1_0 && wMid < wPeg1_2;
+        const m3Open = hasPwmM3Holes && wMid > wM3_0 && wMid < wM3_1;
 
-    // Band 3 [wPeg1_2 .. wCovStart]: Main open cavity
-    mb.addWallLoop(outerSideClosed, wPeg1_2, wCovStart, false);
-    mb.addWallLoop(cavFlat, wPeg1_2, wCovStart, true);
+        if (Math.abs(wA - wPeg1_0) < 1e-4) mb.addTriangulatedZ(peg1BaseCap, [], wA, false);
+        if (hasPwmM3Holes && Math.abs(wA - wM3_0) < 1e-4) {
+          mb.addTriangulatedZ(m3HoleCapL, [], wA, true);
+          mb.addTriangulatedZ(m3HoleCapR, [], wA, true);
+        }
+
+        mb.addWallLoop(outerSideClosed, wA, wB, false);
+        if (peg1On) {
+          const hA = hPeg1At(wA);
+          const hB = hPeg1At(wB);
+          if (Math.abs(hB - hA) > 1e-4) {
+            addLoftWallLoop(mb, makeCavPoly(hA, 0, m3Open), makeCavPoly(hB, 0, m3Open), wA, wB, true);
+          } else {
+            mb.addWallLoop(makeCavPoly(hA, 0, m3Open), wA, wB, true);
+          }
+        } else {
+          mb.addWallLoop(makeCavPoly(0, 0, m3Open), wA, wB, true);
+        }
+        if (m3Open) {
+          mb.addWallLoop(shelfIslandL, wA, wB, false);
+          mb.addWallLoop(shelfIslandMid, wA, wB, false);
+        }
+
+        if (Math.abs(wB - wPeg1_2) < 1e-4) mb.addTriangulatedZ(peg1FullCap, [], wB, true);
+        if (hasPwmM3Holes && Math.abs(wB - wM3_1) < 1e-4) {
+          mb.addTriangulatedZ(m3HoleCapL, [], wB, false);
+          mb.addTriangulatedZ(m3HoleCapR, [], wB, false);
+        }
+      }
+    }
 
     // Band 4 [wCovStart .. wPeg3_0]: Captive M4 cover hex pockets open in top & bottom solid rails
     pwmNutHexes.forEach(hx => mb.addTriangulatedZ(hx, [], wCovStart, true));
@@ -1278,14 +1379,14 @@ export function buildElectronicsBay(params, kin) {
       mesh: mb,
       printable: true,
       qty: 1,
-      ...partFilamentSpec('ABS_BLACK', 'Heat-resistant drip-proof side-facing enclosure with overhanging top drip brow, zero-nut 45° alignment pegs for the RioRand 30A PWM sheet slots, and dry lower cradle for the verified 38×26×13 mm inline 30A blade fuse.'),
+      ...partFilamentSpec('ABS_BLACK', 'Heat-resistant drip-proof side-facing enclosure with overhanging top drip brow, 2× vertical M3 PWM floor-shelf mounting holes (5 mm from back, 13 mm from right, 67 mm pitch), zero-nut 45° alignment pegs for the RioRand 30A PWM sheet slots, and dry lower cradle for the verified 38×26×13 mm inline 30A blade fuse.'),
       cutawayGroup: true,
       assemblyTransform: {
         position: [pwm.innerWallX, 0, 0],
         rotation: SIDE_PROFILE_POS
       },
       explodedOffset: [64, 16, 0],
-      printOrientationNote: 'ABS — Black (40101). Print flat on its inner left wall at Z=0 (4 walls, 25% gyroid, ZERO SUPPORTS!). Drop the RioRand 30A PWM PCB flat onto the Slot 1 & Slot 3 zero-nut pegs, place the 38×26×13 mm fuse flat in the lower bay, and slide straight DOWN onto Station 2 via 23d.'
+      printOrientationNote: 'ABS — Black (40101). Print flat on its inner left wall at Z=0 (4 walls, 25% gyroid, ZERO SUPPORTS!). Seat the RioRand 30A PWM onto the shelf, secure firmly from underneath with 2× M3×8 SHCS through the floor-shelf bores, place the 38×26×13 mm fuse flat in the lower bay, and slide straight DOWN onto Station 2 via 23d.'
     }));
 
     // =========================================================================
@@ -1294,18 +1395,20 @@ export function buildElectronicsBay(params, kin) {
     // =========================================================================
     if (pwmDoveValid) {
       const mbC = new ManifoldMeshBuilder();
-      const yHead0 = rsr.centerY - (rsr.headHalfY + tol);
-      const yHead1 = rsr.centerY + (rsr.headHalfY + tol);
-      const yNeck0 = rsr.centerY - (rsr.neckHalfY + tol);
-      const yNeck1 = rsr.centerY + (rsr.neckHalfY + tol);
+      const yNeckHalf = rsr.neckHalfY + dtFaceGap + dtHoriz;
+      const yHeadHalf = rsr.neckHalfY + rsr.depth + dtTipGap + dtHoriz;
+      const yHead0 = rsr.centerY - yHeadHalf;
+      const yHead1 = rsr.centerY + yHeadHalf;
+      const yNeck0 = rsr.centerY - yNeckHalf;
+      const yNeck1 = rsr.centerY + yNeckHalf;
       const yBody0 = yHead0 - 4.8;
       const yBody1 = yHead1 + 4.8;
       const zBotC = rsr.zRailBot;
-      const zSlotTopC = rsr.zRailTop + tol;
+      const zSlotTopC = rsr.zRailTop + Math.max(0.15, dtTol + 0.05);
       const zTopC = rsr.zRailTop + 4.0;
 
-      const wSlotFloor = pwm.innerWallX - (rsr.wallX + rsr.depth + tol);
-      const wTotal = pwm.innerWallX - (rsr.wallX + 0.25);
+      const wSlotFloor = pwm.innerWallX - (rsr.wallX + rsr.depth + dtTipGap);
+      const wTotal = pwm.innerWallX - (rsr.wallX + dtFaceGap);
       const wHexStart = Math.max(3.6, wSlotFloor - 4.2);
       el.pwmDovetailHexW = wHexStart;
 
@@ -1404,12 +1507,12 @@ export function buildElectronicsBay(params, kin) {
     // Guided 14.6 × 7.0 mm horizontal slot for beefy 10.0 × 6.4 mm drive post + 4.0 mm travel + 0.6 mm glide!
     const switchSlot = makeRoundedRect2D(sw.extSlotYCenter, sw.extSlotZCenter, 14.6, 7.0, 1.2, 3);
 
-    // True 45.0° Downward-Sloping Rain-Shedding Louvers (8 wide louvers across 32 mm PWM heatsink, strictly below right V-rail!)
+    // True 45.0° Downward-Sloping Rain-Shedding Louvers (wide louvers across 32 mm PWM heatsink, strictly below right V-rail!)
     const louverSlotH = 2.8;
     const louverPitch = 7.8;
     const louverCols = [
-      [yCase0 + 6.5, pwm.knob.y - pwm.knob.capR - 3.0], // Strictly between switch paddle and Ø23 mm speed knob cap!
-      [pwm.knob.y + pwm.knob.capR + 3.0, yCase1 - 7.0]  // Strictly between speed knob cap and Slot 2 alignment peg!
+      [Math.max(yCase0 + 6.5, sw.extSlotYCenter + 10.5), pwm.knob.y - pwm.knob.capR - 3.0], // Strictly between switch paddle/label and Ø23 mm speed knob cap!
+      [pwm.knob.y + pwm.knob.capR + 3.0, yCase1 - 7.0]                                      // Strictly between speed knob cap and Slot 2 alignment peg!
     ];
     const maxLouverBackZ = sw.railZBot - 2.0; // Keeps +2.0 mm solid wall cleanly below right V-rail!
     const louvers = [];
@@ -1443,7 +1546,7 @@ export function buildElectronicsBay(params, kin) {
     const labelLoops = [];
     for (const cand of [
       buildStencilTextLoops('SPEED', pwm.knob.y, pwm.knob.z + pwm.knob.capR + 4.8, 3.0, 4.2, 0.78, 0.9, 0, true),
-      buildStencilTextLoops('B 0 R', sw.extSlotYCenter + 1.5, sw.extSlotZCenter - 10.5, 2.6, 3.8, 0.72, 0.85, 0, true),
+      buildStencilTextLoops('B 0 R', sw.extSlotYCenter, sw.extSlotZCenter - 10.5, 2.6, 3.8, 0.72, 0.85, 0, true),
       buildStencilTextLoops('30A PWM', 0.5 * (yCase0 + yCase1), zFloor + 9.5, 3.6, 5.2, 0.90, 1.15, 0, true)
     ]) {
       if (textLoopsFitSafely(cand, outerCover, outerFaceHoles, 1.5, 1.5)) {

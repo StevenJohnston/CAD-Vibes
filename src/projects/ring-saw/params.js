@@ -363,9 +363,10 @@ export const AC_ENTRY_PRESETS = {
   }
 };
 
-// FROZEN PRINT BASELINE: `03_cframe_drive_spine.stl` (Main C-Frame) was physically printed
-// on 2026-12-21 using ALL DEFAULT_PARAMS below. Do not change any default parameter here
-// that alters `cframe_drive_spine` geometry — absorb fit/clearance tweaks in mating parts!
+// FROZEN PRINT BASELINES: `03_cframe_drive_spine.stl` (2026-12-21), `03b_cframe_left_bridge.stl` (2026-12-23),
+// and `01b_rear_chassis_base.stl` (2026-12-23) were physically printed using ALL DEFAULT_PARAMS below.
+// Do not change any default parameter here that alters `cframe_drive_spine`, `cframe_left_bridge`, or
+// `rear_chassis_base` geometry — absorb fit/clearance tweaks in unprinted mating parts!
 export const DEFAULT_PARAMS = {
   bladePreset: 'taurus3',
   bearingPreset: '608-2RS',
@@ -462,7 +463,8 @@ export const DEFAULT_PARAMS = {
   tpuSnapLip: 0.38,           // Radial snap-fit retention undercut on flexible TPU 95A V-guide tires (mm)
   boltClearance: 0.20,        // Per-side radial clearance for bolt holes (+0.40 mm diameter)
   slidingClearance: 0.25,     // Per-side clearance for sliding tensioner block & removable worktable
-  mortiseClearance: 0.10,     // Per-side snug structural clearance for C-frame mortise sockets & sump floor cradle (+0.20 mm total)
+  mortiseClearance: 0.10,     // Per-side snug structural clearance for C-frame mortise sockets & sump floor cradle (+0.20 mm total; physically verified perfect 2026-12-23)
+  dovetailClearance: 0.10,    // Per-side perpendicular cheek clearance for all rigid dovetails (01 rear tenons, 02b front legs, 22d & 23d cleats; leaves frozen 01b unchanged!)
   gt2ToothClearance: 0.06,    // Groove-width & light tip FDM clearance for printed GT2 pulleys (mm)
   gt2ToothDepth: 0.95,        // Printed GT2 pulley groove depth (0.75 mm CNC nominal; 0.95 mm recommended for FDM!)
   bedWidth: 340,
@@ -572,6 +574,7 @@ export function validateParams(raw = {}) {
   p.boltClearance = clamp(p.boltClearance, 0.05, 0.45, DEFAULT_PARAMS.boltClearance);
   p.slidingClearance = clamp(p.slidingClearance, 0.10, 0.60, DEFAULT_PARAMS.slidingClearance);
   p.mortiseClearance = clamp(p.mortiseClearance, 0.05, 0.30, DEFAULT_PARAMS.mortiseClearance);
+  p.dovetailClearance = clamp(p.dovetailClearance, 0.05, 0.30, DEFAULT_PARAMS.dovetailClearance);
   p.gt2ToothClearance = clamp(p.gt2ToothClearance, -0.04, 0.20, DEFAULT_PARAMS.gt2ToothClearance);
   p.gt2ToothDepth = clamp(p.gt2ToothDepth, 0.75, 1.15, DEFAULT_PARAMS.gt2ToothDepth);
 

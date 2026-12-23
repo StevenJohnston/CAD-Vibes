@@ -835,6 +835,7 @@ export function buildFasteners(params, kin) {
     const pwm = el.pwm;
     const tie = el.tieBracket;
     const m3_12_shcs = buildSocketHeadBoltMesh(3.0, 12.0);
+    const m3_8_shcs = buildSocketHeadBoltMesh(3.0, 8.0);
     const m4NutFlat = buildNutMesh(4.0, { nyloc: false, hexRot: 0 });
     const m4NutVert = buildNutMesh(4.0, { nyloc: false, hexRot: Math.PI / 6 });
     const m4_20 = buildHexBoltMesh(4.0, 20.0, { hexRot: 0 });
@@ -850,6 +851,18 @@ export function buildFasteners(params, kin) {
         [b.x, psu.frontOuterY, b.z],
         ROT_POS_Y,
         [0, 32, 0]
+      ));
+    });
+
+    // 11a-pwm. 2× On-Hand M3×8 SHCS fastening RioRand 30A PWM upward through 23a's 3.6 mm floor shelf!
+    (pwm.mountBolts || []).forEach((b, idx) => {
+      parts.push(makeBoltPart(
+        `ref_pwm_bottom_mount_bolt_${idx + 1}`,
+        `RioRand PWM Bottom Shelf Mount SHCS #${idx + 1} (M3×8, ${b.role})`,
+        m3_8_shcs,
+        [b.x, b.y, pwm.seatZ - 3.6],
+        ROT_POS_Z,
+        [64, 16, -18]
       ));
     });
 
