@@ -2526,12 +2526,15 @@ export function computeSawKinematics(rawParams) {
 
   const isIecEntry = p.acEntryStyle === 'iec-c14-switched';
   const psuWallT = 3.6;
-  const psuCoverT = 4.0;    // 4.0 mm cover supports true 45.0° downward-sloping rain-shedding louvers (0° overhang!)
-  const psuFrontRibH = 4.2; // 4.2 mm front clearance for recessed 22d M4 nuts + thermal air gap!
-  const psuRearPlenumY = 6.0;
-  const psuCavW = p.psuWidth + 1.2;    // 111.2 mm (along X)
-  const psuCavD = p.psuHeight + 1.2;   // 51.2 mm  (along Y)
-  const psuCavH = p.psuLength + 1.5;   // 201.5 mm (along Z)
+  const psuCoverT = 4.0;      // 4.0 mm cover supports true 45.0° downward-sloping rain-shedding louvers (0° overhang!)
+  const psuFrontRibH = 4.2;   // 4.2 mm front clearance for recessed 22d M4 nuts + thermal air gap (standoffs unchanged!)
+  const psuRearPlenumY = 3.0; // Reduced by 3.0 mm (was 6.0 mm) for tighter front spacing to 22b cover
+  const psuSideGap = 2.6;     // 0.6 mm baseline + 2.0 mm added per-side clearance around PSU (-X & +X)
+  const psuBottomGap = 2.0;   // +2.0 mm clearance between PSU bottom and inner support ledges / AC-DC barrier top
+  const psuTopGap = 3.5;      // 1.5 mm baseline + 2.0 mm added top clearance above PSU (+Z)
+  const psuCavW = p.psuWidth + psuSideGap * 2;           // 115.2 mm (along X; +2.0 mm per side around PSU)
+  const psuCavD = p.psuHeight + 1.2;                     // 51.2 mm  (along Y)
+  const psuCavH = psuBottomGap + p.psuLength + psuTopGap;// 205.5 mm (along Z; +2.0 mm bottom & +2.0 mm top around PSU)
 
   // Mate PSU Backpack right outer wall face-to-face against PWM Control Pod inner wall at X = footRRef + 1.0 (+48.0 mm)
   const psuOuterMaxX = footRRef + 1.0;
@@ -2631,13 +2634,16 @@ export function computeSawKinematics(rawParams) {
   const psuDcConduitTopZ = psuChamberFloorZ + 12.0; // 22.5 mm: 12 mm tall enclosed isolated 24V DC conduit along bottom!
   const psuAcShelfTopZ = psuDcConduitTopZ + 3.2;    // 25.7 mm: solid 3.2 mm horizontal ABS floor under AC terminal bay!
   const psuChamberH = isIecEntry ? 72.0 : 42.0;     // 26.8 mm clear AC chamber above DC conduit (or 56.8 mm for switched IEC C14!)
-  const psuSeatZ = psuChamberFloorZ + psuChamberH;
+  const psuSeatZ = psuChamberFloorZ + psuChamberH;  // Top of inner side ledges & AC/DC splitter wall (2.0 mm below PSU bottom!)
+  const psuBottomZ = psuSeatZ + psuBottomGap;       // Nominal PSU bottom face (+2.0 mm clear above inner ledges & AC/DC splitter!)
   const psuCavTopZ = psuSeatZ + psuCavH;
   const psuRoofOuterZ = psuCavTopZ + 12.5; // Solid overhanging top rain-eave hood shielding 22a/22b seam + top cover bosses!
 
   // Verified PSU Orientation (solid backplate forward -Y, perforated mesh rear +Y, terminals bottom -Z):
   //   - Viewing from REAR (-Y, perforated front face): LEFT = +X (AC: L/N/GND, 41 mm wide!), RIGHT = -X (DC: COM/+V/+V ADJ/LED!)
   //   - Viewing from FRONT (+Y, solid backplate): LEFT = -X (M3 holes 15 mm from edge), RIGHT = +X (M3 holes 10 mm from edge)!
+  // Because psuRightEdgeX sits psuSideGap (2.6 mm) inside psuCavMaxX (+2.0 mm vs original 0.6 mm), the horizontal AC floor shelf
+  // [bX1 .. psuCavMaxX] extends by +2.0 mm (40.0 -> 42.0 mm) so the vertical AC/DC splitter wall stays at exact 41.0 mm relative to the PSU!
   const acDcBarrierT = 3.2;
   const psuRightEdgeX = psuCenterX + p.psuWidth * 0.5;
   const psuLeftEdgeX = psuCenterX - p.psuWidth * 0.5;
@@ -2647,14 +2653,14 @@ export function computeSawKinematics(rawParams) {
 
   // Verified 4× M3 Rear Mounting Holes on PSU backplate (85 × 126 mm; back-view 15 mm from -X left, 10 mm from +X right, 61 mm from bottom!)
   const psuMountBolts = [
-    { x: Number((psuLeftEdgeX + 15.0).toFixed(2)),  z: Number((psuSeatZ + 61.0).toFixed(2)),         role: 'bot-left' },
-    { x: Number((psuRightEdgeX - 10.0).toFixed(2)), z: Number((psuSeatZ + 61.0).toFixed(2)),         role: 'bot-right' },
-    { x: Number((psuLeftEdgeX + 15.0).toFixed(2)),  z: Number((psuSeatZ + 61.0 + 126.0).toFixed(2)), role: 'top-left' },
-    { x: Number((psuRightEdgeX - 10.0).toFixed(2)), z: Number((psuSeatZ + 61.0 + 126.0).toFixed(2)), role: 'top-right' }
+    { x: Number((psuLeftEdgeX + 15.0).toFixed(2)),  z: Number((psuBottomZ + 61.0).toFixed(2)),         role: 'bot-left' },
+    { x: Number((psuRightEdgeX - 10.0).toFixed(2)), z: Number((psuBottomZ + 61.0).toFixed(2)),         role: 'bot-right' },
+    { x: Number((psuLeftEdgeX + 15.0).toFixed(2)),  z: Number((psuBottomZ + 61.0 + 126.0).toFixed(2)), role: 'top-left' },
+    { x: Number((psuRightEdgeX - 10.0).toFixed(2)), z: Number((psuBottomZ + 61.0 + 126.0).toFixed(2)), role: 'top-right' }
   ];
   const psuLed = {
     x: Number((psuLeftEdgeX + 6.0).toFixed(2)),  // Verified 6 mm from DC-side edge (-X)!
-    z: Number((psuSeatZ + 20.0).toFixed(2))      // Verified 20 mm up from bottom!
+    z: Number((psuBottomZ + 20.0).toFixed(2))    // Verified 20 mm up from bottom!
   };
   const psuTermRecessH = 15.5;   // Verified 15.5 mm terminal recess height
   const psuShroudDepth = 27.0;   // Verified 27.0 mm clear terminal shroud depth from perforated front face
@@ -2756,6 +2762,9 @@ export function computeSawKinematics(rawParams) {
       coverT: psuCoverT,
       frontRibH: psuFrontRibH,
       rearPlenumY: psuRearPlenumY,
+      sideGap: psuSideGap,
+      bottomGap: psuBottomGap,
+      topGap: psuTopGap,
       cavW: psuCavW,
       cavD: psuCavD,
       cavH: psuCavH,
@@ -2775,6 +2784,7 @@ export function computeSawKinematics(rawParams) {
       acShelfTopZ: psuAcShelfTopZ,
       chamberH: psuChamberH,
       seatZ: psuSeatZ,
+      bottomZ: psuBottomZ,
       cavTopZ: psuCavTopZ,
       roofOuterZ: psuRoofOuterZ,
       acDcBarrierT,

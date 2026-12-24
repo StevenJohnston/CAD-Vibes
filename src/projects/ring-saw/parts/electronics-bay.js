@@ -668,7 +668,7 @@ export function buildElectronicsBay(params, kin) {
     const louverPitch = 9.6;
     const midX = psu.centerX;
     const louverCols = [
-      [cx0 + 11.5, midX - 3.5], // Strictly right of Green Power LED pinhole on far -X side!
+      [Math.max(cx0 + 11.5, psu.led.x + 4.9), midX - 3.5], // Strictly right of Green Power LED pinhole on far -X side!
       [midX + 3.5, cx1 - 8.5]
     ];
     const louvers = [];
@@ -1943,7 +1943,7 @@ export function buildElectronicsBay(params, kin) {
     const xL = xC - w * 0.5;          // -X DC side!
     const xR = xC + w * 0.5;          // +X AC side!
     const y0 = psu.frontFaceY + 0.5;  // Solid backplate resting against 4× raised M3 bosses
-    const z0 = psu.seatZ + 0.2;
+    const z0 = psu.bottomZ;           // Positioned +2.0 mm above inner ledges & AC/DC barrier top, centered on 4× M3 holes!
     const termH = psu.termRecessH;    // 15.5 mm verified terminal recess height!
     const shroudD = psu.shroudDepth;  // 27.0 mm verified clear shroud depth from perforated rear (+Y) face!
     const backD = Math.max(12.0, d - shroudD); // 23.0 mm solid rear backplate behind terminals
