@@ -39,6 +39,10 @@ import {
   buildStencilTextLoops,
   addEngravedStencilPockets
 } from '../../../cad/stencil-text.js';
+import {
+  buildOversizedThreadedDrainPlugMesh,
+  buildThreadedDrainHandleMesh
+} from './housing-base.js';
 import { createPart } from '../../../cad/part-contract.js';
 import { buildMotorMount } from './motor-mount.js';
 import { buildPrintableDriveShaftMesh, buildDriveShaftLockCollarMesh } from './blade-and-rollers.js';
@@ -2297,53 +2301,32 @@ function buildTestSection6PortalSaddle(params, kin) {
     }));
   }
 
-  // 3. Real Dry-Hand Tall Dual-Rib Self-Sealing TPU Drain Plug (Ø10.44 mm ribs, <= 45° support-free!) + Ref Cross-Bolt & Nut!
+  // 3. Real 2-Piece Threaded Oversized Dual-Rib TPU Drain Plug (Ø10.70 mm tight fit!) + Rigid Handle Stub + Ref Cross-Bolt & Nut!
   {
-    const mb = new ManifoldMeshBuilder();
     const dp = kin.drainPort;
-    const rRib = dp.boreR + 0.22;   // Ø10.44 mm interference ribs
-    const rCore = dp.boreR - 0.35;  // Ø9.30 mm flex valley
-    const rNose = dp.boreR - 0.65;  // Tapered entry nose
-    const capR = Math.min(dp.capR, 6.2);
-    const gripCapR = 5.6;           // Ø11.2 mm ergonomic dry-hand pull cap
-    const stemR = 3.8;              // Rigid 100%-wall TPU pull stem
-    const zSeatStart = 14.0;        // Compact dry-hand test stem (+17 mm above bore seat!)
-    const zSealStart = zSeatStart + 3.0;
-    const plugLen = 5.6;
-    const totalPlugH = zSealStart + plugLen;
-    // Built upside-down flat on its dry-hand top grip cap at Z=0 (all flares <= 44°, 0.0 mm² > 45°!)
-    addRevolveProfile(mb, [
-      { r: 0, z: 0 },
-      { r: gripCapR - 0.5, z: 0 },
-      { r: gripCapR, z: 0.6 },
-      { r: gripCapR, z: 2.5 },
-      { r: stemR, z: 4.5 },             // 42.0° dry-hand pinch waist
-      { r: stemR, z: zSeatStart - 2.6 },
-      { r: capR, z: zSeatStart },       // 42.7° seating shoulder flare
-      { r: capR, z: zSealStart - 0.2 },
-      { r: rCore, z: zSealStart },
-      { r: rCore, z: zSealStart + 0.5 },
-      { r: rRib, z: zSealStart + 1.1 }, // 43.5° rib 1 ramp
-      { r: rRib, z: zSealStart + 1.8 },
-      { r: rCore, z: zSealStart + 2.4 },
-      { r: rCore, z: zSealStart + 2.9 },
-      { r: rRib, z: zSealStart + 3.5 }, // 43.5° rib 2 ramp
-      { r: rRib, z: zSealStart + 4.2 },
-      { r: rNose, z: totalPlugH },
-      { r: 0, z: totalPlugH }
-    ], { segments: 36, closedLoop: false });
-    mb.ensureOutwardWinding();
-    mb.shiftToBedOrigin(true);
-    items.push(mb);
+    const plugGeom = buildOversizedThreadedDrainPlugMesh(dp, kin.baseFloorZ, { plugLen: 5.4 });
+    const handleGeom = buildThreadedDrainHandleMesh(dp, kin.baseFloorZ, kin.waterLevelZ, plugGeom.collarH, { stemH: 14.0 });
+    items.push(plugGeom.mesh);
+    items.push(handleGeom.mesh);
 
     subParts.push(makeKitSubPart({
       id: 't6_drain_plug',
-      name: 'Dry-Hand Dual-Rib Self-Sealing TPU Drain Plug (Ø10.44 mm)',
-      mesh: mb,
-      color: 0xf59e0b,
-      assemblyTransform: { position: [0, drainY, totalH + zSealStart], rotation: [Math.PI, 0, 0] },
-      explodedOffset: [0, -10, 28],
-      printOrientationNote: 'Mirrors v1.4+ dry-hand pull-stem TPU drain plug (all flares <= 44°, ZERO supports!): dual Ø10.44 mm ribs seal watertight inside Ø10.0 mm bore!'
+      name: `Oversized Dual-Rib TPU Drain Plug (Ø${(plugGeom.rRib * 2).toFixed(2)} mm Tight Fit, Threaded)`,
+      mesh: plugGeom.mesh,
+      color: 0xef4444,
+      assemblyTransform: { position: [0, drainY, totalH + plugGeom.collarH], rotation: [Math.PI, 0, 0] },
+      explodedOffset: [0, -10, 22],
+      printOrientationNote: `Production 2-piece squat TPU drain plug (<= 43.3° flanks & 42° blind thread roof, ZERO supports!): oversized dual Ø${(plugGeom.rRib * 2).toFixed(2)} mm ribs seal tight inside Ø10.0 mm bore!`
+    }));
+
+    subParts.push(makeKitSubPart({
+      id: 't6_drain_handle',
+      name: `Screw-In Rigid Drain Plug Handle Test Stub (M${(handleGeom.thread.majorR * 2).toFixed(1)}×${handleGeom.thread.pitch.toFixed(1)})`,
+      mesh: handleGeom.mesh,
+      color: 0xeab308,
+      assemblyTransform: { position: [0, drainY, totalH + plugGeom.collarH + handleGeom.stemH], rotation: [Math.PI, 0, 0] },
+      explodedOffset: [0, -10, 44],
+      printOrientationNote: 'Rigid vertical-print test stub matching production 13b_sump_drain_handle.stl — verify crisp right-hand threading & flush shoulder seating into t6_drain_plug!'
     }));
 
     const nutH = params.boltSize >= 5.5 ? 5.0 : (params.boltSize >= 4.5 ? 3.9 : 3.0);
@@ -2372,7 +2355,7 @@ function buildTestSection6PortalSaddle(params, kin) {
 
   return createPart({
     id: 'test_section_portal_saddle',
-    name: 'Test T6: Slotted C-Frame Mortise Socket, Cross-Bolt & Drain Seal Kit',
+    name: 'Test T6: Slotted C-Frame Mortise Socket, Cross-Bolt & 2-Piece Drain Seal Kit',
     category: 'test-sections',
     filename: 'test_06_mortise_socket_drain_kit.stl',
     mesh: plateMb,
@@ -2383,19 +2366,20 @@ function buildTestSection6PortalSaddle(params, kin) {
     metalness: 0.14,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: `Structural test kit (flat on Z=0, zero supports, ~30 min — snug ${cm.tol.toFixed(2)} mm/side mortise clearance!). Drop an M4 hex nut from above into the captive nut slot, slide both C-frame tenon stubs straight down into the twin mortise sockets, lock with 1× M${Math.round(params.boltSize)}×${cm.spineCrossBoltLen || 40} horizontal cross-bolt from the right wall, and hand-flex to verify rock-solid zero-wobble integration — plus test the Ø10 mm flush drain plug seal!`,
+    printOrientationNote: `Structural test kit (flat on Z=0, zero supports, ~30 min — snug ${cm.tol.toFixed(2)} mm/side mortise clearance!). Drop an M4 hex nut from above into the captive nut slot, slide both C-frame tenon stubs straight down into the twin mortise sockets, lock with 1× M${Math.round(params.boltSize)}×${cm.spineCrossBoltLen || 40} horizontal cross-bolt from the right wall, and hand-flex to verify rock-solid zero-wobble integration — plus test the 2-piece screw-together Ø10.70 mm drain plug & handle seal!`,
     meta: {
       boardGroup: 'structural',
       boardNumber: 17,
       boardLabel: 'T6 · Mortise/Drain',
-      boardSummary: 'Monolithic slotted mortise base coupon + Spine & Bridge tenon stubs + dry-hand Ø10 mm TPU drain plug',
-      calibratesDesc: 'Verifies the integral C-frame mortise-and-tenon fit, top-drop captive M4 hex-nut slot, bridged 4.6 mm horizontal cross-bolt channel, and flush drain plug seal.',
+      boardSummary: 'Monolithic slotted mortise base coupon + Spine & Bridge tenon stubs + 2-piece threaded Ø10.70 mm drain plug & handle stub',
+      calibratesDesc: 'Verifies the integral C-frame mortise-and-tenon fit, top-drop captive M4 hex-nut slot, bridged 4.6 mm horizontal cross-bolt channel, and 2-piece screw-together drain plug seal.',
       miniAssembly: subParts,
       relatedParts: [
         { id: 'housing_sump_base', label: '01 · Integrated Mortise Sump Base', why: 'Monolithic twin mortise sockets, top-drop nut pockets & flush drain port' },
         { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: '18 mm integral downward mortise tenon & cross-bolt bores' },
         { id: 'cframe_left_bridge', label: '03b · Left Axle Bridge', why: '7 mm integral downward mortise tenon & front cross-bolt bore' },
-        { id: 'sump_drain_plug', label: '13 · Sump Drain Plug', why: 'Dual-rib self-sealing TPU drain plug fit & dry-hand pull handle (zero O-ring)' }
+        { id: 'sump_drain_plug', label: '13 · Oversized TPU Drain Plug', why: 'Squat Ø10.70 mm tight-fit dual-rib TPU plug with internal M7.7×2.0 thread' },
+        { id: 'sump_drain_handle', label: '13b · Screw-In Drain Handle', why: 'Rigid vertical-print dry-hand handle screwing straight into 13_sump_drain_plug' }
       ]
     }
   });

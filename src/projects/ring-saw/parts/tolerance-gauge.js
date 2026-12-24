@@ -39,6 +39,10 @@ import {
   buildStencilTextLoops,
   addEngravedStencilPockets
 } from '../../../cad/stencil-text.js';
+import {
+  buildOversizedThreadedDrainPlugMesh,
+  buildThreadedDrainHandleMesh
+} from './housing-base.js';
 import { createPart } from '../../../cad/part-contract.js';
 import { buildRingSawTestSections } from './test-sections.js';
 
@@ -1434,44 +1438,13 @@ function buildBoard11GridAndDrainSeal(params, kin = null) {
     mb.appendTransformed(bMb, 46.5, 11.5, 0);
   }
 
-  // 3. Right-Bottom Piece: Companion Dry-Hand Dual-Rib TPU 95A Test Plug (exact Ø10.44 mm ribs, <= 45°!)
+  // 3. Right-Bottom Pieces: Companion 2-Piece Threaded Oversized TPU Test Plug (Ø10.70 mm ribs!) + Short Handle Stub
   {
-    const dp = kin?.drainPort || { boreR: 5.0, capR: 6.2 };
-    const rRib = dp.boreR + 0.22;  // Ø10.44 mm interference ribs
-    const rCore = dp.boreR - 0.35; // Ø9.30 mm flex valley
-    const rNose = dp.boreR - 0.65; // Tapered insertion nose
-    const gripCapR = 5.6;
-    const stemR = 3.8;
-    const capR = Math.min(dp.capR, 6.2);
-    const zSeatStart = 12.5;
-    const zSealStart = zSeatStart + 3.0;
-    const plugLen = 5.6;
-    const totalH = zSealStart + plugLen;
-
-    const pMb = new ManifoldMeshBuilder();
-    // All radial flares <= 44° -> 0.0 mm² > 45° support-free upside-down print on Z=0!
-    addRevolveProfile(pMb, [
-      { r: 0, z: 0 },
-      { r: gripCapR - 0.5, z: 0 },
-      { r: gripCapR, z: 0.6 },
-      { r: gripCapR, z: 2.5 },
-      { r: stemR, z: 4.5 },             // 42.0° dry-hand pinch waist
-      { r: stemR, z: zSeatStart - 2.6 },
-      { r: capR, z: zSeatStart },       // 42.7° seating shoulder flare
-      { r: capR, z: zSealStart - 0.2 },
-      { r: rCore, z: zSealStart },
-      { r: rCore, z: zSealStart + 0.5 },
-      { r: rRib, z: zSealStart + 1.1 }, // 43.5° rib 1 ramp
-      { r: rRib, z: zSealStart + 1.8 },
-      { r: rCore, z: zSealStart + 2.4 },
-      { r: rCore, z: zSealStart + 2.9 },
-      { r: rRib, z: zSealStart + 3.5 }, // 43.5° rib 2 ramp
-      { r: rRib, z: zSealStart + 4.2 },
-      { r: rNose, z: totalH },
-      { r: 0, z: totalH }
-    ], { segments: 36, closedLoop: false });
-    pMb.ensureOutwardWinding();
-    mb.appendTransformed(pMb, 46.5, -14.5, 0);
+    const dp = kin?.drainPort || { boreR: 5.0, capR: 6.2, chuteZTop: 5.5 };
+    const plugGeom = buildOversizedThreadedDrainPlugMesh(dp, kin?.baseFloorZ ?? 10.5, { plugLen: 5.4 });
+    const handleGeom = buildThreadedDrainHandleMesh(dp, kin?.baseFloorZ ?? 10.5, kin?.waterLevelZ ?? 67.85, plugGeom.collarH, { stemH: 13.0 });
+    mb.appendTransformed(plugGeom.mesh, 34.0, -14.5, 0);
+    mb.appendTransformed(handleGeom.mesh, 59.0, -14.5, 0);
   }
 
   mb.ensureOutwardWinding();
@@ -1479,7 +1452,7 @@ function buildBoard11GridAndDrainSeal(params, kin = null) {
 
   return createPart({
     id: 'gauge_board_grid_and_drain_seal',
-    name: 'Board 11: Inverted Tight-Mesh Worktable Grill & TPU Drain Seal Gauge',
+    name: 'Board 11: Inverted Tight-Mesh Worktable Grill & 2-Piece Threaded TPU Drain Seal Gauge',
     category: 'calibration',
     filename: 'calibration_11_grid_bridge_and_tpu_seal.stl',
     mesh: mb,
@@ -1490,16 +1463,17 @@ function buildBoard11GridAndDrainSeal(params, kin = null) {
     metalness: 0.12,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: 'Print flat on Z=0 (~20 min, ZERO supports — 0.0 mm² > 45°!). Left plate prints upside-down on smooth PEI just like 02_removable_worktable.stl: compare 3 tight-mesh grill ribs/pitches (1.2 mm @ 6.8 mm / 1.4 mm @ 7.6 mm [production w/ open rear grate cells!] / 1.8 mm @ 8.4 mm), verify zero-sag ditch bridging, and glide a glass scrap across the low-contact ribs! Right side pairs 4 stepped Ø10 mm drain bores (9.8–10.4 mm) with the Ø10.44 mm dual-rib dry-hand TPU test plug.',
+    printOrientationNote: 'Print flat on Z=0 (~20 min, ZERO supports — 0.0 mm² > 45°!). Left plate prints upside-down on smooth PEI just like 02_removable_worktable.stl: compare 3 tight-mesh grill ribs/pitches (1.2 mm @ 6.8 mm / 1.4 mm @ 7.6 mm [production w/ open rear grate cells!] / 1.8 mm @ 8.4 mm), verify zero-sag ditch bridging, and glide a glass scrap across the low-contact ribs! Right side pairs 4 stepped Ø10 mm drain bores (9.8–10.4 mm) with the 2-piece oversized Ø10.70 mm threaded TPU test plug + screw-in rigid handle stub.',
     meta: {
       boardNumber: 11,
       boardLabel: '11 · Grill/Seal',
-      boardSummary: 'Upside-down tight-mesh waffle-grill sample (1.2 / 1.4 / 1.8 mm ribs + open grate) + 4-step Ø10 mm drain bores & TPU plug',
-      calibratesDesc: 'Verifies upside-down PETG tight-mesh grill adhesion & ditch bridging, low-contact anti-scratch glass glide, and watertight TPU 95A drain plug interference.',
+      boardSummary: 'Upside-down tight-mesh waffle-grill sample (1.2 / 1.4 / 1.8 mm ribs + open grate) + 4-step Ø10 mm drain bores & 2-piece threaded Ø10.70 mm plug/handle',
+      calibratesDesc: 'Verifies upside-down PETG tight-mesh grill adhesion & ditch bridging, low-contact anti-scratch glass glide, M7.7×2.0 plug-to-handle thread fit, and tight Ø10.70 mm TPU 95A drain plug interference.',
       relatedParts: [
         { id: 'removable_worktable', label: '02 · Removable Worktable', why: 'Inverted tight 7.6 mm waffle grill (1.4 mm top ribs, 1.8 mm ditches & open sump grate)' },
         { id: 'housing_sump_base', label: '01 · Waterproof Sump Base', why: 'Laser-round Ø10.0 mm vertical sump drain port' },
-        { id: 'sump_drain_plug', label: '13 · Dry-Hand Sump Drain Plug', why: 'Dual Ø10.44 mm TPU 95A watertight sealing ribs' }
+        { id: 'sump_drain_plug', label: '13 · Oversized TPU Drain Plug', why: 'Dual Ø10.70 mm tight-fit TPU 95A sealing ribs + internal M7.7×2.0 thread' },
+        { id: 'sump_drain_handle', label: '13b · Screw-In Drain Handle', why: 'Rigid vertical-print dry-hand pull handle screwing into 13_sump_drain_plug' }
       ]
     }
   });

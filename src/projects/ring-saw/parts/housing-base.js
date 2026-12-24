@@ -15,7 +15,9 @@
  *     worktable rests cleanly on the cushioned leg tops without table-specific slots!
  *   - 02_removable_worktable.stl: 1-Piece removable slotted worktable with R14 corners, 43° perimeter anti-drip moat,
  *     44° zero-bridge pyramidal waffle grill, sleek underside stiffening ribs, and twin 45° rear locking tongues!
- *   - 13_sump_drain_plug.stl + 4–6× 20_anti_slip_foot_1..6.stl + 2× 20c_leg_tpu_cap_1..2.stl (TPU 95A HF Red).
+ *   - 13_sump_drain_plug.stl (TPU 95A HF Red, Ø10.70 mm tight interference fit, female threaded) +
+ *     13b_sump_drain_handle.stl (PLA Tough+ Yellow, rigid vertical standing pull handle, male threaded) +
+ *     4–6× 20_anti_slip_foot_1..6.stl + 2× 20c_leg_tpu_cap_1..2.stl (TPU 95A HF Red).
  */
 
 import * as THREE from 'three';
@@ -28,6 +30,7 @@ import {
   makeSlot2D
 } from '../../../cad/geom2d.js';
 import { addRevolveProfile } from '../../../cad/primitives.js';
+import { evalFdmThreadProfile } from '../../../cad/threads.js';
 import { createPart } from '../../../cad/part-contract.js';
 import { partFilamentSpec } from '../materials.js';
 
@@ -2764,69 +2767,362 @@ export function buildHousingBase(params, kin) {
   }
 
   // =========================================================================
-  // 3. PRINTABLE: Tall Dry-Hand Dual-Rib Self-Sealing TPU 95A Sump Drain Plug (Ø10.44 mm ribs!)
-  //    Seals 100% watertight inside the laser-round Ø10.0 mm vertical sump port with ZERO O-ring,
-  //    while its rigid-feel 100%-wall ribbed TPU pull stem rises +16 mm ABOVE the static waterline
-  //    (still clearing 14_under_table_pinch_bridge overhead!) so you drain completely DRY-HANDED!
+  // 3. PRINTABLE TWO-PIECE THREADED DRAIN PLUG ASSEMBLY:
+  //    - 13_sump_drain_plug.stl    (TPU 95A HF Red): Compact squat dual-rib sealing plug with
+  //      oversized Ø10.70 mm (+0.70 mm over Ø10.0 mm bore!) interference ribs and a blind internal
+  //      coarse FDM right-hand thread (43.3° flanks, 42° self-closing roof, >2.3 mm solid bottom!).
+  //    - 13b_sump_drain_handle.stl (PLA Tough+ Yellow): Rigid vertical standing dry-hand pull handle
+  //      with wide Ø11.8 mm flat bed footprint, 8-flute grip cap rising +16 mm above the waterline,
+  //      Ø12.0 mm flush seating shoulder, and matching male coarse helical thread that screws
+  //      directly into 13_sump_drain_plug.stl (zero TPU wobble when printing tall!).
   // =========================================================================
   {
-    const mb = new ManifoldMeshBuilder();
     const dp = kin.drainPort;
-    const rRib = dp.boreR + 0.22;    // Ø10.44 mm compliant TPU interference ribs (+0.44 mm over Ø10.0 mm bore -> 100% watertight!)
-    const rCore = dp.boreR - 0.35;   // Ø9.30 mm flex valley between dual sealing ribs
-    const rNose = dp.boreR - 0.65;   // Tapered entry nose for easy finger insertion
-    const capR = Math.min(dp.capR, 6.2); // Keeps sump-floor sealing shoulder strictly clear of inner left sump wall!
-    const gripCapR = 5.6;                // Compact Ø11.2 mm flared dry-hand pull handle clears left wall & P1 axle cleanly!
-    const stemR = 3.8;                   // Ø7.6 mm solid 100%-wall TPU pull rod (stiff enough to push/pull effortlessly!)
-    const plugLen = Math.max(4.4, (kin.baseFloorZ - dp.chuteZTop) - 0.2); // 4.8 mm fits laser-round bore without blocking chute!
-    const stemTotalAboveFloor = Math.max(12.0, (dp.stemTopZ || (kin.waterLevelZ + 16.0)) - kin.baseFloorZ);
-    const gripH = 9.5;                   // Flared dry-hand pinch-grip handle at top (above waterline!)
-    const baseSeatH = 3.0;               // Wide sump-floor seating flange above the sealing barrel
-    const zBaseSeat = Math.max(gripH + 3.0, stemTotalAboveFloor - baseSeatH);
-    const zSealStart = stemTotalAboveFloor;
-    const totalH = zSealStart + plugLen;
-
-    // Built upside-down flat on its dry-hand top grip cap at Z=0 (all flares <= 45°, ZERO supports!)
-    addRevolveProfile(mb, [
-      { r: 0, z: 0 },
-      { r: gripCapR - 0.5, z: 0 },
-      { r: gripCapR, z: 0.6 },            // Flared ergonomic dry-hand pull cap (Ø11.2 mm)
-      { r: gripCapR, z: 2.6 },
-      { r: stemR, z: 4.5 },               // 45° dry-hand finger pinch waist
-      { r: stemR, z: zBaseSeat - 2.6 },
-      { r: capR, z: zBaseSeat },          // <=45° outward flare to sump-floor sealing shoulder
-      { r: capR, z: zSealStart - 0.2 },
-      { r: rCore, z: zSealStart },
-      { r: rCore, z: zSealStart + 0.45 },
-      { r: rRib, z: zSealStart + 1.05 },  // Upper interference sealing rib #1 (Ø10.44 mm, <=44° lead-in!)
-      { r: rRib, z: zSealStart + 1.65 },
-      { r: rCore, z: zSealStart + 2.25 }, // Flex relief valley
-      { r: rCore, z: zSealStart + 2.65 },
-      { r: rRib, z: zSealStart + 3.25 },  // Lower interference sealing rib #2 (Ø10.44 mm, <=44° lead-in!)
-      { r: rRib, z: zSealStart + 3.80 },
-      { r: rNose, z: totalH },            // 45° self-centering lead-in nose
-      { r: 0, z: totalH }
-    ], { segments: 40, closedLoop: false });
-    mb.ensureOutwardWinding();
-    mb.shiftToBedOrigin(true);
+    const plugGeom = buildOversizedThreadedDrainPlugMesh(dp, kin.baseFloorZ);
+    const handleGeom = buildThreadedDrainHandleMesh(dp, kin.baseFloorZ, kin.waterLevelZ, plugGeom.collarH);
 
     parts.push(createPart({
       id: 'sump_drain_plug',
-      name: 'Dry-Hand Tall-Stem Dual-Rib TPU Drain Plug (Ø10.44 mm Interference Fit)',
+      name: `Oversized Dual-Rib TPU Drain Plug (Ø${(plugGeom.rRib * 2).toFixed(2)} mm Tight Fit, Threaded)`,
       category: 'chassis',
       filename: '13_sump_drain_plug.stl',
-      mesh: mb,
+      mesh: plugGeom.mesh,
       printable: true,
       qty: 1,
-      ...partFilamentSpec('TPU_95A_RED', 'Elastomeric Shore 95A dual Ø10.44 mm interference ribs seal 100% leak-proof with zero O-ring, while the tall ribbed pull stem keeps the bright red handle +16 mm ABOVE the glass-slurry waterline!'),
+      ...partFilamentSpec('TPU_95A_RED', `Compact ${plugGeom.totalH.toFixed(1)} mm squat Shore 95A TPU sealing plug with oversized dual Ø${(plugGeom.rRib * 2).toFixed(2)} mm (+${((plugGeom.rRib - dp.boreR) * 2).toFixed(2)} mm interference!) sealing ribs and a blind internal M${(plugGeom.thread.majorR * 2).toFixed(1)}×${plugGeom.thread.pitch.toFixed(1)} FDM thread that accepts rigid 13b_sump_drain_handle.stl!`),
       assemblyTransform: {
-        position: [dp.x, dp.y, kin.baseFloorZ + stemTotalAboveFloor],
+        position: [dp.x, dp.y, kin.baseFloorZ + plugGeom.collarH],
         rotation: [Math.PI, 0, 0]
       },
-      explodedOffset: [-12, -16, 68],
-      printOrientationNote: 'TPU 95A HF — Red (51200). Print flat on its wide top grip cap at Z=0 (100% walls, ZERO supports — all transitions <= 45°!). Pull straight UP by the dry handle rising +16 mm above the water to drain cleanly out the front-left anti-wick pour spout without ever touching glass slurry.'
+      explodedOffset: [-12, -16, 48],
+      printOrientationNote: `TPU 95A HF — Red (51200). Short ${plugGeom.totalH.toFixed(1)} mm squat print standing flat on its Ø${(plugGeom.capR * 2).toFixed(1)} mm top mating face at Z=0 (100% walls, ZERO supports — 42° self-closing blind thread ceiling & <=43.3° rib/thread flanks!). Oversized Ø${(plugGeom.rRib * 2).toFixed(2)} mm dual ribs seal tightly inside the Ø${(dp.boreR * 2).toFixed(1)} mm sump drain bore; screw rigid 13b_sump_drain_handle.stl straight in finger-tight until shoulders seat flush.`
+    }));
+
+    parts.push(createPart({
+      id: 'sump_drain_handle',
+      name: `Dry-Hand Screw-In Drain Plug Pull Handle (Rigid M${(handleGeom.thread.majorR * 2).toFixed(1)}×${handleGeom.thread.pitch.toFixed(1)} Thread)`,
+      category: 'chassis',
+      filename: '13b_sump_drain_handle.stl',
+      mesh: handleGeom.mesh,
+      printable: true,
+      qty: 1,
+      ...partFilamentSpec('PLA_TOUGH_YELLOW', `Rigid high-visibility standing pull handle rising +16 mm ABOVE the glass-slurry waterline with an 8-flute dry-hand grip cap, Ø${(handleGeom.shoulderR * 2).toFixed(1)} mm flush seating flange, and crisp male M${(handleGeom.thread.majorR * 2).toFixed(1)}×${handleGeom.thread.pitch.toFixed(1)} helical thread that screws cleanly into 13_sump_drain_plug.stl!`),
+      assemblyTransform: {
+        position: [dp.x, dp.y, kin.baseFloorZ + plugGeom.collarH + handleGeom.stemH],
+        rotation: [Math.PI, 0, 0]
+      },
+      explodedOffset: [-12, -16, 94],
+      printOrientationNote: `PLA Tough+ — Yellow (12401) (or PETG/ABS for rigid standing print). Prints vertically upside-down on its wide Ø${((handleGeom.gripCapR - 0.30) * 2).toFixed(1)} mm flat pull-cap face at Z=0 (4–5 walls, ZERO supports — all flares & thread flanks <= 43.3°!). Screws clockwise straight into 13_sump_drain_plug.stl until the Ø${(handleGeom.shoulderR * 2).toFixed(1)} mm shoulder locks flush against the TPU collar for effortless dry-hand push/pull draining.`
     }));
   }
 
   return parts;
+}
+
+/**
+ * Shared thread specification for the two-piece screw-together drain plug (13 + 13b).
+ * Right-hand coarse FDM trapezoidal helix with 43.3° flanks (zero supports, easy hand-threading).
+ */
+export const DRAIN_PLUG_THREAD_SPEC = {
+  majorR: 3.85,        // Ø7.70 mm nominal male major OD
+  pitch: 2.0,          // 2.0 mm coarse FDM pitch (10 layers/turn @ 0.20 mm)
+  threadDepth: 0.66,   // 0.33 * pitch -> 43.3° flanks (< 45° support-free!)
+  clearance: 0.22,     // +0.22 mm radial clearance for smooth hand-threading & snug TPU self-lock
+  collarH: 11.5,       // TPU female threaded collar height above sump floor
+  segments: 48         // Multiple of 8 so 8-flute grip lobes align cleanly on mesh vertices
+};
+
+function linearThreadFade(z, z0, z1, fadeLen) {
+  const f = Math.max(1e-4, Math.min(fadeLen, (z1 - z0) * 0.35));
+  let env = 1.0;
+  if (z - z0 < f) {
+    env = Math.min(env, Math.max(0, (z - z0) / f));
+  }
+  if (z1 - z < f) {
+    env = Math.min(env, Math.max(0, (z1 - z) / f));
+  }
+  return env;
+}
+
+/**
+ * Builds the compact squat oversized TPU 95A dual-rib drain plug with blind female helical thread.
+ * Print orientation: top mating face flat on Z=0, oversized dual-rib sealing barrel pointing +Z.
+ * Assembled orientation: rotation [Math.PI, 0, 0] at [dp.x, dp.y, baseFloorZ + collarH].
+ */
+export function buildOversizedThreadedDrainPlugMesh(dp, baseFloorZ = 10.5, opts = {}) {
+  const th = DRAIN_PLUG_THREAD_SPEC;
+  const nSeg = th.segments;
+  const minorR = th.majorR - th.threadDepth;
+  const nutMajorR = th.majorR + th.clearance;
+  const nutMinorR = minorR + th.clearance;
+  const entryR = nutMajorR + 0.50;
+  const collarH = opts.collarH ?? th.collarH;
+  const boreR = dp?.boreR ?? 5.0;
+  const capR = Math.min(dp?.capR ?? 6.8, 6.20); // Strictly clears left inner sump wall (6.80 mm)!
+  const rRib = boreR + 0.35;                    // Ø10.70 mm oversized interference ribs (+0.70 mm over Ø10.0 mm bore!)
+  const rCore = boreR - 0.15;                   // Ø9.70 mm sturdy backing valley between ribs
+  const rNose = boreR - 0.60;                   // Ø8.80 mm self-centering 41° tapered entry nose
+  const defaultPlugLen = Math.max(4.8, (baseFloorZ - (dp?.chuteZTop ?? 5.5)) - 0.05); // 4.95 mm clears chute!
+  const plugLen = opts.plugLen ?? defaultPlugLen;
+  const totalH = collarH + plugLen;
+
+  const mb = new ManifoldMeshBuilder();
+
+  // 1. Inner blind female helical thread cavity (z=0 entry -> z=9.6 thread end -> 42° self-closing cone apex)
+  const zEntryEnd = 0.60;
+  const zThreadEnd = Math.min(collarH - 1.90, 9.60);
+  const threadSpan = Math.max(th.pitch * 2.5, zThreadEnd - zEntryEnd);
+  const stepZ = th.pitch / nSeg;
+  const nSteps = Math.max(8, Math.round(threadSpan / stepZ));
+  const fadeLen = Math.min(1.0, threadSpan * 0.25);
+  const dzCone = nutMajorR / Math.tan(42 * Math.PI / 180); // 42.0° overhang -> 0.0 mm² > 45°!
+  const zConeApex = Math.min(totalH - 1.80, zThreadEnd + dzCone);
+
+  const innerRings = [];
+  const pushInnerCircle = (r, z) => {
+    const ring = new Array(nSeg);
+    for (let s = 0; s < nSeg; s++) {
+      const a = (s / nSeg) * Math.PI * 2;
+      ring[s] = mb.addVertex(Math.cos(a) * r, Math.sin(a) * r, z);
+    }
+    innerRings.push(ring);
+    return ring;
+  };
+
+  const inBot = pushInnerCircle(entryR, 0);
+  for (let k = 0; k <= nSteps; k++) {
+    const z = zEntryEnd + (k / nSteps) * threadSpan;
+    const env = linearThreadFade(z, zEntryEnd, zThreadEnd, fadeLen);
+    const ring = new Array(nSeg);
+    for (let s = 0; s < nSeg; s++) {
+      const a = (s / nSeg) * Math.PI * 2;
+      // Right-hand helix anchored to z=0 mating face so assembled male/female threads align in phase!
+      const phase = z / th.pitch - s / nSeg;
+      const prof = evalFdmThreadProfile(phase);
+      // Conical Higbee clipping (Math.min) prevents fade & flank slopes from stacking (>45° = 0.0 mm²!)
+      const rThread = nutMajorR - Math.min(1.0 - prof, env) * (nutMajorR - nutMinorR);
+      ring[s] = mb.addVertex(Math.cos(a) * rThread, Math.sin(a) * rThread, z);
+    }
+    innerRings.push(ring);
+  }
+
+  // Emit inward-facing helical cavity quads (diagonal aligned with right-hand helix)
+  for (let k = 0; k < innerRings.length - 1; k++) {
+    const r0 = innerRings[k];
+    const r1 = innerRings[k + 1];
+    for (let s = 0; s < nSeg; s++) {
+      const sNext = (s + 1) % nSeg;
+      mb.addQuadIdx(r0[s], r1[s], r1[sNext], r0[sNext]);
+    }
+  }
+  // Self-closing 42° conical blind ceiling (inward/downward normal, watertight solid bottom below!)
+  const coneApexIdx = mb.addVertex(0, 0, zConeApex);
+  const lastInner = innerRings[innerRings.length - 1];
+  for (let s = 0; s < nSeg; s++) {
+    const sNext = (s + 1) % nSeg;
+    mb.addTriIdx(lastInner[s], coneApexIdx, lastInner[sNext]);
+  }
+
+  // 2. Outer 8-flute grip collar + oversized Ø10.70 mm dual-rib interference sealing barrel
+  const fluteDepth = 0.22;
+  const evalFluteR = (a) => capR - fluteDepth * 0.5 * (1.0 - Math.cos(8 * a));
+  const rib1Start = collarH + 0.35;
+  const rib1Ramp = 0.55;   // dr = 0.50 over 0.55 -> 42.3° <= 45°!
+  const ribLand = 0.75;
+  const rib1Peak0 = rib1Start + rib1Ramp;
+  const rib1Peak1 = rib1Peak0 + ribLand;
+  const valley0 = rib1Peak1 + 0.55;
+  const valley1 = valley0 + 0.35;
+  const rib2Peak0 = valley1 + rib1Ramp;
+  const rib2Peak1 = Math.min(totalH - 1.00, rib2Peak0 + ribLand);
+
+  const outerStations = [
+    { z: 0.0, fn: () => capR - 0.35 },
+    { z: 0.40, fn: () => capR },
+    { z: 0.80, fn: evalFluteR },
+    { z: collarH - 2.60, fn: evalFluteR },
+    { z: collarH - 2.10, fn: () => capR },
+    { z: collarH - 0.15, fn: () => capR },
+    { z: collarH, fn: () => rCore },
+    { z: rib1Start, fn: () => rCore },
+    { z: rib1Peak0, fn: () => rRib },
+    { z: rib1Peak1, fn: () => rRib },
+    { z: valley0, fn: () => rCore },
+    { z: valley1, fn: () => rCore },
+    { z: rib2Peak0, fn: () => rRib },
+    { z: rib2Peak1, fn: () => rRib },
+    { z: totalH, fn: () => rNose }
+  ];
+
+  const outerRings = outerStations.map(st => {
+    const ring = new Array(nSeg);
+    for (let s = 0; s < nSeg; s++) {
+      const a = (s / nSeg) * Math.PI * 2;
+      const r = st.fn(a);
+      ring[s] = mb.addVertex(Math.cos(a) * r, Math.sin(a) * r, st.z);
+    }
+    return ring;
+  });
+
+  // Outer wall quads (outward normals)
+  for (let k = 0; k < outerRings.length - 1; k++) {
+    const r0 = outerRings[k];
+    const r1 = outerRings[k + 1];
+    for (let s = 0; s < nSeg; s++) {
+      const sNext = (s + 1) % nSeg;
+      mb.addQuadIdx(r0[s], r0[sNext], r1[sNext], r1[s]);
+    }
+  }
+
+  // Top nose cap pole fan (outward +Z normal)
+  const topPoleIdx = mb.addVertex(0, 0, totalH);
+  const outTop = outerRings[outerRings.length - 1];
+  for (let s = 0; s < nSeg; s++) {
+    const sNext = (s + 1) % nSeg;
+    mb.addTriIdx(outTop[s], outTop[sNext], topPoleIdx);
+  }
+
+  // Bottom annular mating ring at Z=0 stitching outerRings[0] 1:1 to inBot (downward -Z normal)
+  const outBot = outerRings[0];
+  for (let s = 0; s < nSeg; s++) {
+    const sNext = (s + 1) % nSeg;
+    mb.addQuadIdx(outBot[s], inBot[s], inBot[sNext], outBot[sNext]);
+  }
+
+  mb.ensureOutwardWinding();
+  mb.shiftToBedOrigin(true);
+
+  return {
+    mesh: mb,
+    collarH,
+    plugLen,
+    totalH,
+    capR,
+    rRib,
+    rCore,
+    rNose,
+    zConeApex,
+    thread: th
+  };
+}
+
+/**
+ * Builds the rigid standing dry-hand pull handle with matching male helical thread.
+ * Print orientation: wide Ø11.8 mm flat pull-cap face on Z=0, rigid stem & male thread rising +Z.
+ * Assembled orientation: rotation [Math.PI, 0, 0] at [dp.x, dp.y, baseFloorZ + collarH + stemH].
+ */
+export function buildThreadedDrainHandleMesh(dp, baseFloorZ = 10.5, waterLevelZ = 67.85, collarH = DRAIN_PLUG_THREAD_SPEC.collarH, opts = {}) {
+  const th = DRAIN_PLUG_THREAD_SPEC;
+  const nSeg = th.segments;
+  const minorR = th.majorR - th.threadDepth;
+  const capMaxR = Math.min(dp?.capR ?? 6.8, 6.20);
+  const gripCapR = capMaxR;           // Ø12.40 mm 8-flute dry-hand pull knob (Ø11.8 mm flat bed base!)
+  const stemR = 4.20;                 // Ø8.40 mm sturdy rigid vertical stem (prints rock-solid standing up!)
+  const shoulderR = Math.min(6.00, capMaxR - 0.15); // Ø12.0 mm flush seating shoulder against TPU collar
+  const stemTotalAboveFloor = Math.max(collarH + 12.0, (dp?.stemTopZ || (waterLevelZ + 16.0)) - baseFloorZ);
+  const stemH = opts.stemH ?? (stemTotalAboveFloor - collarH);
+  const reliefH = 0.50;
+  const threadSpan = 7.50;            // 3.75 full helical turns (stops 0.80 mm short of socket end!)
+  const tipChamfH = 0.80;
+  const studLen = reliefH + threadSpan + tipChamfH; // 8.80 mm total male stud
+  const totalH = stemH + studLen;
+
+  const mb = new ManifoldMeshBuilder();
+  const rings = [];
+
+  const fluteDepth = 0.24;
+  const evalGripR = (a) => gripCapR - fluteDepth * 0.5 * (1.0 - Math.cos(8 * a));
+
+  const pushStationRing = (z, rFn) => {
+    const ring = new Array(nSeg);
+    for (let s = 0; s < nSeg; s++) {
+      const a = (s / nSeg) * Math.PI * 2;
+      const r = rFn(a);
+      ring[s] = mb.addVertex(Math.cos(a) * r, Math.sin(a) * r, z);
+    }
+    rings.push(ring);
+  };
+
+  // 1. Wide flat-based ergonomic dry-hand pull knob + rigid stem + flush seating shoulder
+  const zFlareStart = Math.max(8.5, stemH - 2.30);
+  const bodyStations = [
+    { z: 0.0, fn: () => gripCapR - 0.30 },
+    { z: 0.35, fn: () => gripCapR },
+    { z: 0.80, fn: evalGripR },
+    { z: 5.20, fn: evalGripR },
+    { z: 5.70, fn: () => gripCapR },
+    { z: 7.90, fn: () => stemR },
+    { z: zFlareStart, fn: () => stemR },
+    { z: stemH - 0.25, fn: () => shoulderR }, // 41.3° outward flare -> 0.0 mm² > 45°!
+    { z: stemH, fn: () => shoulderR },
+    { z: stemH, fn: () => minorR }            // Clean horizontal +Z shoulder step!
+  ];
+  for (const st of bodyStations) pushStationRing(st.z, st.fn);
+
+  // 2. Short relief neck + phase-matched right-hand external helical thread
+  const zThread0 = stemH + reliefH;
+  const zThread1 = zThread0 + threadSpan;
+  const stepZ = th.pitch / nSeg;
+  const nSteps = Math.max(8, Math.round(threadSpan / stepZ));
+  const fadeLen = Math.min(1.0, threadSpan * 0.25);
+
+  for (let k = 0; k <= nSteps; k++) {
+    const z = zThread0 + (k / nSteps) * threadSpan;
+    const env = linearThreadFade(z, zThread0, zThread1, fadeLen);
+    const ring = new Array(nSeg);
+    for (let s = 0; s < nSeg; s++) {
+      const a = (s / nSeg) * Math.PI * 2;
+      // Right-hand helix anchored to mating plane z = stemH so assembled threads mesh with 0.22 mm gap!
+      const phase = (z - stemH) / th.pitch - s / nSeg;
+      const prof = evalFdmThreadProfile(phase);
+      // Conical Higbee clipping (Math.min) guarantees <=43.3° flanks & 33.4° lead-in cone (0.0 mm² > 45°!)
+      const r = minorR + (th.majorR - minorR) * Math.min(prof, env);
+      ring[s] = mb.addVertex(Math.cos(a) * r, Math.sin(a) * r, z);
+    }
+    rings.push(ring);
+  }
+
+  // 3. Chamfered lead-in tip
+  const tipR = Math.max(1.2, minorR - 0.65);
+  pushStationRing(totalH, () => tipR);
+
+  // Bottom flat bed-contact pole fan (normal -Z)
+  const botPoleIdx = mb.addVertex(0, 0, 0);
+  const firstRing = rings[0];
+  for (let s = 0; s < nSeg; s++) {
+    const sNext = (s + 1) % nSeg;
+    mb.addTriIdx(botPoleIdx, firstRing[sNext], firstRing[s]);
+  }
+
+  // Side wall quads (diagonal aligned with right-hand helix)
+  for (let k = 0; k < rings.length - 1; k++) {
+    const r0 = rings[k];
+    const r1 = rings[k + 1];
+    for (let s = 0; s < nSeg; s++) {
+      const sNext = (s + 1) % nSeg;
+      mb.addQuadIdx(r0[s], r0[sNext], r1[sNext], r1[s]);
+    }
+  }
+
+  // Top tip pole fan (normal +Z)
+  const topPoleIdx = mb.addVertex(0, 0, totalH);
+  const lastRing = rings[rings.length - 1];
+  for (let s = 0; s < nSeg; s++) {
+    const sNext = (s + 1) % nSeg;
+    mb.addTriIdx(lastRing[s], lastRing[sNext], topPoleIdx);
+  }
+
+  mb.ensureOutwardWinding();
+  mb.shiftToBedOrigin(true);
+
+  return {
+    mesh: mb,
+    stemH,
+    studLen,
+    totalH,
+    gripCapR,
+    stemR,
+    shoulderR,
+    thread: th
+  };
 }
