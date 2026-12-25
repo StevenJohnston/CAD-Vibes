@@ -19,6 +19,7 @@ import {
   decodeParamsFromString
 } from './params.js';
 import { buildRingSawAssembly } from './assembly.js';
+import { buildRingSawAssemblyGuide } from './assembly-guide.js';
 
 export const ringSawProject = {
   id: 'ring-saw',
@@ -51,6 +52,7 @@ export const ringSawProject = {
     hasExtraOverlay: true,
     extraOverlayLabel: 'Water Bath',
     hasGauge: true,
+    hasAssemblyGuide: true,
     defaultInspectPartId: 'housing_sump_base'
   },
 
@@ -192,6 +194,10 @@ export const ringSawProject = {
     asm.warnings = asm.kin.warnings || [];
     asm.createExtraOverlays = () => [asm.createWaterOverlay()];
     return asm;
+  },
+
+  buildAssemblyGuide(assembly) {
+    return buildRingSawAssemblyGuide(assembly);
   },
 
   getHudMetrics(assembly) {

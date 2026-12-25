@@ -15,6 +15,70 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
+function easeInOutCubic(t) {
+  const u = Math.max(0, Math.min(1, t));
+  return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) * 0.5;
+}
+
+/**
+ * Evaluates a multi-waypoint CAD offset polyline [[dx,dy,dz], ..., [0,0,0]] at normalized u in [0, 1].
+ * For 2-point paths, applies smooth cubic ease-in-out.
+ * For 3+ point kinematic paths (e.g. bayonet push + drop, worktable hook + drop), allocates time
+ * proportionally across segments (with a minimum segment floor so short locking drops remain clear)
+ * and eases each stage distinctly so every mechanical motion reads clearly.
+ */
+function evalWaypointPath(waypoints, u) {
+  if (!Array.isArray(waypoints) || waypoints.length === 0) return [0, 0, 0];
+  if (waypoints.length === 1) return [waypoints[0][0] || 0, waypoints[0][1] || 0, waypoints[0][2] || 0];
+  const clamped = Math.max(0, Math.min(1, u));
+  if (clamped <= 0) return [waypoints[0][0] || 0, waypoints[0][1] || 0, waypoints[0][2] || 0];
+  if (clamped >= 1) {
+    const last = waypoints[waypoints.length - 1];
+    return [last[0] || 0, last[1] || 0, last[2] || 0];
+  }
+
+  if (waypoints.length === 2) {
+    const e = easeInOutCubic(clamped);
+    const a = waypoints[0];
+    const b = waypoints[1];
+    return [
+      a[0] + (b[0] - a[0]) * e,
+      a[1] + (b[1] - a[1]) * e,
+      a[2] + (b[2] - a[2]) * e
+    ];
+  }
+
+  const segWeights = [];
+  let totalW = 0;
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const a = waypoints[i];
+    const b = waypoints[i + 1];
+    const len = Math.hypot((b[0] - a[0]) || 0, (b[1] - a[1]) || 0, (b[2] - a[2]) || 0);
+    const w = Math.max(len, 18); // ensure short locking drops get clear visual time
+    segWeights.push(w);
+    totalW += w;
+  }
+
+  let acc = 0;
+  for (let i = 0; i < segWeights.length; i++) {
+    const frac = segWeights[i] / totalW;
+    const nextAcc = acc + frac;
+    if (clamped <= nextAcc || i === segWeights.length - 1) {
+      const localU = frac > 1e-6 ? Math.max(0, Math.min(1, (clamped - acc) / frac)) : 1;
+      const e = easeInOutCubic(localU);
+      const a = waypoints[i];
+      const b = waypoints[i + 1];
+      return [
+        a[0] + (b[0] - a[0]) * e,
+        a[1] + (b[1] - a[1]) * e,
+        a[2] + (b[2] - a[2]) * e
+      ];
+    }
+    acc = nextAcc;
+  }
+  return [0, 0, 0];
+}
+
 export class CADViewport {
   /**
    * @param {HTMLElement} container
@@ -23,6 +87,9 @@ export class CADViewport {
   constructor(container, opts = {}) {
     this.container = container;
     this.onSelectPart = opts.onSelectPart || null;
+    this.onGuideApproachChange = opts.onGuideApproachChange || null;
+    this.onGuideProgressChange = opts.onGuideProgressChange || null;
+    this.onGuideSequenceState = opts.onGuideSequenceState || null;
 
     this.mode = 'assembled';
     this.cutaway = false;
@@ -32,6 +99,8 @@ export class CADViewport {
     this.explodeFactor = 1.0;
     this.animationSpeed = 3.2; // rad/s base drive speed
     this.selectedPartId = null;
+    this.hoveredPartIds = new Set();
+    this.guideState = null;
     this.hiddenPartIds = new Set();
     this.searchMatchedIds = null;
     this.searchForceShowIds = null;
@@ -40,8 +109,16 @@ export class CADViewport {
     this._animatedEntries = [];
     this._pickableMeshes = [];
     this._partMeshesById = new Map();
-    this._partEntries = []; // [{ part, holder, mesh, mat, parent, leaderLine, forceOpaque }]
+    this._partEntries = []; // [{ part, holder, spinGroup, mesh, mat, parent, leaderLine, forceOpaque, isGuideActive, guideClip }]
     this._selectionLines = [];
+    this._guideHighlightLines = [];
+    this._movingHighlightLines = [];
+    this._movingPartIds = new Set();
+    this._hoverHighlightLines = [];
+    this._guideSeq = null;
+    this._lastSeqNotifyAt = 0;
+    this._orbitSwingSign = 1;
+    this._cameraTween = null;
     this._geoCache = new Map(); // ManifoldMeshBuilder -> THREE.BufferGeometry
     this._edgeGeoCache = new WeakMap(); // THREE.BufferGeometry -> THREE.EdgesGeometry
     this._passedThroughIds = new Set();
@@ -201,6 +278,262 @@ export class CADViewport {
   }
 
   /**
+   * Immediately highlights one or more hovered parts (e.g. from Build Guide chips/steps) in place.
+   */
+  setHoveredParts(partIds) {
+    const next = new Set(Array.isArray(partIds) ? partIds : (partIds ? [partIds] : []));
+    if (next.size === this.hoveredPartIds.size && Array.from(next).every(id => this.hoveredPartIds.has(id))) {
+      return;
+    }
+    this.hoveredPartIds = next;
+    this._refreshHoverOutlines();
+    this._needsRender = true;
+  }
+
+  /**
+   * Updates interactive Build Guide clip timeline progress (0 = staged, 1 = seated) in place.
+   * When `onlyPartIds` (a Set) is provided, only matching clips animate across [0, 1] while
+   * all other parts remain cleanly seated at [0, 0, 0].
+   */
+  setGuideProgress(progress, { stopSeq = true, onlyPartIds = null } = {}) {
+    const p = Math.max(0, Math.min(1, Number(progress) || 0));
+    if (stopSeq) {
+      this._guideSeq = null;
+    }
+    if (this.guideState) {
+      this.guideState.progress = p;
+    }
+    if (this.mode !== 'guide') {
+      this._needsRender = true;
+      return { activeClipLabel: '', activePartIds: [] };
+    }
+
+    const nextMoving = new Set();
+    const activeLabels = [];
+    let primaryLabel = '';
+
+    // Compute normalized [subMinT0, subMaxT1] for targeted multi-part subsets so group plays cascade smoothly!
+    let subMinT0 = Infinity;
+    let subMaxT1 = -Infinity;
+    if (onlyPartIds && onlyPartIds.size > 1) {
+      for (let i = 0; i < this._partEntries.length; i++) {
+        const entry = this._partEntries[i];
+        if (entry.guideClip && onlyPartIds.has(entry.part.id)) {
+          subMinT0 = Math.min(subMinT0, entry.guideClip.t0 ?? 0);
+          subMaxT1 = Math.max(subMaxT1, entry.guideClip.t1 ?? 1);
+        }
+      }
+    }
+    const hasSubWindow = Number.isFinite(subMinT0) && Number.isFinite(subMaxT1) && (subMaxT1 - subMinT0) > 0.001;
+
+    for (let i = 0; i < this._partEntries.length; i++) {
+      const entry = this._partEntries[i];
+      const { part, holder, spinGroup, leaderLine, guideClip } = entry;
+      if (!guideClip) continue;
+
+      const at = part.assemblyTransform;
+      const inSubset = !onlyPartIds || onlyPartIds.has(part.id);
+
+      let localU = 1;
+      if (inSubset) {
+        if (onlyPartIds && !hasSubWindow) {
+          localU = p;
+        } else {
+          const rawT0 = guideClip.t0 ?? 0;
+          const rawT1 = guideClip.t1 ?? 1;
+          const t0 = hasSubWindow ? (rawT0 - subMinT0) / (subMaxT1 - subMinT0) : rawT0;
+          const t1 = hasSubWindow ? (rawT1 - subMinT0) / (subMaxT1 - subMinT0) : rawT1;
+          const span = Math.max(0.001, t1 - t0);
+          if (p <= t0) localU = 0;
+          else if (p >= t1) localU = 1;
+          else localU = (p - t0) / span;
+        }
+      }
+
+      const [dx, dy, dz] = evalWaypointPath(guideClip.waypoints, localU);
+      holder.position.set(at.position[0] + dx, at.position[1] + dy, at.position[2] + dz);
+
+      // Optional threaded spin rotation (bolts, nuts, tensioner knobs, drain handle)
+      if (guideClip.spin && spinGroup) {
+        const turns = Number(guideClip.spin.turns) || 0;
+        const axis = guideClip.spin.axis || 'z';
+        const angle = (1 - easeInOutCubic(localU)) * turns * Math.PI * 2;
+        spinGroup.rotation.set(
+          axis === 'x' ? angle : 0,
+          axis === 'y' ? angle : 0,
+          axis === 'z' ? angle : 0
+        );
+      }
+
+      const isMoving = inSubset && localU > 0.001 && localU < 0.995;
+      if (isMoving) {
+        nextMoving.add(part.id);
+        if (guideClip.label && !activeLabels.includes(guideClip.label)) {
+          activeLabels.push(guideClip.label);
+        }
+      }
+
+      if (leaderLine) {
+        const showLine = holder.visible && inSubset && localU < 0.985;
+        leaderLine.visible = showLine;
+        if (showLine && leaderLine.material) {
+          leaderLine.material.color.setHex(isMoving ? 0xfbbf24 : 0x34d399);
+          leaderLine.material.opacity = isMoving
+            ? Math.max(0.2, 0.85 * (1 - localU * 0.65))
+            : 0.42;
+        }
+      }
+    }
+
+    if (activeLabels.length > 0) {
+      primaryLabel = activeLabels.length > 1
+        ? `${activeLabels[0]} (+${activeLabels.length - 1})`
+        : activeLabels[0];
+    }
+
+    // Update golden moving-part highlight outlines only when the moving set changes
+    let movingChanged = nextMoving.size !== this._movingPartIds.size;
+    if (!movingChanged) {
+      for (const id of nextMoving) {
+        if (!this._movingPartIds.has(id)) {
+          movingChanged = true;
+          break;
+        }
+      }
+    }
+    if (movingChanged) {
+      this._movingPartIds = nextMoving;
+      this._refreshMovingHighlights();
+    }
+
+    if (stopSeq && this.onGuideSequenceState) {
+      this.onGuideSequenceState({
+        phase: p >= 0.999 ? 'done' : 'idle',
+        progress: p,
+        pauseRemaining: 0,
+        pauseDuration: 0,
+        activeClipLabel: primaryLabel,
+        activePartIds: Array.from(nextMoving),
+        onlyPartIds: onlyPartIds ? Array.from(onlyPartIds) : null
+      });
+    }
+
+    this._needsRender = true;
+    return { activeClipLabel: primaryLabel, activePartIds: Array.from(nextMoving) };
+  }
+
+  /**
+   * Plays the full choreographed Build Guide sequence:
+   *   1) Smooth spherical camera rotation to frame the active step / part(s)
+   *   2) Exact wall-clock pause (default 0.5 seconds) with parts staged & trajectory lines visible
+   *   3) Sequential / multi-waypoint / threaded-spin part installation animation (progress 0 -> 1)
+   */
+  playGuideSequence({
+    pauseDuration = 0.5,
+    animDuration = 1.6,
+    cameraDuration = 0.85,
+    focusPartIds = null,
+    cameraDir = null,
+    onlyPartIds = null,
+    rotateCamera = true,
+    ensureVisibleRotation = true,
+    margin = 1.24,
+    minDist = 92
+  } = {}) {
+    if (this.mode !== 'guide') return;
+
+    const onlySet = (onlyPartIds && onlyPartIds.length > 0)
+      ? new Set(onlyPartIds)
+      : (onlyPartIds instanceof Set && onlyPartIds.size > 0 ? onlyPartIds : null);
+
+    // Stage target clip(s) at t=0 immediately (all others remain seated when onlySet is active)
+    this._guideSeq = null;
+    this.setGuideProgress(0, { stopSeq: false, onlyPartIds: onlySet });
+
+    let startedCam = false;
+    if (rotateCamera && cameraDir) {
+      startedCam = this.focusCameraOnPartIds(focusPartIds, cameraDir, {
+        animate: true,
+        duration: cameraDuration,
+        margin,
+        minDist,
+        ensureVisibleRotation
+      });
+    }
+
+    const pauseSec = Math.max(0, Number(pauseDuration) || 0);
+    const now = performance.now();
+    this._guideSeq = {
+      phase: startedCam ? 'rotating' : (pauseSec > 0 ? 'pausing' : 'animating'),
+      pauseDuration: pauseSec,
+      pauseStartMs: now,
+      animDuration: Math.max(0.45, Number(animDuration) || 1.5),
+      animStartMs: now,
+      onlyPartIds: onlySet,
+      progress: 0
+    };
+    this._lastSeqNotifyAt = 0;
+
+    if (this.onGuideProgressChange) this.onGuideProgressChange(0);
+    if (this.onGuideApproachChange) this.onGuideApproachChange(1);
+    this._notifyGuideSeqState(true, '', []);
+    this._needsRender = true;
+  }
+
+  stopGuideSequence() {
+    this._guideSeq = null;
+    if (this._movingPartIds.size > 0) {
+      this._movingPartIds.clear();
+      this._clearMovingHighlights();
+    }
+    this._needsRender = true;
+  }
+
+  _notifyGuideSeqState(force = false, activeClipLabel = '', activePartIds = []) {
+    if (!this.onGuideSequenceState || !this._guideSeq) return;
+    const now = performance.now();
+    if (!force && (now - this._lastSeqNotifyAt) < 70) return;
+    this._lastSeqNotifyAt = now;
+    const seq = this._guideSeq;
+    const pauseRemaining = seq.phase === 'pausing'
+      ? Math.max(0, seq.pauseDuration - (now - seq.pauseStartMs) / 1000)
+      : (seq.phase === 'rotating' ? seq.pauseDuration : 0);
+    this.onGuideSequenceState({
+      phase: seq.phase,
+      progress: seq.progress,
+      pauseRemaining,
+      pauseDuration: seq.pauseDuration,
+      activeClipLabel,
+      activePartIds,
+      onlyPartIds: seq.onlyPartIds ? Array.from(seq.onlyPartIds) : null
+    });
+  }
+
+  /**
+   * Toggles ghosting of previously installed parts in Build Guide mode in place (zero scene rebuild).
+   */
+  setGuideGhostPrior(enabled) {
+    if (!this.guideState) return;
+    this.guideState.ghostPrior = Boolean(enabled);
+    if (this.mode !== 'guide') return;
+    for (let i = 0; i < this._partEntries.length; i++) {
+      const { part, mat, isGuideActive } = this._partEntries[i];
+      if (isGuideActive) continue;
+      const isGhost = this.guideState.ghostPrior || (this.cutaway && part.cutawayGroup);
+      const baseOpacity = isGhost ? Math.min(part.opacity, 0.24) : part.opacity;
+      const transparent = baseOpacity < 0.99;
+      mat.opacity = baseOpacity;
+      mat.transparent = transparent;
+      mat.depthWrite = !transparent;
+      mat.roughness = isGhost ? 0.35 : part.roughness;
+      mat.metalness = isGhost ? 0.05 : part.metalness;
+      mat.side = transparent ? THREE.DoubleSide : THREE.FrontSide;
+      mat.needsUpdate = true;
+    }
+    this._needsRender = true;
+  }
+
+  /**
    * Immediately updates explode positions and leader lines in place (60 FPS smooth slider drag).
    */
   setExplodeFactor(factor) {
@@ -239,8 +572,23 @@ export class CADViewport {
   setCutaway(enabled) {
     this.cutaway = Boolean(enabled);
     for (let i = 0; i < this._partEntries.length; i++) {
-      const { part, mat, forceOpaque } = this._partEntries[i];
-      if (forceOpaque || !part.cutawayGroup) continue;
+      const { part, mat, forceOpaque, isGuideActive } = this._partEntries[i];
+      if (forceOpaque) continue;
+      if (this.mode === 'guide') {
+        if (isGuideActive) continue;
+        const isGhost = Boolean(this.guideState?.ghostPrior) || (this.cutaway && part.cutawayGroup);
+        const baseOpacity = isGhost ? Math.min(part.opacity, 0.24) : part.opacity;
+        const transparent = baseOpacity < 0.99;
+        mat.opacity = baseOpacity;
+        mat.transparent = transparent;
+        mat.depthWrite = !transparent;
+        mat.roughness = isGhost ? 0.35 : part.roughness;
+        mat.metalness = isGhost ? 0.05 : part.metalness;
+        mat.side = transparent ? THREE.DoubleSide : THREE.FrontSide;
+        mat.needsUpdate = true;
+        continue;
+      }
+      if (!part.cutawayGroup) continue;
       const isCutawayGhost = this.cutaway && part.cutawayGroup;
       const baseOpacity = isCutawayGhost ? Math.min(part.opacity, 0.22) : part.opacity;
       const transparent = baseOpacity < 0.99;
@@ -263,7 +611,10 @@ export class CADViewport {
     for (let i = 0; i < this._partEntries.length; i++) {
       this._partEntries[i].mat.wireframe = this.showWireframe;
     }
+    this._refreshGuideHighlights();
+    this._refreshMovingHighlights();
     this._refreshSelectionOutlines();
+    this._refreshHoverOutlines();
     this._needsRender = true;
   }
 
@@ -321,6 +672,101 @@ export class CADViewport {
     this._selectionLines.length = 0;
   }
 
+  _clearGuideHighlights() {
+    for (let i = 0; i < this._guideHighlightLines.length; i++) {
+      const line = this._guideHighlightLines[i];
+      if (line.parent) line.parent.remove(line);
+      if (line.material) line.material.dispose();
+    }
+    this._guideHighlightLines.length = 0;
+  }
+
+  _clearMovingHighlights() {
+    for (let i = 0; i < this._movingHighlightLines.length; i++) {
+      const line = this._movingHighlightLines[i];
+      if (line.parent) line.parent.remove(line);
+      if (line.material) line.material.dispose();
+    }
+    this._movingHighlightLines.length = 0;
+  }
+
+  _refreshMovingHighlights() {
+    this._clearMovingHighlights();
+    if (this.mode !== 'guide' || this._movingPartIds.size === 0 || this.showWireframe) return;
+
+    for (let i = 0; i < this._partEntries.length; i++) {
+      const entry = this._partEntries[i];
+      if (!entry.holder.visible || !this._movingPartIds.has(entry.part.id)) continue;
+
+      const edgeGeo = this._getOrCreateEdgeGeometry(entry.mesh.geometry);
+      const goldLine = new THREE.LineSegments(
+        edgeGeo,
+        new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.96 })
+      );
+      entry.parent.add(goldLine);
+      this._movingHighlightLines.push(goldLine);
+    }
+  }
+
+  _clearHoverOutlines() {
+    for (let i = 0; i < this._hoverHighlightLines.length; i++) {
+      const line = this._hoverHighlightLines[i];
+      if (line.parent) line.parent.remove(line);
+      if (line.material) line.material.dispose();
+    }
+    this._hoverHighlightLines.length = 0;
+  }
+
+  _refreshGuideHighlights() {
+    this._clearGuideHighlights();
+    if (this.mode !== 'guide' || this.showWireframe) return;
+
+    for (let i = 0; i < this._partEntries.length; i++) {
+      const entry = this._partEntries[i];
+      if (!entry.holder.visible || !entry.isGuideActive) continue;
+
+      const edgeGeo = this._getOrCreateEdgeGeometry(entry.mesh.geometry);
+      const edgeLine = new THREE.LineSegments(
+        edgeGeo,
+        new THREE.LineBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.72 })
+      );
+      entry.parent.add(edgeLine);
+      this._guideHighlightLines.push(edgeLine);
+    }
+  }
+
+  _refreshHoverOutlines() {
+    this._clearHoverOutlines();
+    if (this.hoveredPartIds.size === 0 || this.showWireframe) return;
+
+    for (let i = 0; i < this._partEntries.length; i++) {
+      const entry = this._partEntries[i];
+      if (!entry.holder.visible || !this.hoveredPartIds.has(entry.part.id)) continue;
+
+      const edgeGeo = this._getOrCreateEdgeGeometry(entry.mesh.geometry);
+      const solidLine = new THREE.LineSegments(
+        edgeGeo,
+        new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.95 })
+      );
+      entry.parent.add(solidLine);
+      this._hoverHighlightLines.push(solidLine);
+
+      const xrayLine = new THREE.LineSegments(
+        edgeGeo,
+        new THREE.LineBasicMaterial({
+          color: 0xf59e0b,
+          transparent: true,
+          opacity: 0.45,
+          depthTest: false,
+          depthWrite: false
+        })
+      );
+      xrayLine.renderOrder = 1000;
+      entry.parent.add(xrayLine);
+      this._hoverHighlightLines.push(xrayLine);
+    }
+  }
+
   _refreshSelectionOutlines() {
     this._clearSelectionOutlines();
     if (!this.selectedPartId || this.showWireframe) return;
@@ -338,7 +784,7 @@ export class CADViewport {
       entry.parent.add(edgeLine);
       this._selectionLines.push(edgeLine);
 
-      if (this.mode === 'assembled' || this.mode === 'exploded') {
+      if (this.mode === 'assembled' || this.mode === 'exploded' || this.mode === 'guide') {
         const xrayLine = new THREE.LineSegments(
           edgeGeo,
           new THREE.LineBasicMaterial({
@@ -361,6 +807,7 @@ export class CADViewport {
 
     dom.addEventListener('pointerdown', (e) => {
       this._needsRender = true;
+      this._cameraTween = null;
       this._pointerDownPos = {
         x: e.clientX,
         y: e.clientY,
@@ -389,6 +836,7 @@ export class CADViewport {
 
     dom.addEventListener('wheel', () => {
       this._needsRender = true;
+      this._cameraTween = null;
       this._cameraMovedSincePick = true;
       this._passedThroughIds.clear();
     }, { passive: true });
@@ -594,7 +1042,7 @@ export class CADViewport {
     });
   }
 
-  _addPartVisual(part, geo, mat, parent, holder, { visible = true, forceOpaque = false, leaderLine = null } = {}) {
+  _addPartVisual(part, geo, mat, parent, holder, { visible = true, forceOpaque = false, leaderLine = null, isGuideActive = false, guideClip = null, spinGroup = null } = {}) {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.userData.partId = part.id;
     mesh.userData.cachedGeo = true;
@@ -614,11 +1062,14 @@ export class CADViewport {
     this._partEntries.push({
       part,
       holder,
+      spinGroup,
       mesh,
       mat,
       parent,
       leaderLine,
-      forceOpaque
+      forceOpaque,
+      isGuideActive,
+      guideClip
     });
 
     return mesh;
@@ -633,6 +1084,7 @@ export class CADViewport {
       parts = [],
       packedBed = null,
       gaugeParts = [],
+      guideState = null,
       inspectPartId = null,
       bedSize = this._lastBedConfig,
       refitCamera = false,
@@ -645,6 +1097,11 @@ export class CADViewport {
     } = payload;
 
     this.mode = mode;
+    this.guideState = mode === 'guide' ? guideState : null;
+    if (mode !== 'guide') {
+      this._guideSeq = null;
+      this._movingPartIds.clear();
+    }
     if (hiddenPartIds instanceof Set) {
       this.hiddenPartIds = hiddenPartIds;
     }
@@ -659,6 +1116,9 @@ export class CADViewport {
     }
 
     this._clearSelectionOutlines();
+    this._clearGuideHighlights();
+    this._clearMovingHighlights();
+    this._clearHoverOutlines();
     this._disposeGroup(this.partsGroup, true);
     this._disposeGroup(this.overlayGroup, false);
     this._animatedEntries = [];
@@ -756,6 +1216,168 @@ export class CADViewport {
       if (refitCamera) {
         const box = this._computeVisiblePartsBox();
         this.fitCameraToBox(box, new THREE.Vector3(0.92, 0.72, 1.15), 1.18, minCameraDist);
+      }
+    } else if (mode === 'guide') {
+      const gs = guideState || {
+        visibleIds: new Set(),
+        activeIds: new Set(),
+        highlightIds: null,
+        ghostPrior: false,
+        progress: 1,
+        clips: []
+      };
+      const highlightSet = gs.highlightIds instanceof Set ? gs.highlightIds : gs.activeIds;
+      const clipMap = new Map();
+      if (Array.isArray(gs.clips)) {
+        for (let c = 0; c < gs.clips.length; c++) {
+          const cl = gs.clips[c];
+          if (cl && cl.partId) clipMap.set(cl.partId, cl);
+        }
+      }
+      const pInit = Math.max(0, Math.min(1, gs.progress !== undefined ? Number(gs.progress) : 1));
+      this._movingPartIds.clear();
+
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (!part.mesh || part.mesh.indices.length === 0) continue;
+        if (!gs.visibleIds.has(part.id)) continue;
+
+        const isHighlighted = highlightSet.has(part.id);
+        const guideClip = clipMap.get(part.id) || null;
+
+        let localU = 1;
+        if (guideClip) {
+          const span = Math.max(0.001, (guideClip.t1 ?? 1) - (guideClip.t0 ?? 0));
+          if (pInit <= (guideClip.t0 ?? 0)) localU = 0;
+          else if (pInit >= (guideClip.t1 ?? 1)) localU = 1;
+          else localU = (pInit - (guideClip.t0 ?? 0)) / span;
+        }
+
+        const [dx, dy, dz] = guideClip ? evalWaypointPath(guideClip.waypoints, localU) : [0, 0, 0];
+        const at = part.assemblyTransform;
+        const px = at.position[0] + dx;
+        const py = at.position[1] + dy;
+        const pz = at.position[2] + dz;
+
+        const holder = new THREE.Group();
+        holder.position.set(px, py, pz);
+        holder.rotation.order = 'XYZ';
+        holder.rotation.set(at.rotation[0], at.rotation[1], at.rotation[2]);
+        holder.visible = true;
+
+        const spinGroup = new THREE.Group();
+        const anim = part.animation;
+        const b = part.bounds;
+        const hasExplicitPivot = Boolean((anim && anim.pivot) || (at.pivot && (at.pivot[0] !== 0 || at.pivot[1] !== 0 || at.pivot[2] !== 0)));
+        const piv = (anim && anim.pivot)
+          ? anim.pivot
+          : (hasExplicitPivot
+              ? at.pivot
+              : (guideClip?.spin && b
+                  ? [0.5 * (b.minX + b.maxX), 0.5 * (b.minY + b.maxY), 0.5 * (b.minZ + b.maxZ)]
+                  : at.pivot));
+        spinGroup.position.set(piv[0], piv[1], piv[2]);
+
+        if (guideClip?.spin) {
+          const turns = Number(guideClip.spin.turns) || 0;
+          const axis = guideClip.spin.axis || 'z';
+          const angle = (1 - easeInOutCubic(localU)) * turns * Math.PI * 2;
+          spinGroup.rotation.set(
+            axis === 'x' ? angle : 0,
+            axis === 'y' ? angle : 0,
+            axis === 'z' ? angle : 0
+          );
+        }
+
+        const offsetGroup = new THREE.Group();
+        offsetGroup.position.set(-piv[0], -piv[1], -piv[2]);
+
+        // Multi-waypoint 3D insertion trajectory polyline anchored at the part's true seated center
+        let leaderLine = null;
+        if (guideClip && guideClip.showTrail !== false && Array.isArray(guideClip.waypoints) && guideClip.waypoints.length >= 2) {
+          const seatedCenter = b
+            ? new THREE.Vector3(0.5 * (b.minX + b.maxX), 0.5 * (b.minY + b.maxY), 0.5 * (b.minZ + b.maxZ))
+            : new THREE.Vector3(0, 0, 0);
+          seatedCenter.applyEuler(new THREE.Euler(at.rotation[0], at.rotation[1], at.rotation[2], 'XYZ'));
+          seatedCenter.add(new THREE.Vector3(at.position[0], at.position[1], at.position[2]));
+
+          const linePts = guideClip.waypoints.map(wp => new THREE.Vector3(
+            seatedCenter.x + (wp[0] || 0),
+            seatedCenter.y + (wp[1] || 0),
+            seatedCenter.z + (wp[2] || 0)
+          ));
+          const lineGeo = new THREE.BufferGeometry().setFromPoints(linePts);
+          const lineMat = new THREE.LineBasicMaterial({
+            color: 0x34d399,
+            transparent: true,
+            opacity: 0.65,
+            depthTest: false,
+            depthWrite: false
+          });
+          leaderLine = new THREE.Line(lineGeo, lineMat);
+          leaderLine.renderOrder = 995;
+          leaderLine.visible = localU < 0.985;
+          this.overlayGroup.add(leaderLine);
+        }
+
+        const geo = this._getOrCreateGeometry(part.mesh);
+        const isGhost = !isHighlighted && (Boolean(gs.ghostPrior) || (this.cutaway && part.cutawayGroup));
+        const baseOpacity = isGhost ? Math.min(part.opacity, 0.24) : part.opacity;
+        const transparent = baseOpacity < 0.99;
+
+        const mat = new THREE.MeshStandardMaterial({
+          color: this._getResolvedColor(part),
+          roughness: isGhost ? 0.35 : part.roughness,
+          metalness: isGhost ? 0.05 : part.metalness,
+          emissive: isHighlighted ? new THREE.Color(0x09303b) : new THREE.Color(0x000000),
+          emissiveIntensity: isHighlighted ? 0.48 : 0.0,
+          transparent,
+          opacity: baseOpacity,
+          depthWrite: !transparent,
+          wireframe: this.showWireframe,
+          side: transparent ? THREE.DoubleSide : THREE.FrontSide
+        });
+
+        this._addPartVisual(part, geo, mat, offsetGroup, holder, {
+          visible: true,
+          forceOpaque: isHighlighted,
+          leaderLine,
+          isGuideActive: isHighlighted,
+          guideClip,
+          spinGroup
+        });
+
+        spinGroup.add(offsetGroup);
+        holder.add(spinGroup);
+        this.partsGroup.add(holder);
+
+        if (anim && anim.speedMultiplier) {
+          this._animatedEntries.push({
+            group: spinGroup,
+            axis: anim.axis || 'z',
+            speedMultiplier: anim.speedMultiplier
+          });
+        }
+      }
+
+      if (extraCadObjects && extraCadObjects.length > 0) {
+        extraCadObjects.forEach(obj => this.overlayGroup.add(obj));
+      }
+
+      this._refreshGuideHighlights();
+      this._refreshMovingHighlights();
+      this._refreshSelectionOutlines();
+      this._refreshHoverOutlines();
+
+      if (refitCamera && !gs.skipCameraFit) {
+        const camDir = Array.isArray(gs.cameraDir)
+          ? new THREE.Vector3(gs.cameraDir[0], gs.cameraDir[1], gs.cameraDir[2])
+          : new THREE.Vector3(0.92, 0.72, 1.15);
+        this.focusCameraOnPartIds(gs.focusIds || null, camDir, {
+          animate: Boolean(gs.animateCamera),
+          margin: 1.24,
+          minDist: 92
+        });
       }
     } else if (mode === 'part') {
       const target = parts.find(p => p.id === inspectPartId) || parts.find(p => p.printable) || parts[0];
@@ -880,19 +1502,60 @@ export class CADViewport {
     this._needsRender = true;
   }
 
-  _computeVisiblePartsBox() {
+  _computeVisiblePartsBox(filterPartIds = null, { useSeated = false } = {}) {
     this.cadRoot.updateMatrixWorld(true);
     const box = new THREE.Box3();
     const tmpBox = new THREE.Box3();
+    const savedPos = new THREE.Vector3();
+    const savedRot = new THREE.Euler();
     for (let i = 0; i < this._partEntries.length; i++) {
       const entry = this._partEntries[i];
       if (!entry.holder.visible) continue;
+      if (filterPartIds && !filterPartIds.has(entry.part.id)) continue;
+
+      let restored = false;
+      if (useSeated && entry.guideClip) {
+        savedPos.copy(entry.holder.position);
+        const at = entry.part.assemblyTransform;
+        entry.holder.position.set(at.position[0], at.position[1], at.position[2]);
+        if (entry.spinGroup && entry.guideClip.spin) {
+          savedRot.copy(entry.spinGroup.rotation);
+          entry.spinGroup.rotation.set(0, 0, 0);
+        }
+        entry.holder.updateMatrixWorld(true);
+        restored = true;
+      }
+
       const geo = entry.mesh.geometry;
       if (!geo.boundingBox) geo.computeBoundingBox();
       tmpBox.copy(geo.boundingBox).applyMatrix4(entry.mesh.matrixWorld);
       box.union(tmpBox);
+
+      if (restored) {
+        entry.holder.position.copy(savedPos);
+        if (entry.spinGroup && entry.guideClip.spin) {
+          entry.spinGroup.rotation.copy(savedRot);
+        }
+        entry.holder.updateMatrixWorld(true);
+      }
     }
     return box;
+  }
+
+  /**
+   * Computes optimal camera position & target for a Box3 and either snaps or smoothly orbits to it.
+   * Returns true if a camera tween was started.
+   */
+  focusCameraOnPartIds(filterPartIds, rawViewDir, { animate = true, duration = 0.85, margin = 1.24, minDist = 88, ensureVisibleRotation = false } = {}) {
+    let box = this._computeVisiblePartsBox(filterPartIds, { useSeated: true });
+    if (box.isEmpty()) {
+      box = this._computeVisiblePartsBox(null, { useSeated: true });
+    }
+    if (box.isEmpty()) return false;
+    const dirVec = Array.isArray(rawViewDir)
+      ? new THREE.Vector3(rawViewDir[0], rawViewDir[1], rawViewDir[2])
+      : (rawViewDir || new THREE.Vector3(0.92, 0.72, 1.15));
+    return this.fitCameraToBox(box, dirVec, margin, minDist, { animate, duration, ensureVisibleRotation });
   }
 
   setCameraPreset(preset) {
@@ -910,8 +1573,8 @@ export class CADViewport {
     this.fitCameraToBox(box, dir, 1.18, 60);
   }
 
-  fitCameraToBox(box, rawViewDir, margin = 1.18, minDist = 50) {
-    if (!this.camera || !this.controls || !box || box.isEmpty()) return;
+  fitCameraToBox(box, rawViewDir, margin = 1.18, minDist = 50, { animate = false, duration = 0.85, ensureVisibleRotation = false } = {}) {
+    if (!this.camera || !this.controls || !box || box.isEmpty()) return false;
     this.resetClickThrough();
     this.resize();
     const center = new THREE.Vector3();
@@ -955,18 +1618,136 @@ export class CADViewport {
       if (dy > reqDist) reqDist = dy;
     }
 
+    const endPos = center.clone().addScaledVector(viewDir, reqDist);
+    if (animate) {
+      const startTarget = this.controls.target.clone();
+      const startOffset = this.camera.position.clone().sub(startTarget);
+      const endOffset = endPos.clone().sub(center);
+
+      const startSph = new THREE.Spherical().setFromVector3(
+        startOffset.lengthSq() > 1 ? startOffset : endOffset
+      );
+      const endSph = new THREE.Spherical().setFromVector3(endOffset);
+      startSph.phi = Math.max(0.12, Math.min(Math.PI - 0.12, startSph.phi));
+      endSph.phi = Math.max(0.12, Math.min(Math.PI - 0.12, endSph.phi));
+
+      let dTheta = endSph.theta - startSph.theta;
+      while (dTheta > Math.PI) dTheta -= Math.PI * 2;
+      while (dTheta < -Math.PI) dTheta += Math.PI * 2;
+
+      const angDiff = Math.hypot(dTheta, endSph.phi - startSph.phi);
+      // Guarantee a smooth, clearly visible orbital rotation even when replaying the same angle
+      if (ensureVisibleRotation && angDiff < 0.30) {
+        const swing = 0.48 * this._orbitSwingSign;
+        this._orbitSwingSign = -this._orbitSwingSign;
+        endSph.theta += swing;
+        dTheta = endSph.theta - startSph.theta;
+        while (dTheta > Math.PI) dTheta -= Math.PI * 2;
+        while (dTheta < -Math.PI) dTheta += Math.PI * 2;
+      }
+
+      this._cameraTween = {
+        startMs: performance.now(),
+        duration: Math.max(0.35, Number(duration) || 0.85),
+        startSph,
+        endSph,
+        dTheta,
+        startTarget,
+        endTarget: center.clone()
+      };
+      this._needsRender = true;
+      return true;
+    }
+
+    this._cameraTween = null;
     this.controls.target.copy(center);
-    this.camera.position.copy(center).addScaledVector(viewDir, reqDist);
+    this.camera.position.copy(endPos);
     this.controls.update();
     this._needsRender = true;
+    return false;
   }
 
   _startLoop() {
+    const tmpSph = new THREE.Spherical();
+    const tmpVec = new THREE.Vector3();
+
     const tick = () => {
       this._animId = requestAnimationFrame(tick);
       const dt = Math.min(0.05, this._clock.getDelta());
+      const now = performance.now();
 
-      if (this.animateParts && (this.mode === 'assembled' || this.mode === 'exploded')) {
+      if (this._cameraTween) {
+        const tw = this._cameraTween;
+        const u = Math.min(1, (now - tw.startMs) / (tw.duration * 1000));
+        const e = easeInOutCubic(u);
+
+        tmpSph.radius = tw.startSph.radius + (tw.endSph.radius - tw.startSph.radius) * e;
+        tmpSph.phi = tw.startSph.phi + (tw.endSph.phi - tw.startSph.phi) * e;
+        tmpSph.theta = tw.startSph.theta + tw.dTheta * e;
+        tmpVec.setFromSpherical(tmpSph);
+
+        this.controls.target.lerpVectors(tw.startTarget, tw.endTarget, e);
+        this.camera.position.copy(this.controls.target).add(tmpVec);
+        this.controls.update();
+        if (u >= 1) this._cameraTween = null;
+        this._needsRender = true;
+      }
+
+      if (this._guideSeq && this.mode === 'guide') {
+        const seq = this._guideSeq;
+        if (seq.phase === 'rotating') {
+          if (!this._cameraTween) {
+            if (seq.pauseDuration > 0) {
+              seq.phase = 'pausing';
+              seq.pauseStartMs = now;
+              this._notifyGuideSeqState(true, '', []);
+            } else {
+              seq.phase = 'animating';
+              seq.animStartMs = now;
+              this._notifyGuideSeqState(true, '', []);
+            }
+          } else {
+            this._notifyGuideSeqState(false, '', []);
+          }
+          this._needsRender = true;
+        } else if (seq.phase === 'pausing') {
+          const pauseElapsed = (now - seq.pauseStartMs) / 1000;
+          if (pauseElapsed >= seq.pauseDuration) {
+            seq.phase = 'animating';
+            seq.animStartMs = now;
+            this._notifyGuideSeqState(true, '', []);
+          } else {
+            this._notifyGuideSeqState(false, '', []);
+          }
+          this._needsRender = true;
+        } else if (seq.phase === 'animating') {
+          const animElapsed = (now - seq.animStartMs) / 1000;
+          const p = Math.min(1, animElapsed / seq.animDuration);
+          seq.progress = p;
+          const info = this.setGuideProgress(p, { stopSeq: false, onlyPartIds: seq.onlyPartIds });
+          if (this.onGuideProgressChange) this.onGuideProgressChange(p);
+          if (this.onGuideApproachChange) this.onGuideApproachChange(1 - p);
+
+          if (p >= 1) {
+            const donePayload = {
+              phase: 'done',
+              progress: 1,
+              pauseRemaining: 0,
+              pauseDuration: seq.pauseDuration,
+              activeClipLabel: '',
+              activePartIds: [],
+              onlyPartIds: seq.onlyPartIds ? Array.from(seq.onlyPartIds) : null
+            };
+            this._guideSeq = null;
+            if (this.onGuideSequenceState) this.onGuideSequenceState(donePayload);
+          } else {
+            this._notifyGuideSeqState(false, info.activeClipLabel, info.activePartIds);
+          }
+          this._needsRender = true;
+        }
+      }
+
+      if (this.animateParts && (this.mode === 'assembled' || this.mode === 'exploded' || this.mode === 'guide')) {
         for (let i = 0; i < this._animatedEntries.length; i++) {
           const e = this._animatedEntries[i];
           const step = dt * this.animationSpeed * e.speedMultiplier;
@@ -996,6 +1777,9 @@ export class CADViewport {
     if (this._boundWindowPointerMove) window.removeEventListener('pointermove', this._boundWindowPointerMove);
     if (this._boundWindowPointerUp) window.removeEventListener('pointerup', this._boundWindowPointerUp);
     this._clearSelectionOutlines();
+    this._clearGuideHighlights();
+    this._clearMovingHighlights();
+    this._clearHoverOutlines();
     this._disposeGroup(this.partsGroup, true);
     this._disposeGroup(this.overlayGroup, false);
     this._disposeGroup(this._bedGridGroup, false);

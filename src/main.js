@@ -59,6 +59,26 @@ const ACCENT_STYLES = {
 const STORAGE_HIDDEN_KEY = 'cadStudio.hiddenProjectOverrides.v1';
 const STORAGE_COLLAPSED_KEY = 'cadStudio.projectsSidebarCollapsed.v1';
 const STORAGE_SPEC_TAG_KEY = 'cadStudio.embedSpecTagInStl.v1';
+const STORAGE_GUIDE_PROGRESS_KEY = 'cadStudio.buildGuideProgress.v1';
+
+function loadGuideProgressStore() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_GUIDE_PROGRESS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveGuideProgressStore(store) {
+  try {
+    window.localStorage.setItem(STORAGE_GUIDE_PROGRESS_KEY, JSON.stringify(store));
+  } catch {
+    // Ignore storage errors in private browsing modes
+  }
+}
 
 function loadHiddenOverrides() {
   try {
@@ -96,6 +116,18 @@ let activePlateIndex = 0;
 let activeGaugeBoardIndex = -1; // -1 = All Boards gallery when multiple boards exist
 let selectedGaugePartId = null;
 let returnToGaugeBoardIndex = null;
+let returnToGuideStepIndex = null;
+let activeGuide = null;
+let guideStepIndex = 0;
+let guideProgressPct = 0;
+let guideGhostPrior = true;
+let guideShowFullContext = false;
+let guideOutlineOpen = false;
+let guideSpinActive = false;
+let guideSeqState = { phase: 'idle', progress: 0, pauseRemaining: 0, pauseDuration: 0.5, activeClipLabel: '', activePartIds: [], onlyPartIds: null };
+const expandedGuideGroups = new Set();
+let activeRightTab = 'design'; // 'design' | 'parts' | 'guide'
+const guideProgressStore = loadGuideProgressStore();
 let inspectPartId = null;
 let showExtraOverlay = true;
 let mainAnimate = false;
@@ -244,11 +276,13 @@ const els = {
   mobileSidebarBtn: document.getElementById('mobile-sidebar-btn'),
   closeSidebarBtn: document.getElementById('btn-close-sidebar'),
   modeTabs: Array.from(document.querySelectorAll('.mode-tab')),
+  tabModeGuide: document.getElementById('tab-mode-guide'),
   tabModeGauge: document.getElementById('tab-mode-gauge'),
   camBtns: Array.from(document.querySelectorAll('.cam-btn')),
 
   ctxAssembled: document.getElementById('ctx-assembled'),
   ctxExplode: document.getElementById('ctx-explode'),
+  ctxGuide: document.getElementById('ctx-guide'),
   ctxPart: document.getElementById('ctx-part'),
   ctxBed: document.getElementById('ctx-bed'),
   ctxGauge: document.getElementById('ctx-gauge'),
@@ -256,6 +290,35 @@ const els = {
   chkExtraOverlay: document.getElementById('chk-extra-overlay'),
   extraOverlayLabel: document.getElementById('extra-overlay-label'),
   ctxAnimateWrap: document.getElementById('ctx-animate-wrap'),
+
+  btnGuidePrevTop: document.getElementById('btn-guide-prev-top'),
+  guideStepPill: document.getElementById('guide-step-pill'),
+  btnGuideNextTop: document.getElementById('btn-guide-next-top'),
+  btnGuideReplay: document.getElementById('btn-guide-replay'),
+  sliderGuideApproach: document.getElementById('slider-guide-approach'),
+  valGuideApproach: document.getElementById('val-guide-approach'),
+  chkGuideGhost: document.getElementById('chk-guide-ghost'),
+  wrapGuideFullCtx: document.getElementById('wrap-guide-full-ctx'),
+  chkGuideFullCtx: document.getElementById('chk-guide-full-ctx'),
+  btnGuideRefocus: document.getElementById('btn-guide-refocus'),
+  btnGuideSpin: document.getElementById('btn-guide-spin'),
+  guideSpinDot: document.getElementById('guide-spin-dot'),
+  guideSpinLabel: document.getElementById('guide-spin-label'),
+
+  guideStatusPill: document.getElementById('guide-status-pill'),
+  guideStatusDot: document.getElementById('guide-status-dot'),
+  guideStatusText: document.getElementById('guide-status-text'),
+  guideStatusBarTrack: document.getElementById('guide-status-bar-track'),
+  guideStatusBar: document.getElementById('guide-status-bar'),
+
+  guideBottomBar: document.getElementById('guide-bottom-bar'),
+  guideBarBadge: document.getElementById('guide-bar-badge'),
+  guideBarTitle: document.getElementById('guide-bar-title'),
+  guideBarSub: document.getElementById('guide-bar-sub'),
+  btnGuidePrevBar: document.getElementById('btn-guide-prev-bar'),
+  btnGuideDoneNextBar: document.getElementById('btn-guide-done-next-bar'),
+  guideTimelineDots: document.getElementById('guide-timeline-dots'),
+  hudMetricsWrap: document.getElementById('hud-metrics-wrap'),
 
   chkCutaway: document.getElementById('chk-cutaway'),
   chkHardware: document.getElementById('chk-hardware'),
@@ -323,8 +386,18 @@ const els = {
 
   stabDesign: document.getElementById('stab-design'),
   stabParts: document.getElementById('stab-parts'),
+  stabGuide: document.getElementById('stab-guide'),
   panelDesign: document.getElementById('panel-design'),
   panelParts: document.getElementById('panel-parts'),
+  panelGuide: document.getElementById('panel-guide'),
+  btnOpenGuideFromBom: document.getElementById('btn-open-guide-from-bom'),
+  guideProgressText: document.getElementById('guide-progress-text'),
+  guideProgressBar: document.getElementById('guide-progress-bar'),
+  btnGuideToggleOutline: document.getElementById('btn-guide-toggle-outline'),
+  btnGuideResetProgress: document.getElementById('btn-guide-reset-progress'),
+  guidePhasePills: document.getElementById('guide-phase-pills'),
+  guideOutlineDrawer: document.getElementById('guide-outline-drawer'),
+  guideStepContent: document.getElementById('guide-step-content'),
   dynamicControlsRoot: document.getElementById('dynamic-controls-root'),
   btnReset: document.getElementById('btn-reset'),
 
@@ -396,12 +469,21 @@ els.infoBannerTitle.addEventListener('click', () => {
 // Three.js Viewport Instance
 // =========================================================================
 const viewport = new CADViewport(els.viewportWrap, {
+  onGuideProgressChange(progress) {
+    guideProgressPct = Math.round(Math.max(0, Math.min(1, progress)) * 100);
+    if (els.sliderGuideApproach) els.sliderGuideApproach.value = String(guideProgressPct);
+    if (els.valGuideApproach) els.valGuideApproach.textContent = `${guideProgressPct}%`;
+  },
+  onGuideSequenceState(seqState) {
+    guideSeqState = seqState;
+    updateGuideStatusPill(seqState);
+  },
   onSelectPart(partId, pickMeta = null) {
     activeColorUndoSession = null;
     lastPickMeta = pickMeta;
 
     if (!partId) {
-      if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed') {
+      if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') {
         if (viewport.selectedPartId !== null) {
           viewport.setSelectedPart(null);
           updateInfoBanner(null);
@@ -423,7 +505,7 @@ const viewport = new CADViewport(els.viewportWrap, {
       return;
     }
 
-    if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed') {
+    if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') {
       const part = assembly?.parts.find(p => p.id === partId);
       if (part) {
         if (part.printable) inspectPartId = part.id;
@@ -534,7 +616,7 @@ function updatePieceOverridesUI() {
   const isAsmOrExp = currentMode === 'assembled' || currentMode === 'exploded';
 
   // Toolbar visibility & badge
-  const showTools = currentMode !== 'gauge';
+  const showTools = currentMode !== 'gauge' && currentMode !== 'guide';
   els.ctxPieceTools.classList.toggle('hidden', !showTools);
   els.btnToggleHiddenParts.classList.toggle('hidden', !isAsmOrExp);
   if (els.ctxPartSearch) {
@@ -1211,6 +1293,9 @@ function selectProject(projectId, initialRawParams = null, options = {}) {
   // Stop live animation when switching projects so labels stay synced
   mainAnimate = false;
   kitAnimate = false;
+  guideSpinActive = false;
+  activeGuide = null;
+  returnToGuideStepIndex = null;
   selectedKitSubPartId = null;
   partSearchQuery = '';
   partSearchIsolatedId = null;
@@ -1220,6 +1305,7 @@ function selectProject(projectId, initialRawParams = null, options = {}) {
   if (els.partSearchDropdown) els.partSearchDropdown.classList.add('hidden');
   viewport.animateParts = false;
   viewport.selectedPartId = null;
+  viewport.setHoveredParts([]);
   viewport.searchMatchedIds = null;
   viewport.searchForceShowIds = null;
   viewport.resetClickThrough();
@@ -1254,6 +1340,23 @@ function selectProject(projectId, initialRawParams = null, options = {}) {
   els.btnExportGauge.classList.toggle('hidden', !hasGauge);
   if (!hasGauge && currentMode === 'gauge') {
     currentMode = 'assembled';
+  }
+
+  const hasGuide = typeof project.buildAssemblyGuide === 'function';
+  els.tabModeGuide.classList.toggle('hidden', !hasGuide);
+  els.stabGuide.classList.toggle('hidden', !hasGuide);
+  els.btnOpenGuideFromBom.classList.toggle('hidden', !hasGuide);
+  if (!hasGuide && currentMode === 'guide') {
+    currentMode = 'assembled';
+  }
+  if (!hasGuide && activeRightTab === 'guide') {
+    setRightSidebarTab('design', { syncMode: false });
+  }
+  if (hasGuide) {
+    const saved = getGuideProgress(project.id);
+    guideStepIndex = Math.max(0, saved.stepIndex || 0);
+  } else {
+    guideStepIndex = 0;
   }
 
   // Load params (explicit override -> session cache -> defaults)
@@ -1340,6 +1443,7 @@ function rebuildAssembly(refitCamera = false) {
   }
 
   updateHudAndBadges();
+  rebuildActiveGuide();
   markInspectDropdownDirty();
   markPartsBomDirty();
   if (currentMode === 'bed') {
@@ -1348,6 +1452,9 @@ function rebuildAssembly(refitCamera = false) {
   updateGaugeControls();
   updatePieceOverridesUI();
   syncPartSearchUI();
+  if (currentMode === 'guide' || activeRightTab === 'guide') {
+    renderGuidePanel();
+  }
   renderCurrentView(refitCamera);
   lastRebuildMs = performance.now() - t0;
 }
@@ -1827,7 +1934,7 @@ function updateInfoBanner(part) {
 
   // Show layered click-through depth badge when multiple overlapping layers were under the click ray
   const showLayerBadge =
-    (currentMode === 'assembled' || currentMode === 'exploded' || isKitMiniAssemblyActive()) &&
+    (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'guide' || isKitMiniAssemblyActive()) &&
     lastPickMeta &&
     Array.isArray(lastPickMeta.hitStack) &&
     lastPickMeta.hitStack.length > 1 &&
@@ -1897,7 +2004,7 @@ function updateInfoBanner(part) {
   els.infoBanner.classList.remove('hidden');
 }
 
-function renderCurrentView(refitCamera = false) {
+function renderCurrentView(refitCamera = false, { animateGuideCamera = false, skipGuideCameraFit = false } = {}) {
   if (!assembly || !stateParams) return;
   const bedSize = {
     width: stateParams.bedWidth,
@@ -1907,8 +2014,10 @@ function renderCurrentView(refitCamera = false) {
   const activePlate = currentMode === 'bed'
     ? (assembly.packedPlates.plates[activePlateIndex] || assembly.packedBed)
     : null;
+  const currentGuideStep = currentMode === 'guide' ? getActiveGuideStep() : null;
   const extraCadObjects =
-    (currentMode === 'assembled' && showExtraOverlay && typeof assembly.createExtraOverlays === 'function')
+    ((currentMode === 'assembled' && showExtraOverlay) || (currentMode === 'guide' && currentGuideStep?.showWater)) &&
+    typeof assembly.createExtraOverlays === 'function'
       ? assembly.createExtraOverlays()
       : [];
 
@@ -1944,6 +2053,45 @@ function renderCurrentView(refitCamera = false) {
       searchForceShowIds: null,
       colorOverrides: new Map(),
       minCameraDist: 65
+    });
+  } else if (currentMode === 'guide' && currentGuideStep) {
+    const baseCtx = guideShowFullContext ? currentGuideStep.fullContextIds : currentGuideStep.contextIds;
+    const highlightIds = new Set(currentGuideStep.highlightIds || currentGuideStep.activeIds);
+    const visibleIds = new Set([...baseCtx, ...currentGuideStep.activeIds, ...highlightIds]);
+    const activeIds = new Set(currentGuideStep.activeIds);
+    const focusIds = currentGuideStep.cameraFocus === 'active'
+      ? (highlightIds.size > 0 ? highlightIds : visibleIds)
+      : visibleIds;
+
+    viewport.cutaway = false;
+    viewport.showHardware = true;
+    viewport.animateParts = Boolean(guideSpinActive && currentGuideStep.spinDemo);
+
+    viewport.renderScene({
+      mode: 'guide',
+      parts: assembly.parts,
+      packedBed: null,
+      gaugeParts: [],
+      guideState: {
+        visibleIds,
+        activeIds,
+        highlightIds,
+        ghostPrior: guideGhostPrior,
+        progress: guideProgressPct / 100,
+        clips: currentGuideStep.clips || [],
+        cameraDir: currentGuideStep.cameraDir,
+        focusIds,
+        animateCamera: animateGuideCamera,
+        skipCameraFit: skipGuideCameraFit
+      },
+      inspectPartId,
+      bedSize,
+      refitCamera,
+      extraCadObjects,
+      hiddenPartIds: new Set(),
+      searchMatchedIds: null,
+      searchForceShowIds: null,
+      colorOverrides: displayState.colorOverrides
     });
   } else {
     viewport.cutaway = els.chkCutaway.checked;
@@ -2018,27 +2166,46 @@ function syncModeChrome(mode) {
   currentMode = mode;
   els.modeTabs.forEach(btn => {
     const active = btn.dataset.mode === mode;
+    if (btn.dataset.mode === 'guide') {
+      btn.className = active
+        ? 'mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl bg-emerald-600 text-white shadow-sm transition inline-flex items-center gap-1'
+        : 'mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl text-emerald-300 hover:text-white hover:bg-emerald-950/60 transition inline-flex items-center gap-1';
+      if (!activeProject || typeof activeProject.buildAssemblyGuide !== 'function') {
+        btn.classList.add('hidden');
+      }
+      return;
+    }
     btn.className = active
       ? 'mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl bg-sky-600 text-white shadow-sm transition'
       : 'mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/70 transition';
   });
 
   const isAsmOrExp = mode === 'assembled' || mode === 'exploded';
+  const isGuide = mode === 'guide';
   els.ctxAssembled.classList.toggle('hidden', !isAsmOrExp);
   els.ctxExplode.classList.toggle('hidden', mode !== 'exploded');
+  els.ctxGuide.classList.toggle('hidden', !isGuide);
   els.ctxPart.classList.toggle('hidden', mode !== 'part');
   els.ctxBed.classList.toggle('hidden', mode !== 'bed');
   els.ctxGauge.classList.toggle('hidden', mode !== 'gauge');
 
+  els.guideBottomBar.classList.toggle('hidden', !isGuide);
+  els.guideStatusPill?.classList.toggle('hidden', !isGuide);
+  els.hudMetricsWrap.classList.toggle('hidden', isGuide);
+
   if (mode !== 'part') {
     returnToGaugeBoardIndex = null;
+    returnToGuideStepIndex = null;
   }
   const hasGaugeBoards = assembly?.gaugeMeta
     ? (assembly.gaugeMeta.count || 0) > 0
     : (assembly?.gauge?.parts?.length || 0) > 0;
-  const showBack = mode === 'part' && returnToGaugeBoardIndex !== null && hasGaugeBoards;
-  els.btnBackToGauge.classList.toggle('hidden', !showBack);
-  if (showBack) {
+  const showBackGuide = mode === 'part' && returnToGuideStepIndex !== null && Boolean(activeGuide);
+  const showBackGauge = mode === 'part' && !showBackGuide && returnToGaugeBoardIndex !== null && hasGaugeBoards;
+  els.btnBackToGauge.classList.toggle('hidden', !(showBackGuide || showBackGauge));
+  if (showBackGuide) {
+    els.btnBackToGauge.textContent = `← Back to Step ${returnToGuideStepIndex + 1}`;
+  } else if (showBackGauge) {
     const gPart = assembly.gauge.parts[returnToGaugeBoardIndex];
     const bNum = gPart?.meta?.boardNumber;
     els.btnBackToGauge.textContent = bNum ? `← Back to Board ${bNum}` : '← Back to Gauge';
@@ -2048,6 +2215,11 @@ function syncModeChrome(mode) {
 function setMode(mode, refitCamera = true) {
   lastPickMeta = null;
   activeColorUndoSession = null;
+  viewport.setHoveredParts([]);
+  if (mode !== 'guide') {
+    guideSpinActive = false;
+    viewport.stopGuideSequence();
+  }
   viewport.selectedPartId = mode === 'part' ? inspectPartId : null;
   viewport.resetClickThrough();
 
@@ -2061,14 +2233,26 @@ function setMode(mode, refitCamera = true) {
   } else if (mode === 'part') {
     if (inspectDropdownDirty) syncInspectPartDropdown();
     els.selectInspectPart.value = inspectPartId || '';
+  } else if (mode === 'guide') {
+    if (!activeGuide) rebuildActiveGuide();
+    setRightSidebarTab('guide', { syncMode: false });
+    guideProgressPct = 0;
+    renderGuidePanel();
+  } else if (activeRightTab === 'guide') {
+    setRightSidebarTab(mode === 'part' ? 'parts' : 'design', { syncMode: false });
   }
 
   updateGaugeControls();
   updatePieceOverridesUI();
   syncPartSearchUI();
-  renderCurrentView(refitCamera);
+  renderCurrentView(refitCamera, {
+    animateGuideCamera: false,
+    skipGuideCameraFit: mode === 'guide'
+  });
 
-  if (mode === 'part') {
+  if (mode === 'guide') {
+    playCurrentStepSequence({ rotateCamera: true });
+  } else if (mode === 'part') {
     els.selectInspectPart.focus({ preventScroll: true });
   }
 }
@@ -2663,7 +2847,7 @@ window.addEventListener('keydown', (e) => {
     } else if (partSearchQuery || partSearchIsolatedId) {
       e.preventDefault();
       clearPartSearch();
-    } else if ((currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed') && viewport.selectedPartId) {
+    } else if ((currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') && viewport.selectedPartId) {
       e.preventDefault();
       viewport.setSelectedPart(null);
       lastPickMeta = null;
@@ -2680,6 +2864,12 @@ els.sliderExplode.addEventListener('input', () => {
 });
 
 els.btnBackToGauge.addEventListener('click', () => {
+  if (returnToGuideStepIndex !== null && activeGuide) {
+    guideStepIndex = Math.max(0, Math.min(activeGuide.steps.length - 1, returnToGuideStepIndex));
+    returnToGuideStepIndex = null;
+    setMode('guide', true);
+    return;
+  }
   if (returnToGaugeBoardIndex !== null) {
     activeGaugeBoardIndex = returnToGaugeBoardIndex;
     const gPart = assembly?.gauge?.parts?.[activeGaugeBoardIndex];
@@ -2745,19 +2935,1173 @@ els.btnDownloadInspectStl.addEventListener('click', () => {
 });
 
 // Right Sidebar Tabs
-els.stabDesign.addEventListener('click', () => {
-  els.panelDesign.classList.remove('hidden');
-  els.panelParts.classList.add('hidden');
-  els.stabDesign.className = 'flex-1 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 text-white transition';
-  els.stabParts.className = 'flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-400 hover:text-slate-200 transition';
-});
-els.stabParts.addEventListener('click', () => {
-  els.panelDesign.classList.add('hidden');
-  els.panelParts.classList.remove('hidden');
-  els.stabParts.className = 'flex-1 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 text-white transition';
-  els.stabDesign.className = 'flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-400 hover:text-slate-200 transition';
-  if (partsBomDirty) {
+function setRightSidebarTab(tab, { syncMode = true } = {}) {
+  const hasGuide = Boolean(activeProject && typeof activeProject.buildAssemblyGuide === 'function');
+  const nextTab = (tab === 'guide' && !hasGuide) ? 'design' : tab;
+  activeRightTab = nextTab;
+
+  els.panelDesign.classList.toggle('hidden', nextTab !== 'design');
+  els.panelParts.classList.toggle('hidden', nextTab !== 'parts');
+  els.panelGuide.classList.toggle('hidden', nextTab !== 'guide');
+
+  els.stabDesign.className = nextTab === 'design'
+    ? 'flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg bg-sky-600 text-white whitespace-nowrap truncate transition'
+    : 'flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg text-slate-400 hover:text-slate-200 whitespace-nowrap truncate transition';
+  els.stabParts.className = nextTab === 'parts'
+    ? 'flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg bg-sky-600 text-white whitespace-nowrap truncate transition'
+    : 'flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg text-slate-400 hover:text-slate-200 whitespace-nowrap truncate transition';
+  els.stabGuide.className = nextTab === 'guide'
+    ? 'flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg bg-emerald-600 text-white whitespace-nowrap truncate transition'
+    : 'flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg text-emerald-300/90 hover:text-white whitespace-nowrap truncate transition';
+  if (!hasGuide) els.stabGuide.classList.add('hidden');
+
+  if (nextTab === 'parts' && partsBomDirty) {
     updatePartsAndBomPanel();
+  }
+  if (nextTab === 'guide') {
+    if (syncMode && currentMode !== 'guide') {
+      setMode('guide', true);
+    } else {
+      renderGuidePanel();
+    }
+  }
+}
+
+els.stabDesign.addEventListener('click', () => setRightSidebarTab('design'));
+els.stabParts.addEventListener('click', () => setRightSidebarTab('parts'));
+els.stabGuide.addEventListener('click', () => setRightSidebarTab('guide'));
+els.btnOpenGuideFromBom?.addEventListener('click', () => setMode('guide', true));
+
+// =========================================================================
+// Interactive 3D Build Guide Controller
+// =========================================================================
+function getGuideProgress(projectId = activeProject?.id) {
+  if (!projectId) return { stepIndex: 0, completedStepIds: [], checkedSubsteps: {} };
+  let entry = guideProgressStore[projectId];
+  if (!entry || typeof entry !== 'object') {
+    entry = { stepIndex: 0, completedStepIds: [], checkedSubsteps: {} };
+    guideProgressStore[projectId] = entry;
+  }
+  if (!Array.isArray(entry.completedStepIds)) entry.completedStepIds = [];
+  if (!entry.checkedSubsteps || typeof entry.checkedSubsteps !== 'object') entry.checkedSubsteps = {};
+  return entry;
+}
+
+function persistGuideProgress() {
+  saveGuideProgressStore(guideProgressStore);
+}
+
+function rebuildActiveGuide() {
+  if (!activeProject || !assembly || typeof activeProject.buildAssemblyGuide !== 'function') {
+    activeGuide = null;
+    return;
+  }
+  activeGuide = activeProject.buildAssemblyGuide(assembly);
+  if (guideStepIndex >= activeGuide.steps.length) {
+    guideStepIndex = Math.max(0, activeGuide.steps.length - 1);
+  }
+}
+
+function getActiveGuideStep() {
+  if (!activeGuide || !activeGuide.steps || activeGuide.steps.length === 0) return null;
+  const idx = Math.max(0, Math.min(activeGuide.steps.length - 1, guideStepIndex));
+  return activeGuide.steps[idx];
+}
+
+function updateGuideStatusPill(st) {
+  if (!els.guideStatusPill || currentMode !== 'guide') return;
+  els.guideStatusPill.classList.remove('hidden');
+
+  const phase = st?.phase || 'idle';
+  const pct = Math.round(Math.max(0, Math.min(1, st?.progress ?? (guideProgressPct / 100))) * 100);
+
+  if (phase === 'rotating') {
+    els.guideStatusPill.className = 'pointer-events-auto bg-sky-950/90 backdrop-blur-md px-3 py-1.5 rounded-xl border border-sky-500/50 shadow-lg max-w-[min(32rem,100%)] text-[11px]';
+    els.guideStatusDot.className = 'w-2 h-2 rounded-full bg-sky-400 animate-pulse shrink-0';
+    els.guideStatusText.className = 'font-semibold text-sky-100 truncate';
+    els.guideStatusText.textContent = st.onlyPartIds?.length === 1
+      ? '⟳ Rotating camera to frame part…'
+      : '⟳ Rotating camera to frame step…';
+    els.guideStatusBarTrack.classList.add('hidden');
+  } else if (phase === 'pausing') {
+    const rem = Math.max(0, Number(st.pauseRemaining) || 0);
+    const dur = Math.max(0.1, Number(st.pauseDuration) || 0.5);
+    const barPct = Math.max(0, Math.min(100, (rem / dur) * 100));
+    els.guideStatusPill.className = 'pointer-events-auto bg-amber-950/92 backdrop-blur-md px-3 py-1.5 rounded-xl border border-amber-500/55 shadow-lg max-w-[min(32rem,100%)] text-[11px]';
+    els.guideStatusDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0';
+    els.guideStatusText.className = 'font-semibold text-amber-100 truncate tabular-nums';
+    els.guideStatusText.textContent = `⏸ Pausing — animation starts in ${rem.toFixed(1)}s…`;
+    els.guideStatusBarTrack.classList.remove('hidden');
+    els.guideStatusBar.className = 'h-full bg-amber-400 transition-[width] duration-75';
+    els.guideStatusBar.style.width = `${barPct.toFixed(1)}%`;
+  } else if (phase === 'animating') {
+    els.guideStatusPill.className = 'pointer-events-auto bg-emerald-950/92 backdrop-blur-md px-3 py-1.5 rounded-xl border border-emerald-500/55 shadow-lg max-w-[min(32rem,100%)] text-[11px]';
+    els.guideStatusDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-ping shrink-0';
+    els.guideStatusText.className = 'font-semibold text-emerald-100 truncate tabular-nums';
+    const label = st.activeClipLabel ? `Installing: ${st.activeClipLabel}` : 'Installing parts…';
+    els.guideStatusText.textContent = `▶ ${label} (${pct}%)`;
+    els.guideStatusBarTrack.classList.remove('hidden');
+    els.guideStatusBar.className = 'h-full bg-emerald-400 transition-[width] duration-75';
+    els.guideStatusBar.style.width = `${pct}%`;
+  } else if (phase === 'done') {
+    els.guideStatusPill.className = 'pointer-events-auto bg-slate-900/88 backdrop-blur-md px-3 py-1.5 rounded-xl border border-emerald-500/40 shadow-lg max-w-[min(32rem,100%)] text-[11px]';
+    els.guideStatusDot.className = 'w-2 h-2 rounded-full bg-emerald-400 shrink-0';
+    els.guideStatusText.className = 'font-semibold text-emerald-200 truncate';
+    els.guideStatusText.textContent = '✓ Seated (100%) — Press Replay or ▶ on any part to re-animate';
+    els.guideStatusBarTrack.classList.add('hidden');
+  } else {
+    els.guideStatusPill.className = 'pointer-events-auto bg-slate-900/88 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-700/70 shadow-lg max-w-[min(32rem,100%)] text-[11px]';
+    els.guideStatusDot.className = 'w-2 h-2 rounded-full bg-sky-400 shrink-0';
+    els.guideStatusText.className = 'font-semibold text-slate-200 truncate tabular-nums';
+    els.guideStatusText.textContent = `↔ Animation scrubbed to ${pct}%`;
+    els.guideStatusBarTrack.classList.add('hidden');
+  }
+
+  // Highlight active animating part rows in the right sidebar without rebuilding DOM
+  const activeSet = new Set(st?.activePartIds || []);
+  els.guideStepContent?.querySelectorAll('[data-guide-part-ids]').forEach(row => {
+    const ids = (row.dataset.guidePartIds || '').split(',').filter(Boolean);
+    const isMovingNow = phase === 'animating' && ids.some(id => activeSet.has(id));
+    row.classList.toggle('ring-1', isMovingNow);
+    row.classList.toggle('ring-amber-400/80', isMovingNow);
+    row.classList.toggle('bg-amber-950/35', isMovingNow);
+  });
+}
+
+function playCurrentStepSequence({ rotateCamera = true } = {}) {
+  const step = getActiveGuideStep();
+  if (!step || currentMode !== 'guide') return;
+  const baseCtx = guideShowFullContext ? step.fullContextIds : step.contextIds;
+  const highlightIds = new Set(step.highlightIds || step.activeIds);
+  const visibleIds = new Set([...baseCtx, ...step.activeIds, ...highlightIds]);
+  const focusIds = step.cameraFocus === 'active'
+    ? (highlightIds.size > 0 ? highlightIds : visibleIds)
+    : visibleIds;
+
+  guideProgressPct = 0;
+  if (els.sliderGuideApproach) els.sliderGuideApproach.value = '0';
+  if (els.valGuideApproach) els.valGuideApproach.textContent = '0%';
+
+  viewport.playGuideSequence({
+    pauseDuration: 0.5,
+    animDuration: step.animDuration || 1.65,
+    cameraDuration: 0.85,
+    focusPartIds: focusIds,
+    cameraDir: step.cameraDir || [0.92, 0.72, 1.15],
+    onlyPartIds: null,
+    rotateCamera,
+    ensureVisibleRotation: true,
+    margin: 1.24,
+    minDist: 92
+  });
+}
+
+function playSingleGuideParts(partIds) {
+  const step = getActiveGuideStep();
+  if (!step || currentMode !== 'guide') return;
+  const validIds = (Array.isArray(partIds) ? partIds : [partIds]).filter(Boolean);
+  if (validIds.length === 0) return;
+
+  viewport.setHoveredParts([]);
+  guideProgressPct = 0;
+  if (els.sliderGuideApproach) els.sliderGuideApproach.value = '0';
+  if (els.valGuideApproach) els.valGuideApproach.textContent = '0%';
+
+  const animDuration = validIds.length === 1
+    ? 1.25
+    : Number(Math.min(3.4, 0.95 + validIds.length * 0.28).toFixed(2));
+
+  viewport.playGuideSequence({
+    pauseDuration: 0.5,
+    animDuration,
+    cameraDuration: 0.82,
+    focusPartIds: new Set(validIds),
+    cameraDir: step.cameraDir || [0.92, 0.72, 1.15],
+    onlyPartIds: validIds,
+    rotateCamera: true,
+    ensureVisibleRotation: true,
+    margin: 1.38,
+    minDist: 86
+  });
+}
+
+function goToGuideStep(nextIdx, { playAnim = true, animateCam = true } = {}) {
+  if (!activeGuide || !activeGuide.steps.length) return;
+  const clamped = Math.max(0, Math.min(activeGuide.steps.length - 1, nextIdx));
+  guideStepIndex = clamped;
+  const prog = getGuideProgress();
+  prog.stepIndex = clamped;
+  persistGuideProgress();
+
+  viewport.setHoveredParts([]);
+  viewport.setSelectedPart(null);
+  lastPickMeta = null;
+  updateInfoBanner(null);
+
+  const step = getActiveGuideStep();
+  if (!step?.spinDemo) {
+    guideSpinActive = false;
+  }
+  guideProgressPct = playAnim ? 0 : 100;
+  renderGuidePanel();
+
+  if (currentMode === 'guide') {
+    renderCurrentView(true, {
+      animateGuideCamera: animateCam,
+      skipGuideCameraFit: playAnim
+    });
+    if (playAnim) {
+      playCurrentStepSequence({ rotateCamera: animateCam });
+    }
+  } else {
+    setMode('guide', true);
+  }
+
+  // Smoothly scroll the guide panel back to top so the user sees the new step header immediately
+  if (els.panelGuide) {
+    els.panelGuide.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+function toggleGuideStepCompleted(stepId, forceState = null) {
+  const prog = getGuideProgress();
+  const set = new Set(prog.completedStepIds);
+  const nextDone = forceState !== null ? Boolean(forceState) : !set.has(stepId);
+  if (nextDone) set.add(stepId);
+  else set.delete(stepId);
+  prog.completedStepIds = Array.from(set);
+  persistGuideProgress();
+  renderGuidePanel();
+}
+
+function toggleGuideSubstep(stepId, subIdx) {
+  const prog = getGuideProgress();
+  const list = new Set(Array.isArray(prog.checkedSubsteps[stepId]) ? prog.checkedSubsteps[stepId] : []);
+  if (list.has(subIdx)) list.delete(subIdx);
+  else list.add(subIdx);
+  prog.checkedSubsteps[stepId] = Array.from(list);
+  persistGuideProgress();
+  renderGuidePanel();
+}
+
+function extractShortCode(part) {
+  const fn = part?.filename || '';
+  const m = fn.match(/^(\d+[a-z]?)/i);
+  return m ? m[1] : '';
+}
+
+function groupGuidePrintableParts(partIds) {
+  const byId = new Map((assembly?.parts || []).map(p => [p.id, p]));
+  const printableParts = partIds.map(id => byId.get(id)).filter(p => p && p.printable);
+
+  // Smart sibling grouping (keeps Step 8 / Step 10 compact & clean while preserving per-part 3D highlight!)
+  const GROUP_RULES = [
+    { match: /^belt_idler_p\d+$/, key: 'grp_idlers', label: 'Smooth C-Belt Idlers (P1–P8)', code: '09a–h' },
+    { match: /^idler_bushing_\d+$/, key: 'grp_bushings', label: 'Stepped Idler Bushings (P1–P8)', code: '10a' },
+    { match: /^idler_spacer_\d+$/, key: 'grp_ispacers', label: 'Right Idler Standoffs (P1–P8)', code: '10' },
+    { match: /^idler_cap_washer_\d+$/, key: 'grp_icaps', label: 'Left Idler Bridge Spacers (P1–P8)', code: '10b' },
+    { match: /^idler_left_spacer_\d+$/, key: 'grp_ilspacers', label: 'Left Idler Bridge Spacers (P1–P8)', code: '10b' },
+    { match: /^vguide_roller_\d+$/, key: 'grp_vguides', label: 'TPU V-Groove Guard Rollers (G1–G4)', code: '17a–d' },
+    { match: /^vguide_spacer_\d+$/, key: 'grp_vsp_r', label: 'Right V-Guide Sleeves (G1–G4)', code: '18a–d' },
+    { match: /^vguide_left_spacer_\d+$/, key: 'grp_vsp_l', label: 'Left V-Guide Sleeves (G1–G4)', code: '18e–h' },
+    { match: /^anti_slip_foot_\d+$/, key: 'grp_feet', label: 'Snap-In TPU Anti-Slip Feet', code: '20' },
+    { match: /^front_leg_tpu_cap_\d+$/, key: 'grp_leg_caps', label: 'TPU Leg Vibration Cushion Caps', code: '20c' },
+    { match: /^dock_foot_/, key: 'grp_dock_feet', label: 'Slide-In TPU Dock Feet', code: '20b' },
+    { match: /^motor_mount_washer_/, key: 'grp_mot_washers', label: 'Motor Mount Standoff Washers', code: '11c' }
+  ];
+
+  const grouped = [];
+  const groupBuckets = new Map();
+
+  for (const part of printableParts) {
+    const rule = GROUP_RULES.find(r => r.match.test(part.id));
+    if (rule) {
+      let bucket = groupBuckets.get(rule.key);
+      if (!bucket) {
+        bucket = {
+          isGroup: true,
+          code: rule.code,
+          label: rule.label,
+          material: part.meta?.material || '',
+          filament: part.meta?.filament || '',
+          color: getResolvedPartColor(part),
+          parts: [],
+          ids: []
+        };
+        groupBuckets.set(rule.key, bucket);
+        grouped.push(bucket);
+      }
+      bucket.parts.push(part);
+      bucket.ids.push(part.id);
+    } else {
+      grouped.push({
+        isGroup: false,
+        code: extractShortCode(part),
+        label: part.name,
+        material: part.meta?.material || '',
+        filament: part.meta?.filament || '',
+        color: getResolvedPartColor(part),
+        parts: [part],
+        ids: [part.id]
+      });
+    }
+  }
+  return grouped;
+}
+
+function updateGuideToolbarAndBottomBar(step) {
+  if (!activeGuide || !step) return;
+  const total = activeGuide.steps.length;
+  const prog = getGuideProgress();
+  const completedSet = new Set(prog.completedStepIds);
+  const isFirst = step.index === 0;
+  const isLast = step.index === total - 1;
+  const isDone = completedSet.has(step.id);
+
+  els.guideStepPill.textContent = `Step ${step.number}/${total}`;
+  els.btnGuidePrevTop.disabled = isFirst;
+  els.btnGuideNextTop.disabled = isLast;
+  els.sliderGuideApproach.value = String(guideProgressPct);
+  els.valGuideApproach.textContent = `${guideProgressPct}%`;
+  els.chkGuideGhost.checked = guideGhostPrior;
+  els.wrapGuideFullCtx.classList.toggle('hidden', !step.hasIsolatedContext);
+  els.chkGuideFullCtx.checked = guideShowFullContext;
+
+  els.btnGuideSpin.classList.toggle('hidden', !step.spinDemo);
+  els.guideSpinDot.className = guideSpinActive
+    ? 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse'
+    : 'w-1.5 h-1.5 rounded-full bg-slate-500';
+  els.guideSpinLabel.textContent = guideSpinActive ? 'Spinning' : 'Spin Test';
+
+  // Bottom scrubber bar
+  els.guideBarBadge.textContent = `${step.number} / ${total}`;
+  els.guideBarTitle.textContent = step.title;
+  els.guideBarSub.textContent = step.subassemblyLabel || step.phaseShort;
+  els.btnGuidePrevBar.disabled = isFirst;
+  if (isLast) {
+    els.btnGuideDoneNextBar.textContent = isDone ? '✓ Build Complete!' : '✓ Finish Build!';
+  } else {
+    els.btnGuideDoneNextBar.textContent = isDone ? 'Next Step ▶' : '✓ Done & Next ▶';
+  }
+
+  // Timeline dots grouped subtly by phase (compact for 57 granular steps + auto-centered active pill)
+  els.guideTimelineDots.innerHTML = '';
+  let lastPhase = null;
+  let activeDotEl = null;
+  activeGuide.steps.forEach((st, idx) => {
+    if (lastPhase !== null && st.phaseId !== lastPhase) {
+      const sep = document.createElement('span');
+      sep.className = 'w-px h-3 bg-slate-700/90 mx-0.5 shrink-0';
+      els.guideTimelineDots.appendChild(sep);
+    }
+    lastPhase = st.phaseId;
+
+    const dotBtn = document.createElement('button');
+    dotBtn.type = 'button';
+    dotBtn.title = `Step ${st.number}: ${st.title}${completedSet.has(st.id) ? ' (Done)' : ''}`;
+    const isCur = idx === step.index;
+    const stDone = completedSet.has(st.id);
+    dotBtn.className = isCur
+      ? 'h-3 px-2 rounded-full bg-emerald-400 text-slate-950 font-mono text-[9px] font-bold flex items-center justify-center shrink-0 ring-2 ring-emerald-300/60 transition'
+      : stDone
+        ? 'w-2 h-2 rounded-full bg-emerald-600/85 hover:bg-emerald-400 shrink-0 transition'
+        : 'w-2 h-2 rounded-full bg-slate-700 hover:bg-slate-500 shrink-0 transition';
+    if (isCur) {
+      dotBtn.textContent = String(st.number);
+      activeDotEl = dotBtn;
+    }
+    dotBtn.addEventListener('click', () => goToGuideStep(idx));
+    els.guideTimelineDots.appendChild(dotBtn);
+  });
+  if (activeDotEl) {
+    activeDotEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }
+}
+
+function renderGuidePanel() {
+  if (!activeGuide || !activeGuide.steps.length) {
+    els.guideStepContent.innerHTML = '';
+    return;
+  }
+
+  const step = getActiveGuideStep();
+  const total = activeGuide.steps.length;
+  const prog = getGuideProgress();
+  const completedSet = new Set(prog.completedStepIds);
+  const doneCount = activeGuide.steps.filter(s => completedSet.has(s.id)).length;
+  const pct = Math.round((doneCount / Math.max(1, total)) * 100);
+
+  updateGuideToolbarAndBottomBar(step);
+
+  // Progress bar & phase pills
+  els.guideProgressText.textContent = `${doneCount} / ${total} steps completed (${pct}%)`;
+  els.guideProgressBar.style.width = `${pct}%`;
+  els.btnGuideToggleOutline.textContent = guideOutlineOpen ? 'All Steps ▴' : 'All Steps ▾';
+
+  els.guidePhasePills.innerHTML = '';
+  activeGuide.phases.forEach(ph => {
+    const isActivePhase = ph.id === step.phaseId;
+    const phaseSteps = activeGuide.steps.filter(s => s.phaseId === ph.id);
+    const phaseDone = phaseSteps.length > 0 && phaseSteps.every(s => completedSet.has(s.id));
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.title = `${ph.title} (${ph.count} steps)`;
+    pill.className = isActivePhase
+      ? 'px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-semibold transition'
+      : phaseDone
+        ? 'px-2 py-0.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-500/40 text-[10px] font-medium transition'
+        : 'px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 text-[10px] font-medium transition';
+    pill.textContent = `${phaseDone ? '✓ ' : ''}${ph.short}`;
+    pill.addEventListener('click', () => goToGuideStep(ph.firstStepIndex));
+    els.guidePhasePills.appendChild(pill);
+  });
+
+  // Collapsible All-Steps Outline Drawer
+  els.guideOutlineDrawer.classList.toggle('hidden', !guideOutlineOpen);
+  if (guideOutlineOpen) {
+    els.guideOutlineDrawer.innerHTML = '';
+    let prevPhaseId = null;
+    activeGuide.steps.forEach((st, idx) => {
+      if (st.phaseId !== prevPhaseId) {
+        prevPhaseId = st.phaseId;
+        const pHdr = document.createElement('div');
+        pHdr.className = 'px-1.5 pt-1.5 pb-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-400/90';
+        pHdr.textContent = st.phaseTitle;
+        els.guideOutlineDrawer.appendChild(pHdr);
+      }
+      const isCur = idx === step.index;
+      const isStDone = completedSet.has(st.id);
+      const row = document.createElement('div');
+      row.className = isCur
+        ? 'flex items-center gap-2 px-2 py-1.5 rounded-lg bg-emerald-600/20 border border-emerald-500/45 text-white cursor-pointer'
+        : 'flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-800/80 text-slate-300 cursor-pointer transition';
+
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.checked = isStDone;
+      chk.title = isStDone ? 'Mark step incomplete' : 'Mark step complete';
+      chk.className = 'rounded bg-slate-800 border-slate-600 text-emerald-500 shrink-0 cursor-pointer';
+      chk.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleGuideStepCompleted(st.id, chk.checked);
+      });
+
+      const num = document.createElement('span');
+      num.className = 'font-mono text-[10px] text-slate-400 w-5 shrink-0';
+      num.textContent = `${st.number}.`;
+
+      const lbl = document.createElement('span');
+      lbl.className = `text-[11px] truncate flex-1 ${isStDone && !isCur ? 'line-through text-slate-500' : ''}`;
+      lbl.textContent = st.title;
+
+      row.append(chk, num, lbl);
+      row.addEventListener('click', () => goToGuideStep(idx));
+      els.guideOutlineDrawer.appendChild(row);
+    });
+  }
+
+  // Active Step Card
+  const root = els.guideStepContent;
+  root.innerHTML = '';
+
+  const isStepDone = completedSet.has(step.id);
+
+  // 1. Step Header
+  const headerCard = document.createElement('section');
+  headerCard.className = 'bg-slate-950/75 border border-slate-800 rounded-xl p-3 space-y-2';
+
+  const topMeta = document.createElement('div');
+  topMeta.className = 'flex items-center justify-between gap-2';
+
+  const badges = document.createElement('div');
+  badges.className = 'flex items-center gap-1.5 flex-wrap';
+
+  const stepTag = document.createElement('span');
+  stepTag.className = 'px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-[10px] font-bold';
+  stepTag.textContent = `STEP ${step.number} OF ${total}`;
+
+  const subTag = document.createElement('span');
+  subTag.className = 'px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[10px] font-medium';
+  subTag.textContent = step.subassemblyLabel;
+
+  badges.append(stepTag, subTag);
+
+  const doneToggle = document.createElement('button');
+  doneToggle.type = 'button';
+  doneToggle.className = isStepDone
+    ? 'px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-bold transition shrink-0'
+    : 'px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-emerald-600/30 text-slate-300 hover:text-emerald-200 border border-slate-700 hover:border-emerald-500/50 text-[10px] font-semibold transition shrink-0';
+  doneToggle.textContent = isStepDone ? '✓ Done' : 'Mark Done';
+  doneToggle.addEventListener('click', () => toggleGuideStepCompleted(step.id));
+
+  topMeta.append(badges, doneToggle);
+
+  const h2 = document.createElement('h2');
+  h2.className = 'text-sm font-bold text-white leading-snug';
+  h2.textContent = step.title;
+
+  const summary = document.createElement('p');
+  summary.className = 'text-[11px] text-slate-400 leading-relaxed';
+  summary.textContent = step.summary;
+
+  headerCard.append(topMeta, h2, summary);
+  root.appendChild(headerCard);
+
+  // 2. Optional Callout Banner (Danger / Warning / Tip)
+  if (step.callout) {
+    const toneMap = {
+      danger: 'bg-rose-950/75 border-rose-500/55 text-rose-100',
+      warning: 'bg-amber-950/70 border-amber-500/50 text-amber-100',
+      tip: 'bg-sky-950/65 border-sky-500/40 text-sky-100'
+    };
+    const titleToneMap = {
+      danger: 'text-rose-300',
+      warning: 'text-amber-300',
+      tip: 'text-sky-300'
+    };
+    const iconMap = { danger: '⚠', warning: '!', tip: '★' };
+    const t = step.callout.tone || 'tip';
+
+    const box = document.createElement('section');
+    box.className = `rounded-xl border p-2.5 space-y-1 ${toneMap[t] || toneMap.tip}`;
+    const cTitle = document.createElement('div');
+    cTitle.className = `text-[11px] font-bold flex items-center gap-1.5 ${titleToneMap[t] || titleToneMap.tip}`;
+    cTitle.textContent = `${iconMap[t] || '•'} ${step.callout.title}`;
+    const cBody = document.createElement('p');
+    cBody.className = 'text-[11px] leading-snug opacity-95';
+    cBody.textContent = step.callout.text;
+    box.append(cTitle, cBody);
+    root.appendChild(box);
+  }
+
+  // 3. 3D-Printed Parts Needed This Step — Broken Down Part-by-Part with Individual ▶ Animations!
+  const stepClipIds = new Set((step.clips || []).map(c => c.partId));
+  const activeSetForStep = new Set(step.activeIds);
+  const marriedOnlyIds = (step.highlightIds || []).filter(id => !activeSetForStep.has(id));
+  const isPureMarriageStep = step.activeIds.length === 0 && marriedOnlyIds.length > 0;
+  const displayPrintedSourceIds = isPureMarriageStep ? marriedOnlyIds : step.activeIds;
+  const printedGroups = groupGuidePrintableParts(displayPrintedSourceIds);
+
+  // When a step marries a pre-built sub-assembly (e.g. C-frame drop-in, PSU/PWM dock slide, PSU cover close),
+  // show a dedicated banner button to animate the whole sub-assembly marriage cleanly!
+  if (marriedOnlyIds.length > 0 && !isPureMarriageStep) {
+    const marryAnimIds = marriedOnlyIds.filter(id => stepClipIds.has(id));
+    if (marryAnimIds.length > 0) {
+      const mCard = document.createElement('section');
+      mCard.dataset.guidePartIds = marryAnimIds.join(',');
+      mCard.className = 'bg-sky-950/55 border border-sky-500/40 rounded-xl p-2.5 flex items-center justify-between gap-2 transition';
+
+      const mLeft = document.createElement('div');
+      mLeft.className = 'min-w-0';
+      const mTitle = document.createElement('div');
+      mTitle.className = 'text-[10px] font-bold uppercase tracking-wider text-sky-300';
+      mTitle.textContent = 'Sub-Assembly Installed This Step';
+      const mSub = document.createElement('div');
+      mSub.className = 'text-[11px] text-slate-200 truncate mt-0.5';
+      mSub.textContent = `${marryAnimIds.length} pre-assembled parts move together`;
+      mLeft.append(mTitle, mSub);
+
+      const mPlayBtn = document.createElement('button');
+      mPlayBtn.type = 'button';
+      mPlayBtn.title = 'Rotate camera, pause 0.5s, and animate this entire sub-assembly into place';
+      mPlayBtn.className = 'px-2 py-1 rounded-lg bg-emerald-600/30 hover:bg-emerald-500/50 text-emerald-100 border border-emerald-500/50 text-[10px] font-bold shrink-0 transition';
+      mPlayBtn.textContent = '▶ Animate Unit';
+      mPlayBtn.addEventListener('click', () => playSingleGuideParts(marryAnimIds));
+
+      mCard.addEventListener('mouseenter', () => {
+        if (currentMode === 'guide') viewport.setHoveredParts(marryAnimIds);
+      });
+      mCard.addEventListener('mouseleave', () => {
+        if (currentMode === 'guide') viewport.setHoveredParts([]);
+      });
+
+      mCard.append(mLeft, mPlayBtn);
+      root.appendChild(mCard);
+    }
+  }
+
+  if (printedGroups.length > 0) {
+    const sec = document.createElement('section');
+    sec.className = 'bg-slate-950/65 border border-slate-800 rounded-xl p-2.5 space-y-2';
+
+    const hdr = document.createElement('div');
+    hdr.className = 'flex items-center justify-between gap-2';
+    const hdrTitle = document.createElement('span');
+    hdrTitle.className = 'text-[10px] font-bold uppercase tracking-wider text-cyan-400';
+    hdrTitle.textContent = isPureMarriageStep
+      ? 'Sub-Assembly Installed (Click ▶ to Animate)'
+      : '3D-Printed Parts (▶ Animate Each Part)';
+    const countSpan = document.createElement('span');
+    const totalPrintedCount = printedGroups.reduce((sum, g) => sum + g.parts.length, 0);
+    countSpan.className = 'text-[10px] font-mono text-slate-400 shrink-0';
+    countSpan.textContent = `${totalPrintedCount} pc${totalPrintedCount === 1 ? '' : 's'}`;
+    hdr.append(hdrTitle, countSpan);
+
+    const list = document.createElement('div');
+    list.className = 'space-y-1.5';
+
+    const buildSinglePrintedRow = (part, { compact = false } = {}) => {
+      const code = extractShortCode(part);
+      const canAnim = stepClipIds.has(part.id);
+      const row = document.createElement('div');
+      row.dataset.guidePartIds = part.id;
+      row.className = compact
+        ? 'flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-slate-950/85 hover:bg-slate-800/90 border border-slate-800/80 hover:border-amber-400/50 transition cursor-pointer'
+        : 'flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800/95 border border-slate-800 hover:border-amber-400/50 transition cursor-pointer';
+
+      const left = document.createElement('div');
+      left.className = 'flex items-center gap-2 min-w-0 flex-1';
+
+      const dot = document.createElement('span');
+      dot.className = compact
+        ? 'w-2 h-2 rounded-full shrink-0 border border-white/25'
+        : 'w-2.5 h-2.5 rounded-full shrink-0 border border-white/25';
+      dot.style.backgroundColor = hexIntToCss(getResolvedPartColor(part));
+
+      const textCol = document.createElement('div');
+      textCol.className = 'min-w-0 flex-1';
+
+      const titleLine = document.createElement('div');
+      titleLine.className = compact
+        ? 'flex items-center gap-1.5 text-[10px] font-medium text-slate-200'
+        : 'flex items-center gap-1.5 text-[11px] font-semibold text-slate-100';
+      if (code) {
+        const codeBadge = document.createElement('span');
+        codeBadge.className = 'px-1 rounded bg-slate-800 text-sky-300 border border-slate-700 font-mono text-[9px] shrink-0';
+        codeBadge.textContent = code;
+        titleLine.appendChild(codeBadge);
+      }
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'truncate';
+      nameSpan.textContent = part.name;
+      nameSpan.title = part.name;
+      titleLine.appendChild(nameSpan);
+
+      textCol.appendChild(titleLine);
+      if (!compact) {
+        const subLine = document.createElement('div');
+        subLine.className = 'text-[9px] text-slate-400 truncate mt-0.5';
+        subLine.textContent = part.meta?.filament || part.meta?.material || '3D-Printed STL';
+        textCol.appendChild(subLine);
+      }
+
+      left.append(dot, textCol);
+
+      const actions = document.createElement('div');
+      actions.className = 'flex items-center gap-1 shrink-0';
+
+      if (canAnim) {
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.title = `Rotate camera, pause 0.5s, and animate ${part.name}`;
+        playBtn.className = 'px-1.5 py-0.5 rounded bg-emerald-600/25 hover:bg-emerald-500/45 text-emerald-200 hover:text-white border border-emerald-500/45 text-[10px] font-bold transition';
+        playBtn.textContent = '▶';
+        playBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          playSingleGuideParts([part.id]);
+        });
+        actions.appendChild(playBtn);
+      }
+
+      const inspectBtn = document.createElement('button');
+      inspectBtn.type = 'button';
+      inspectBtn.title = `Inspect ${part.name} in Part Inspector`;
+      inspectBtn.className = 'px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-600/40 text-sky-300 hover:text-white border border-slate-700 text-[10px] font-semibold transition';
+      inspectBtn.textContent = 'STL ↗';
+      inspectBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        returnToGuideStepIndex = step.index;
+        inspectPartId = part.id;
+        els.selectInspectPart.value = inspectPartId;
+        setMode('part', true);
+        closeMobileDrawers();
+      });
+      actions.appendChild(inspectBtn);
+
+      row.addEventListener('mouseenter', () => {
+        if (currentMode === 'guide') viewport.setHoveredParts([part.id]);
+      });
+      row.addEventListener('mouseleave', () => {
+        if (currentMode === 'guide') viewport.setHoveredParts([]);
+      });
+      row.addEventListener('click', () => {
+        if (currentMode !== 'guide') return;
+        viewport.setSelectedPart(part.id);
+        updateInfoBanner(part);
+      });
+
+      row.append(left, actions);
+      return row;
+    };
+
+    printedGroups.forEach((grp, gIdx) => {
+      if (grp.parts.length === 1) {
+        list.appendChild(buildSinglePrintedRow(grp.parts[0], { compact: false }));
+        return;
+      }
+
+      const groupKey = `${step.id}:printed:${grp.code || gIdx}`;
+      const autoExpand = grp.parts.length <= 4;
+      const isExpanded = autoExpand
+        ? !expandedGuideGroups.has(`${groupKey}:collapsed`)
+        : expandedGuideGroups.has(groupKey);
+      const toggleGroupExpand = () => {
+        if (autoExpand) {
+          if (expandedGuideGroups.has(`${groupKey}:collapsed`)) expandedGuideGroups.delete(`${groupKey}:collapsed`);
+          else expandedGuideGroups.add(`${groupKey}:collapsed`);
+        } else {
+          if (expandedGuideGroups.has(groupKey)) expandedGuideGroups.delete(groupKey);
+          else expandedGuideGroups.add(groupKey);
+        }
+        renderGuidePanel();
+      };
+      const animIds = grp.ids.filter(id => stepClipIds.has(id));
+
+      const card = document.createElement('div');
+      card.className = 'rounded-lg bg-slate-900/80 border border-slate-800 overflow-hidden';
+
+      const grpRow = document.createElement('div');
+      grpRow.dataset.guidePartIds = grp.ids.join(',');
+      grpRow.className = 'flex items-center justify-between gap-1.5 px-2 py-1.5 hover:bg-slate-800/90 transition cursor-pointer';
+
+      const left = document.createElement('div');
+      left.className = 'flex items-center gap-2 min-w-0 flex-1';
+
+      const dot = document.createElement('span');
+      dot.className = 'w-2.5 h-2.5 rounded-full shrink-0 border border-white/25';
+      dot.style.backgroundColor = hexIntToCss(grp.color);
+
+      const textCol = document.createElement('div');
+      textCol.className = 'min-w-0 flex-1';
+
+      const titleLine = document.createElement('div');
+      titleLine.className = 'flex items-center gap-1.5 text-[11px] font-semibold text-slate-100';
+      const qtyBadge = document.createElement('span');
+      qtyBadge.className = 'px-1 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[9px] shrink-0';
+      qtyBadge.textContent = `${grp.parts.length}×`;
+      titleLine.appendChild(qtyBadge);
+      if (grp.code) {
+        const codeBadge = document.createElement('span');
+        codeBadge.className = 'px-1 rounded bg-slate-800 text-sky-300 border border-slate-700 font-mono text-[9px] shrink-0';
+        codeBadge.textContent = grp.code;
+        titleLine.appendChild(codeBadge);
+      }
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'truncate';
+      nameSpan.textContent = grp.label;
+      nameSpan.title = grp.label;
+      titleLine.appendChild(nameSpan);
+
+      const subLine = document.createElement('div');
+      subLine.className = 'text-[9px] text-slate-400 truncate mt-0.5';
+      subLine.textContent = grp.filament || grp.material || '3D-Printed STL Group';
+
+      textCol.append(titleLine, subLine);
+      left.append(dot, textCol);
+
+      const actions = document.createElement('div');
+      actions.className = 'flex items-center gap-1 shrink-0';
+
+      if (animIds.length > 0) {
+        const playAllBtn = document.createElement('button');
+        playAllBtn.type = 'button';
+        playAllBtn.title = `Rotate camera, pause 0.5s, and animate all ${animIds.length} parts in sequence`;
+        playAllBtn.className = 'px-1.5 py-0.5 rounded bg-emerald-600/25 hover:bg-emerald-500/45 text-emerald-200 hover:text-white border border-emerald-500/45 text-[10px] font-bold transition';
+        playAllBtn.textContent = '▶ All';
+        playAllBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          playSingleGuideParts(animIds);
+        });
+        actions.appendChild(playAllBtn);
+      }
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.title = isExpanded ? 'Collapse individual parts' : `Expand all ${grp.parts.length} individual parts`;
+      toggleBtn.className = 'px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-semibold transition';
+      toggleBtn.textContent = isExpanded ? '▴' : `${grp.parts.length} ▾`;
+      toggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleGroupExpand();
+      });
+      actions.appendChild(toggleBtn);
+
+      grpRow.addEventListener('mouseenter', () => {
+        if (currentMode === 'guide') viewport.setHoveredParts(grp.ids);
+      });
+      grpRow.addEventListener('mouseleave', () => {
+        if (currentMode === 'guide') viewport.setHoveredParts([]);
+      });
+      grpRow.addEventListener('click', toggleGroupExpand);
+
+      grpRow.append(left, actions);
+      card.appendChild(grpRow);
+
+      if (isExpanded) {
+        const childrenWrap = document.createElement('div');
+        childrenWrap.className = 'px-1.5 pb-1.5 pt-1 border-t border-slate-800/80 bg-slate-950/45 space-y-1';
+        grp.parts.forEach(childPart => {
+          childrenWrap.appendChild(buildSinglePrintedRow(childPart, { compact: true }));
+        });
+        card.appendChild(childrenWrap);
+      }
+
+      list.appendChild(card);
+    });
+
+    sec.append(hdr, list);
+    root.appendChild(sec);
+  }
+
+  // 4. Hardware, Fasteners & Tools Needed This Step (+ Individual Per-Item ▶ Animations!)
+  const hwSourceIds = isPureMarriageStep ? (step.highlightIds || []) : step.activeIds;
+  const stepHwParts = hwSourceIds.map(id => getPartById(id)).filter(p => p && !p.printable);
+  const stepHwIds = stepHwParts.map(p => p.id);
+
+  if ((step.hardware && step.hardware.length > 0) || stepHwParts.length > 0) {
+    const sec = document.createElement('section');
+    sec.className = 'bg-slate-950/65 border border-slate-800 rounded-xl p-2.5 space-y-2';
+
+    const hdr = document.createElement('div');
+    hdr.className = 'flex items-center justify-between gap-2';
+    const hdrTitle = document.createElement('span');
+    hdrTitle.className = 'text-[10px] font-bold uppercase tracking-wider text-amber-400';
+    hdrTitle.textContent = 'Hardware & Tools Needed';
+    hdr.appendChild(hdrTitle);
+
+    if (stepHwIds.length > 0) {
+      const hdrActions = document.createElement('div');
+      hdrActions.className = 'flex items-center gap-1.5 shrink-0';
+
+      const hwAnimIds = stepHwIds.filter(id => stepClipIds.has(id));
+      if (hwAnimIds.length > 0) {
+        const animHwBtn = document.createElement('button');
+        animHwBtn.type = 'button';
+        animHwBtn.title = 'Rotate camera, pause 0.5s, and animate hardware parts';
+        animHwBtn.className = 'px-1.5 py-0.5 rounded bg-emerald-600/25 hover:bg-emerald-500/45 text-emerald-200 border border-emerald-500/40 text-[9px] font-bold transition';
+        animHwBtn.textContent = hwAnimIds.length > 1 ? `▶ All (${hwAnimIds.length})` : '▶ Animate';
+        animHwBtn.addEventListener('click', () => playSingleGuideParts(hwAnimIds));
+        hdrActions.appendChild(animHwBtn);
+      }
+
+      const glowBtn = document.createElement('button');
+      glowBtn.type = 'button';
+      glowBtn.className = 'text-[9px] text-amber-300/90 hover:text-amber-200 underline';
+      glowBtn.textContent = 'Glow';
+      glowBtn.addEventListener('mouseenter', () => {
+        if (currentMode === 'guide') viewport.setHoveredParts(stepHwIds);
+      });
+      glowBtn.addEventListener('mouseleave', () => {
+        if (currentMode === 'guide') viewport.setHoveredParts([]);
+      });
+      glowBtn.addEventListener('click', () => {
+        if (currentMode === 'guide') viewport.setHoveredParts(stepHwIds);
+      });
+      hdrActions.appendChild(glowBtn);
+      hdr.appendChild(hdrActions);
+    }
+
+    sec.appendChild(hdr);
+
+    if (step.hardware && step.hardware.length > 0) {
+      const ul = document.createElement('ul');
+      ul.className = 'space-y-1 text-[11px] text-slate-300';
+      step.hardware.forEach(hw => {
+        const li = document.createElement('li');
+        li.className = 'flex items-start gap-2 leading-snug';
+        const tag = document.createElement('span');
+        tag.className = hw.tool
+          ? 'px-1.5 py-0.25 rounded bg-slate-800 text-sky-300 font-mono text-[9px] shrink-0 mt-0.5'
+          : 'px-1.5 py-0.25 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono text-[9px] shrink-0 mt-0.5';
+        tag.textContent = hw.tool ? 'TOOL' : `${hw.qty}×`;
+        const txt = document.createElement('span');
+        txt.textContent = hw.label;
+        li.append(tag, txt);
+        ul.appendChild(li);
+      });
+      sec.appendChild(ul);
+    }
+
+    // Individual modeled hardware parts breakdown (each with hover glow & ▶ animate!)
+    if (stepHwParts.length > 0) {
+      const hwKey = `${step.id}:hw`;
+      const autoExpandHw = stepHwParts.length <= 4;
+      const hwExpanded = autoExpandHw ? !expandedGuideGroups.has(`${hwKey}:collapsed`) : expandedGuideGroups.has(hwKey);
+
+      const hwWrap = document.createElement('div');
+      hwWrap.className = 'pt-1.5 border-t border-slate-800/80 space-y-1';
+
+      const toggleRow = document.createElement('button');
+      toggleRow.type = 'button';
+      toggleRow.className = 'w-full flex items-center justify-between text-[10px] font-semibold text-slate-400 hover:text-amber-200 transition';
+      toggleRow.innerHTML = `<span>Individual Hardware Animations (${stepHwParts.length} pc${stepHwParts.length === 1 ? '' : 's'})</span><span class="font-mono">${hwExpanded ? '▴ Hide' : '▾ Expand'}</span>`;
+      toggleRow.addEventListener('click', () => {
+        if (autoExpandHw) {
+          if (expandedGuideGroups.has(`${hwKey}:collapsed`)) expandedGuideGroups.delete(`${hwKey}:collapsed`);
+          else expandedGuideGroups.add(`${hwKey}:collapsed`);
+        } else {
+          if (expandedGuideGroups.has(hwKey)) expandedGuideGroups.delete(hwKey);
+          else expandedGuideGroups.add(hwKey);
+        }
+        renderGuidePanel();
+      });
+      hwWrap.appendChild(toggleRow);
+
+      if (hwExpanded) {
+        const hwList = document.createElement('div');
+        hwList.className = 'space-y-1 pt-0.5 max-h-48 overflow-y-auto pr-0.5';
+        stepHwParts.forEach(hwPart => {
+          const canAnim = stepClipIds.has(hwPart.id);
+          const row = document.createElement('div');
+          row.dataset.guidePartIds = hwPart.id;
+          row.className = 'flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-slate-900/85 hover:bg-slate-800/90 border border-slate-800/90 hover:border-amber-400/50 transition cursor-pointer';
+
+          const left = document.createElement('div');
+          left.className = 'flex items-center gap-1.5 min-w-0 flex-1';
+          const dot = document.createElement('span');
+          dot.className = 'w-2 h-2 rounded-full shrink-0 border border-white/25';
+          dot.style.backgroundColor = hexIntToCss(getResolvedPartColor(hwPart));
+          const lbl = document.createElement('span');
+          lbl.className = 'text-[10px] text-slate-200 truncate';
+          lbl.textContent = hwPart.name;
+          lbl.title = hwPart.name;
+          left.append(dot, lbl);
+          row.appendChild(left);
+
+          if (canAnim) {
+            const pBtn = document.createElement('button');
+            pBtn.type = 'button';
+            pBtn.title = `Rotate camera, pause 0.5s, and animate ${hwPart.name}`;
+            pBtn.className = 'px-1.5 py-0.5 rounded bg-emerald-600/25 hover:bg-emerald-500/45 text-emerald-200 hover:text-white border border-emerald-500/45 text-[9px] font-bold shrink-0 transition';
+            pBtn.textContent = '▶';
+            pBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              playSingleGuideParts([hwPart.id]);
+            });
+            row.appendChild(pBtn);
+          }
+
+          row.addEventListener('mouseenter', () => {
+            if (currentMode === 'guide') viewport.setHoveredParts([hwPart.id]);
+          });
+          row.addEventListener('mouseleave', () => {
+            if (currentMode === 'guide') viewport.setHoveredParts([]);
+          });
+          row.addEventListener('click', () => {
+            if (currentMode !== 'guide') return;
+            viewport.setSelectedPart(hwPart.id);
+            updateInfoBanner(hwPart);
+          });
+
+          hwList.appendChild(row);
+        });
+        hwWrap.appendChild(hwList);
+      }
+      sec.appendChild(hwWrap);
+    }
+
+    root.appendChild(sec);
+  }
+
+  // 5. Ordered Micro-Instructions Checklist (hovering highlights referenced parts in 3D!)
+  if (step.instructions && step.instructions.length > 0) {
+    const sec = document.createElement('section');
+    sec.className = 'bg-slate-950/65 border border-slate-800 rounded-xl p-2.5 space-y-2';
+
+    const hdr = document.createElement('div');
+    hdr.className = 'text-[10px] font-bold uppercase tracking-wider text-emerald-400';
+    hdr.textContent = 'Step-by-Step Instructions';
+
+    const ol = document.createElement('div');
+    ol.className = 'space-y-1.5';
+    const checkedList = new Set(Array.isArray(prog.checkedSubsteps[step.id]) ? prog.checkedSubsteps[step.id] : []);
+
+    step.instructions.forEach((ins, idx) => {
+      const isChecked = checkedList.has(idx);
+      const validIds = (ins.partIds || []).filter(id => Boolean(getPartById(id)));
+      const row = document.createElement('label');
+      row.className = `flex items-start gap-2 p-2 rounded-lg border transition cursor-pointer ${
+        isChecked
+          ? 'bg-emerald-950/25 border-emerald-800/40 text-slate-400'
+          : 'bg-slate-900/80 hover:bg-slate-800/90 border-slate-800 hover:border-emerald-500/40 text-slate-200'
+      }`;
+
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = isChecked;
+      cb.className = 'mt-0.5 rounded bg-slate-800 border-slate-600 text-emerald-500 shrink-0';
+      cb.addEventListener('change', () => toggleGuideSubstep(step.id, idx));
+
+      const body = document.createElement('div');
+      body.className = 'flex-1 text-[11px] leading-relaxed';
+
+      const numSpan = document.createElement('span');
+      numSpan.className = 'font-mono font-bold text-emerald-400 mr-1';
+      numSpan.textContent = `${idx + 1}.`;
+
+      const txtSpan = document.createElement('span');
+      txtSpan.className = isChecked ? 'line-through opacity-75' : '';
+      txtSpan.textContent = ins.text;
+
+      body.append(numSpan, txtSpan);
+
+      if (validIds.length > 0) {
+        row.addEventListener('mouseenter', () => {
+          if (currentMode === 'guide') viewport.setHoveredParts(validIds);
+        });
+        row.addEventListener('mouseleave', () => {
+          if (currentMode === 'guide') viewport.setHoveredParts([]);
+        });
+      }
+
+      row.append(cb, body);
+      ol.appendChild(row);
+    });
+
+    sec.append(hdr, ol);
+    root.appendChild(sec);
+  }
+
+  // 6. Verify Before Continuing
+  if (step.verify) {
+    const vBox = document.createElement('section');
+    vBox.className = 'bg-emerald-950/45 border border-emerald-500/35 rounded-xl p-2.5 space-y-1';
+    const vTitle = document.createElement('div');
+    vTitle.className = 'text-[10px] font-bold uppercase tracking-wider text-emerald-300';
+    vTitle.textContent = '✓ Verify Before Moving On';
+    const vTxt = document.createElement('p');
+    vTxt.className = 'text-[11px] text-emerald-100/90 leading-snug';
+    vTxt.textContent = step.verify;
+    vBox.append(vTitle, vTxt);
+    root.appendChild(vBox);
+  }
+
+  // 7. Bottom Step Action Buttons inside Sidebar
+  const navRow = document.createElement('div');
+  navRow.className = 'grid grid-cols-2 gap-2 pt-1 pb-2';
+
+  const prevBtn = document.createElement('button');
+  prevBtn.type = 'button';
+  prevBtn.disabled = step.index === 0;
+  prevBtn.className = 'py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 border border-slate-700 text-[11px] font-semibold transition';
+  prevBtn.textContent = '◀ Previous';
+  prevBtn.addEventListener('click', () => goToGuideStep(step.index - 1));
+
+  const nextBtn = document.createElement('button');
+  nextBtn.type = 'button';
+  nextBtn.className = 'py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow-md transition';
+  const isLast = step.index === total - 1;
+  nextBtn.textContent = isLast
+    ? (isStepDone ? '✓ Completed!' : '✓ Finish Build!')
+    : (isStepDone ? 'Next Step ▶' : '✓ Done & Next ▶');
+  nextBtn.addEventListener('click', () => {
+    if (!isStepDone) toggleGuideStepCompleted(step.id, true);
+    if (!isLast) {
+      goToGuideStep(step.index + 1);
+    } else {
+      showToast('All steps complete — happy stained glass cutting!');
+    }
+  });
+
+  navRow.append(prevBtn, nextBtn);
+  root.appendChild(navRow);
+}
+
+// Build Guide Toolbar & Bottom Bar Event Wiring
+els.btnGuidePrevTop?.addEventListener('click', () => goToGuideStep(guideStepIndex - 1));
+els.btnGuideNextTop?.addEventListener('click', () => goToGuideStep(guideStepIndex + 1));
+els.btnGuidePrevBar?.addEventListener('click', () => goToGuideStep(guideStepIndex - 1));
+els.btnGuideDoneNextBar?.addEventListener('click', () => {
+  const step = getActiveGuideStep();
+  if (!step || !activeGuide) return;
+  const prog = getGuideProgress();
+  if (!prog.completedStepIds.includes(step.id)) {
+    toggleGuideStepCompleted(step.id, true);
+  }
+  if (step.index < activeGuide.steps.length - 1) {
+    goToGuideStep(step.index + 1);
+  } else {
+    showToast('All steps complete — happy stained glass cutting!');
+  }
+});
+
+els.btnGuideReplay?.addEventListener('click', () => {
+  if (currentMode !== 'guide') return;
+  playCurrentStepSequence({ rotateCamera: true });
+});
+
+els.sliderGuideApproach?.addEventListener('input', () => {
+  guideProgressPct = parseInt(els.sliderGuideApproach.value, 10) || 0;
+  els.valGuideApproach.textContent = `${guideProgressPct}%`;
+  viewport.setGuideProgress(guideProgressPct / 100, { stopSeq: true });
+});
+
+els.chkGuideGhost?.addEventListener('change', () => {
+  guideGhostPrior = els.chkGuideGhost.checked;
+  viewport.setGuideGhostPrior(guideGhostPrior);
+});
+
+els.chkGuideFullCtx?.addEventListener('change', () => {
+  guideShowFullContext = els.chkGuideFullCtx.checked;
+  renderCurrentView(true, { animateGuideCamera: true, skipGuideCameraFit: false });
+});
+
+els.btnGuideRefocus?.addEventListener('click', () => {
+  const step = getActiveGuideStep();
+  if (!step || currentMode !== 'guide') return;
+  const baseCtx = guideShowFullContext ? step.fullContextIds : step.contextIds;
+  const highlightIds = new Set(step.highlightIds || step.activeIds);
+  const visibleIds = new Set([...baseCtx, ...step.activeIds, ...highlightIds]);
+  const focusIds = step.cameraFocus === 'active'
+    ? (highlightIds.size > 0 ? highlightIds : visibleIds)
+    : visibleIds;
+  const dir = Array.isArray(step.cameraDir) ? step.cameraDir : [0.92, 0.72, 1.15];
+  viewport.focusCameraOnPartIds(focusIds, dir, { animate: true, duration: 0.7, margin: 1.24, minDist: 92, ensureVisibleRotation: false });
+});
+
+els.btnGuideSpin?.addEventListener('click', () => {
+  guideSpinActive = !guideSpinActive;
+  viewport.animateParts = guideSpinActive;
+  viewport.requestRender();
+  const step = getActiveGuideStep();
+  if (step) updateGuideToolbarAndBottomBar(step);
+});
+
+els.btnGuideToggleOutline?.addEventListener('click', () => {
+  guideOutlineOpen = !guideOutlineOpen;
+  renderGuidePanel();
+});
+
+els.btnGuideResetProgress?.addEventListener('click', () => {
+  if (!activeProject) return;
+  guideProgressStore[activeProject.id] = { stepIndex: 0, completedStepIds: [], checkedSubsteps: {} };
+  persistGuideProgress();
+  goToGuideStep(0);
+  showToast('Reset Build Guide progress');
+});
+
+// Keyboard Shortcuts in Build Guide Mode (← / → step, Space replay, R refocus, Enter complete & next)
+window.addEventListener('keydown', (e) => {
+  if (currentMode !== 'guide' || !activeGuide) return;
+  const tag = (document.activeElement?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button') return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+  if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    if (guideStepIndex < activeGuide.steps.length - 1) goToGuideStep(guideStepIndex + 1);
+  } else if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    if (guideStepIndex > 0) goToGuideStep(guideStepIndex - 1);
+  } else if (e.key === ' ') {
+    e.preventDefault();
+    playCurrentStepSequence({ rotateCamera: true });
+  } else if (e.key.toLowerCase() === 'r') {
+    e.preventDefault();
+    els.btnGuideRefocus?.click();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    els.btnGuideDoneNextBar?.click();
   }
 });
 
