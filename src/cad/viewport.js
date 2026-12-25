@@ -99,6 +99,7 @@ export class CADViewport {
     this.explodeFactor = 1.0;
     this.animationSpeed = 3.2; // rad/s base drive speed
     this.selectedPartId = null;
+    this.selectedPartIds = new Set();
     this.hoveredPartIds = new Set();
     this.guideState = null;
     this.hiddenPartIds = new Set();
@@ -123,6 +124,8 @@ export class CADViewport {
     this._edgeGeoCache = new WeakMap(); // THREE.BufferGeometry -> THREE.EdgesGeometry
     this._passedThroughIds = new Set();
     this._cameraMovedSincePick = true;
+    this._pickSession = null;
+    this._lastNormalPick = null;
     this._clock = new THREE.Clock();
     this._animId = null;
     this._needsRender = true;
@@ -208,6 +211,8 @@ export class CADViewport {
 
   resetClickThrough() {
     this._passedThroughIds.clear();
+    this._pickSession = null;
+    this._lastNormalPick = null;
     this._cameraMovedSincePick = true;
   }
 
@@ -269,12 +274,36 @@ export class CADViewport {
   }
 
   /**
-   * Immediately updates selection highlight outlines in place (zero scene rebuild).
+   * Immediately updates multi-part selection highlight outlines in place (zero scene rebuild).
+   * @param {Iterable<string>|null|undefined} partIds
+   * @param {string|null} [primaryPartId]
    */
-  setSelectedPart(partId) {
-    this.selectedPartId = partId || null;
+  setSelectedParts(partIds, primaryPartId = null) {
+    const next = new Set();
+    if (partIds) {
+      for (const id of partIds) {
+        if (id) next.add(id);
+      }
+    }
+    this.selectedPartIds = next;
+    if (primaryPartId && next.has(primaryPartId)) {
+      this.selectedPartId = primaryPartId;
+    } else if (next.size > 0) {
+      let last = null;
+      for (const id of next) last = id;
+      this.selectedPartId = last;
+    } else {
+      this.selectedPartId = null;
+    }
     this._refreshSelectionOutlines();
     this._needsRender = true;
+  }
+
+  /**
+   * Immediately updates single-part selection highlight outlines in place (zero scene rebuild).
+   */
+  setSelectedPart(partId) {
+    this.setSelectedParts(partId ? [partId] : [], partId || null);
   }
 
   /**
@@ -769,17 +798,26 @@ export class CADViewport {
 
   _refreshSelectionOutlines() {
     this._clearSelectionOutlines();
-    if (!this.selectedPartId || this.showWireframe) return;
+    const activeIds = this.selectedPartIds.size > 0
+      ? this.selectedPartIds
+      : (this.selectedPartId ? new Set([this.selectedPartId]) : null);
+    if (!activeIds || activeIds.size === 0 || this.showWireframe) return;
 
+    const multi = activeIds.size > 1;
     for (let i = 0; i < this._partEntries.length; i++) {
       const entry = this._partEntries[i];
       if (!entry.holder.visible) continue;
-      if (entry.part.id !== this.selectedPartId) continue;
+      if (!activeIds.has(entry.part.id)) continue;
 
+      const isPrimary = multi && entry.part.id === this.selectedPartId;
       const edgeGeo = this._getOrCreateEdgeGeometry(entry.mesh.geometry);
       const edgeLine = new THREE.LineSegments(
         edgeGeo,
-        new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85 })
+        new THREE.LineBasicMaterial({
+          color: isPrimary ? 0x67e8f9 : 0x22d3ee,
+          transparent: true,
+          opacity: isPrimary ? 0.95 : 0.85
+        })
       );
       entry.parent.add(edgeLine);
       this._selectionLines.push(edgeLine);
@@ -790,7 +828,7 @@ export class CADViewport {
           new THREE.LineBasicMaterial({
             color: 0x38bdf8,
             transparent: true,
-            opacity: 0.28,
+            opacity: isPrimary ? 0.36 : 0.26,
             depthTest: false,
             depthWrite: false
           })
@@ -812,7 +850,8 @@ export class CADViewport {
         x: e.clientX,
         y: e.clientY,
         button: e.button,
-        pointerType: e.pointerType
+        pointerType: e.pointerType,
+        additive: Boolean(e.shiftKey || e.ctrlKey || e.metaKey)
       };
     });
 
@@ -823,6 +862,8 @@ export class CADViewport {
       if (dist > 5) {
         this._cameraMovedSincePick = true;
         this._passedThroughIds.clear();
+        this._pickSession = null;
+        this._lastNormalPick = null;
       }
     };
     window.addEventListener('pointermove', this._boundWindowPointerMove);
@@ -839,6 +880,8 @@ export class CADViewport {
       this._cameraTween = null;
       this._cameraMovedSincePick = true;
       this._passedThroughIds.clear();
+      this._pickSession = null;
+      this._lastNormalPick = null;
     }, { passive: true });
 
     dom.addEventListener('touchstart', (e) => {
@@ -846,6 +889,8 @@ export class CADViewport {
       if (e.touches && e.touches.length > 1) {
         this._cameraMovedSincePick = true;
         this._passedThroughIds.clear();
+        this._pickSession = null;
+        this._lastNormalPick = null;
       }
     }, { passive: true });
 
@@ -858,10 +903,14 @@ export class CADViewport {
       if (dist > 5) {
         this._cameraMovedSincePick = true;
         this._passedThroughIds.clear();
+        this._pickSession = null;
+        this._lastNormalPick = null;
         return;
       }
       if (down.pointerType === 'mouse' && down.button !== 0) return;
       if (this._pickableMeshes.length === 0) return;
+
+      const additive = Boolean(e.shiftKey || e.ctrlKey || e.metaKey || down.additive);
 
       const rect = dom.getBoundingClientRect();
       const ndc = new THREE.Vector2(
@@ -885,15 +934,179 @@ export class CADViewport {
 
       if (orderedPartIds.length === 0) {
         this._passedThroughIds.clear();
+        this._pickSession = null;
+        this._lastNormalPick = null;
         this._cameraMovedSincePick = false;
-        this.onSelectPart(null, { hitStack: [], layerIndex: -1 });
+        if (additive) {
+          // Shift/Ctrl-clicking empty space commits the current multi-selection without clearing it
+          return;
+        }
+        this.onSelectPart(null, {
+          hitStack: [],
+          layerIndex: -1,
+          additive: false,
+          action: 'clear',
+          toggledId: null,
+          nextSelectedIds: []
+        });
         return;
       }
 
-      // Layered click-through: if the camera hasn't moved, click through the already-selected piece
-      // (and any outer pieces already clicked through) to reach arbitrarily deep layers behind it.
+      // Shift/Ctrl multi-select with full layered click-through support:
+      // Clicking repeatedly at the same spot without moving the camera cycles through every layer
+      // along the ray while preserving the base selection snapshot (never stranding outer shells!).
+      if (additive) {
+        const CLICK_THROUGH_PX = 10;
+        const currentSelected = this.selectedPartIds.size > 0
+          ? new Set(this.selectedPartIds)
+          : (this.selectedPartId ? new Set([this.selectedPartId]) : new Set());
+
+        const sameSpotAsSession = Boolean(
+          !this._cameraMovedSincePick &&
+          this._pickSession &&
+          Math.hypot(e.clientX - this._pickSession.screenX, e.clientY - this._pickSession.screenY) <= CLICK_THROUGH_PX
+        );
+
+        const transitioningFromNormal = Boolean(
+          !sameSpotAsSession &&
+          !this._cameraMovedSincePick &&
+          this._lastNormalPick &&
+          Math.hypot(e.clientX - this._lastNormalPick.screenX, e.clientY - this._lastNormalPick.screenY) <= CLICK_THROUGH_PX &&
+          currentSelected.size === 1 &&
+          currentSelected.has(this._lastNormalPick.partId) &&
+          orderedPartIds.includes(this._lastNormalPick.partId) &&
+          orderedPartIds.length > 1
+        );
+
+        this._cameraMovedSincePick = false;
+        this._passedThroughIds.clear();
+
+        if (transitioningFromNormal) {
+          const normPartId = this._lastNormalPick.partId;
+          const normIdx = orderedPartIds.indexOf(normPartId);
+          const nextId = orderedPartIds[(normIdx + 1) % orderedPartIds.length];
+          const baseSelectedIds = new Set(currentSelected);
+          const nextSelected = new Set(baseSelectedIds);
+          let action = 'add';
+          if (nextSelected.has(nextId)) {
+            nextSelected.delete(nextId);
+            action = 'remove';
+          } else {
+            nextSelected.add(nextId);
+            action = 'add';
+          }
+          this._pickSession = {
+            screenX: e.clientX,
+            screenY: e.clientY,
+            baseSelectedIds,
+            passedThroughIds: new Set([normPartId]),
+            lastChosenId: nextId,
+            lastAction: action
+          };
+          this._lastNormalPick = null;
+          this.onSelectPart(nextId, {
+            hitStack: orderedPartIds,
+            layerIndex: orderedPartIds.indexOf(nextId),
+            additive: true,
+            action,
+            toggledId: nextId,
+            nextSelectedIds: Array.from(nextSelected)
+          });
+          return;
+        }
+
+        if (sameSpotAsSession) {
+          const session = this._pickSession;
+          if (session.lastChosenId) {
+            session.passedThroughIds.add(session.lastChosenId);
+          }
+          const prevIdx = session.lastChosenId ? orderedPartIds.indexOf(session.lastChosenId) : -1;
+          const len = orderedPartIds.length;
+          const start = prevIdx >= 0 ? (prevIdx + 1) % len : 0;
+          let nextId = null;
+          for (let step = 0; step < len; step++) {
+            const cand = orderedPartIds[(start + step) % len];
+            if (!session.passedThroughIds.has(cand)) {
+              nextId = cand;
+              break;
+            }
+          }
+
+          if (nextId !== null) {
+            const nextSelected = new Set(session.baseSelectedIds);
+            let action = 'add';
+            if (nextSelected.has(nextId)) {
+              nextSelected.delete(nextId);
+              action = 'remove';
+            } else {
+              nextSelected.add(nextId);
+              action = 'add';
+            }
+            session.lastChosenId = nextId;
+            session.lastAction = action;
+            this.onSelectPart(nextId, {
+              hitStack: orderedPartIds,
+              layerIndex: orderedPartIds.indexOf(nextId),
+              additive: true,
+              action,
+              toggledId: nextId,
+              nextSelectedIds: Array.from(nextSelected)
+            });
+            return;
+          }
+
+          // Exhausted all layers at this click spot: restore base selection & reset session
+          const restoredIds = Array.from(session.baseSelectedIds);
+          const removedOrRestoredId = session.lastChosenId;
+          const primaryId = restoredIds.length > 0 ? restoredIds[restoredIds.length - 1] : null;
+          this._pickSession = null;
+          this.onSelectPart(primaryId, {
+            hitStack: orderedPartIds,
+            layerIndex: -1,
+            additive: true,
+            action: 'restore-base',
+            toggledId: removedOrRestoredId,
+            nextSelectedIds: restoredIds
+          });
+          return;
+        }
+
+        // Fresh Shift/Ctrl click at a new spot (or after camera moved): commit prior selection as base
+        const baseSelectedIds = new Set(currentSelected);
+        const chosenId = orderedPartIds[0];
+        const nextSelected = new Set(baseSelectedIds);
+        let action = 'add';
+        if (nextSelected.has(chosenId)) {
+          nextSelected.delete(chosenId);
+          action = 'remove';
+        } else {
+          nextSelected.add(chosenId);
+          action = 'add';
+        }
+        this._pickSession = {
+          screenX: e.clientX,
+          screenY: e.clientY,
+          baseSelectedIds,
+          passedThroughIds: new Set(),
+          lastChosenId: chosenId,
+          lastAction: action
+        };
+        this._lastNormalPick = null;
+        this.onSelectPart(chosenId, {
+          hitStack: orderedPartIds,
+          layerIndex: 0,
+          additive: true,
+          action,
+          toggledId: chosenId,
+          nextSelectedIds: Array.from(nextSelected)
+        });
+        return;
+      }
+
+      // Normal click (no Shift/Ctrl): single-part layered click-through
+      this._pickSession = null;
       let chosenId = orderedPartIds[0];
-      if (this._cameraMovedSincePick) {
+      if (this._cameraMovedSincePick || this.selectedPartIds.size > 1) {
         this._passedThroughIds.clear();
         this._cameraMovedSincePick = false;
         chosenId = orderedPartIds[0];
@@ -933,8 +1146,16 @@ export class CADViewport {
         }
       }
 
+      this._lastNormalPick = { screenX: e.clientX, screenY: e.clientY, partId: chosenId };
       const layerIndex = orderedPartIds.indexOf(chosenId);
-      this.onSelectPart(chosenId, { hitStack: orderedPartIds, layerIndex });
+      this.onSelectPart(chosenId, {
+        hitStack: orderedPartIds,
+        layerIndex,
+        additive: false,
+        action: 'replace',
+        toggledId: chosenId,
+        nextSelectedIds: [chosenId]
+      });
     });
   }
 
@@ -1083,6 +1304,7 @@ export class CADViewport {
       mode = this.mode,
       parts = [],
       packedBed = null,
+      inspectPackedPlate = null,
       gaugeParts = [],
       guideState = null,
       inspectPartId = null,
@@ -1140,9 +1362,15 @@ export class CADViewport {
         if (packedBed.placements[i]?.part?.mesh) activeMeshes.add(packedBed.placements[i].part.mesh);
       }
     }
+    if (inspectPackedPlate && inspectPackedPlate.placements) {
+      for (let i = 0; i < inspectPackedPlate.placements.length; i++) {
+        if (inspectPackedPlate.placements[i]?.part?.mesh) activeMeshes.add(inspectPackedPlate.placements[i].part.mesh);
+      }
+    }
     this._pruneGeoCache(activeMeshes);
 
-    this._rebuildBedGrid(bedSize.width, bedSize.depth, bedSize.height, mode === 'bed');
+    const isCustomPlate = mode === 'part' && Boolean(inspectPackedPlate && inspectPackedPlate.placements && inspectPackedPlate.placements.length > 1);
+    this._rebuildBedGrid(bedSize.width, bedSize.depth, bedSize.height, mode === 'bed' || isCustomPlate);
 
     if (mode === 'assembled' || mode === 'exploded') {
       const exp = mode === 'exploded' ? this.explodeFactor : 0;
@@ -1380,37 +1608,81 @@ export class CADViewport {
         });
       }
     } else if (mode === 'part') {
-      const target = parts.find(p => p.id === inspectPartId) || parts.find(p => p.printable) || parts[0];
-      if (target && target.mesh) {
-        const geo = this._getOrCreateGeometry(target.mesh);
-        const mat = this._createMaterial(target, true);
-        const holder = new THREE.Group();
-        const b = target.bounds;
-        holder.position.set(-0.5 * (b.minX + b.maxX), -0.5 * (b.minY + b.maxY), -b.minZ);
-        this._addPartVisual(target, geo, mat, holder, holder, { visible: true, forceOpaque: true });
-        this.partsGroup.add(holder);
+      if (isCustomPlate) {
+        for (let i = 0; i < inspectPackedPlate.placements.length; i++) {
+          const pl = inspectPackedPlate.placements[i];
+          if (!pl?.part?.mesh) continue;
+          const geo = this._getOrCreateGeometry(pl.part.mesh);
+          const mat = this._createMaterial(pl.part, true);
+          const holder = new THREE.Group();
+          holder.position.set(pl.dx, pl.dy, pl.dz);
+          holder.rotation.z = pl.rotZ;
+          this._addPartVisual(pl.part, geo, mat, holder, holder, { visible: true, forceOpaque: true });
+          this.partsGroup.add(holder);
+        }
 
-        const hw = b.sizeX * 0.5 + 3;
-        const hh = b.sizeY * 0.5 + 3;
-        const borderPts = [
-          new THREE.Vector3(-hw, -hh, 0.15),
-          new THREE.Vector3( hw, -hh, 0.15),
-          new THREE.Vector3( hw,  hh, 0.15),
-          new THREE.Vector3(-hw,  hh, 0.15)
-        ];
-        this.overlayGroup.add(
-          new THREE.LineLoop(
-            new THREE.BufferGeometry().setFromPoints(borderPts),
-            new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.55 })
-          )
-        );
-      }
+        const bb = inspectPackedPlate.bounds;
+        if (bb && bb.sizeX > 0 && bb.sizeY > 0) {
+          const pad = 3;
+          const borderPts = [
+            new THREE.Vector3(bb.minX - pad, bb.minY - pad, 0.2),
+            new THREE.Vector3(bb.maxX + pad, bb.minY - pad, 0.2),
+            new THREE.Vector3(bb.maxX + pad, bb.maxY + pad, 0.2),
+            new THREE.Vector3(bb.minX - pad, bb.maxY + pad, 0.2)
+          ];
+          this.overlayGroup.add(
+            new THREE.LineLoop(
+              new THREE.BufferGeometry().setFromPoints(borderPts),
+              new THREE.LineBasicMaterial({
+                color: inspectPackedPlate.fitsBed ? 0x10b981 : 0xf43f5e,
+                transparent: true,
+                opacity: 0.72
+              })
+            )
+          );
+        }
 
-      this._refreshSelectionOutlines();
+        this._refreshSelectionOutlines();
 
-      if (refitCamera) {
-        const box = this._computeVisiblePartsBox();
-        this.fitCameraToBox(box, new THREE.Vector3(0.85, 0.85, 1.05), 1.24, 55);
+        if (refitCamera) {
+          const box = this._computeVisiblePartsBox();
+          if (!box.isEmpty()) {
+            this.fitCameraToBox(box, new THREE.Vector3(0.28, 1.28, 0.88), 1.18, 85);
+          }
+        }
+      } else {
+        const target = parts.find(p => p.id === inspectPartId) || parts.find(p => p.printable) || parts[0];
+        if (target && target.mesh) {
+          const geo = this._getOrCreateGeometry(target.mesh);
+          const mat = this._createMaterial(target, true);
+          const holder = new THREE.Group();
+          const b = target.bounds;
+          holder.position.set(-0.5 * (b.minX + b.maxX), -0.5 * (b.minY + b.maxY), -b.minZ);
+          this._addPartVisual(target, geo, mat, holder, holder, { visible: true, forceOpaque: true });
+          this.partsGroup.add(holder);
+
+          const hw = b.sizeX * 0.5 + 3;
+          const hh = b.sizeY * 0.5 + 3;
+          const borderPts = [
+            new THREE.Vector3(-hw, -hh, 0.15),
+            new THREE.Vector3( hw, -hh, 0.15),
+            new THREE.Vector3( hw,  hh, 0.15),
+            new THREE.Vector3(-hw,  hh, 0.15)
+          ];
+          this.overlayGroup.add(
+            new THREE.LineLoop(
+              new THREE.BufferGeometry().setFromPoints(borderPts),
+              new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.55 })
+            )
+          );
+        }
+
+        this._refreshSelectionOutlines();
+
+        if (refitCamera) {
+          const box = this._computeVisiblePartsBox();
+          this.fitCameraToBox(box, new THREE.Vector3(0.85, 0.85, 1.05), 1.24, 55);
+        }
       }
     } else if (mode === 'bed') {
       if (packedBed && packedBed.placements) {

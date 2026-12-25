@@ -12,6 +12,7 @@ import {
   subscribeRouteChanges
 } from './router.js';
 import { CADViewport } from './cad/viewport.js';
+import { packBedLayout } from './cad/bed-packer.js';
 import {
   exportSinglePartStl,
   exportPackedPlateStl,
@@ -115,6 +116,7 @@ let currentMode = 'assembled';
 let activePlateIndex = 0;
 let activeGaugeBoardIndex = -1; // -1 = All Boards gallery when multiple boards exist
 let selectedGaugePartId = null;
+let selectedGaugePartIds = [];
 let returnToGaugeBoardIndex = null;
 let returnToGuideStepIndex = null;
 let activeGuide = null;
@@ -128,7 +130,11 @@ let guideSeqState = { phase: 'idle', progress: 0, pauseRemaining: 0, pauseDurati
 const expandedGuideGroups = new Set();
 let activeRightTab = 'design'; // 'design' | 'parts' | 'guide'
 const guideProgressStore = loadGuideProgressStore();
+let selectedPartIds = [];
 let inspectPartId = null;
+let inspectPartItems = []; // Array<{ id: string, qty: number }> for single or multi-part Custom Print Plate
+let activeCustomPlate = null;
+let customPlateFocusIds = [];
 let showExtraOverlay = true;
 let mainAnimate = false;
 let kitViewMode = 'assembled'; // 'assembled' | 'exploded' | 'plate'
@@ -137,6 +143,7 @@ let kitCutaway = false;
 let kitShowHardware = true;
 let kitAnimate = false;
 let selectedKitSubPartId = null;
+let selectedKitSubPartIds = [];
 let rebuildTimer = null;
 let rebuildRafId = null;
 let lastRebuildMs = 20;
@@ -327,7 +334,12 @@ const els = {
   animLabel: document.getElementById('anim-label'),
   sliderExplode: document.getElementById('slider-explode'),
   valExplode: document.getElementById('val-explode'),
+  inspectPartLabel: document.getElementById('inspect-part-label'),
   selectInspectPart: document.getElementById('select-inspect-part'),
+  customPlateBadge: document.getElementById('custom-plate-badge'),
+  selectAddInspectPart: document.getElementById('select-add-inspect-part'),
+  customPlateFitPill: document.getElementById('custom-plate-fit-pill'),
+  btnClearCustomPlate: document.getElementById('btn-clear-custom-plate'),
   btnBackToGauge: document.getElementById('btn-back-to-gauge'),
   btnDownloadInspectStl: document.getElementById('btn-download-inspect-stl'),
   plateButtons: document.getElementById('plate-buttons'),
@@ -367,11 +379,16 @@ const els = {
   infoBannerLayer: document.getElementById('info-banner-layer'),
   infoBannerDims: document.getElementById('info-banner-dims'),
   infoBannerNote: document.getElementById('info-banner-note'),
+  infoBannerSelectionList: document.getElementById('info-banner-selection-list'),
   infoBannerActions: document.getElementById('info-banner-actions'),
+  btnInspectSelected: document.getElementById('btn-inspect-selected'),
+  btnInspectSelectedLabel: document.getElementById('btn-inspect-selected-label'),
   btnHideSelected: document.getElementById('btn-hide-selected'),
+  btnHideSelectedLabel: document.getElementById('btn-hide-selected-label'),
   inputPartColor: document.getElementById('input-part-color'),
   partColorSwatches: document.getElementById('part-color-swatches'),
   btnResetPartColor: document.getElementById('btn-reset-part-color'),
+  btnClearSelection: document.getElementById('btn-clear-selection'),
   infoBannerLinks: document.getElementById('info-banner-links'),
 
   hiddenPartsPanel: document.getElementById('hidden-parts-panel'),
@@ -481,59 +498,456 @@ const viewport = new CADViewport(els.viewportWrap, {
   onSelectPart(partId, pickMeta = null) {
     activeColorUndoSession = null;
     lastPickMeta = pickMeta;
+    const rawNextIds = Array.isArray(pickMeta?.nextSelectedIds)
+      ? pickMeta.nextSelectedIds
+      : (partId ? [partId] : []);
 
-    if (!partId) {
-      if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') {
-        if (viewport.selectedPartId !== null) {
-          viewport.setSelectedPart(null);
-          updateInfoBanner(null);
-        }
-      } else if (currentMode === 'gauge') {
-        if (isKitMiniAssemblyActive()) {
-          if (selectedKitSubPartId !== null) {
-            selectedKitSubPartId = null;
-            viewport.setSelectedPart(null);
-            updateInfoBanner(getActiveGaugePart());
-          }
-        } else if (selectedGaugePartId !== null) {
-          selectedGaugePartId = null;
-          viewport.setSelectedPart(null);
-          updateGaugeControls();
-          updateInfoBanner(null);
+    if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') {
+      const validIds = rawNextIds.filter(id => Boolean(getPartById(id)));
+      selectedPartIds = validIds;
+      const primaryId = (partId && validIds.includes(partId))
+        ? partId
+        : (validIds.length > 0 ? validIds[validIds.length - 1] : null);
+      viewport.setSelectedParts(selectedPartIds, primaryId);
+
+      if (selectedPartIds.length > 0) {
+        syncInspectFromSelection(selectedPartIds);
+      }
+
+      updateSelectionInfoBanner();
+      markPartsBomDirty();
+
+      if (pickMeta?.action === 'remove' && pickMeta.hitStack?.length > 1) {
+        const removedPart = getPartById(pickMeta.toggledId);
+        const nextLayerNum = ((pickMeta.layerIndex + 1) % pickMeta.hitStack.length) + 1;
+        if (removedPart) {
+          showToast(`Deselected "${removedPart.name}" — Shift/Ctrl+click again for layer ${nextLayerNum}/${pickMeta.hitStack.length}`);
         }
       }
       return;
     }
 
-    if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') {
-      const part = assembly?.parts.find(p => p.id === partId);
-      if (part) {
-        if (part.printable) inspectPartId = part.id;
-        viewport.setSelectedPart(partId);
-        updateInfoBanner(part);
+    if (currentMode === 'part') {
+      if (isCustomPlateActive()) {
+        const onPlateSet = new Set(inspectPartItems.map(it => it.id));
+        const validIds = rawNextIds.filter(id => onPlateSet.has(id));
+        customPlateFocusIds = validIds;
+        const primaryId = (partId && validIds.includes(partId))
+          ? partId
+          : (validIds.length > 0 ? validIds[validIds.length - 1] : null);
+        viewport.setSelectedParts(customPlateFocusIds, primaryId);
+        updateSelectionInfoBanner();
+      } else if (inspectPartId) {
+        viewport.setSelectedPart(inspectPartId);
+        updateSelectionInfoBanner();
       }
-    } else if (currentMode === 'gauge') {
+      return;
+    }
+
+    if (currentMode === 'gauge') {
       if (isKitMiniAssemblyActive()) {
         const activeKit = getActiveGaugePart();
-        const subPart = activeKit?.meta?.miniAssembly?.find(p => p.id === partId);
-        if (subPart) {
-          selectedKitSubPartId = subPart.id;
-          viewport.setSelectedPart(partId);
-          updateInfoBanner(subPart);
-        }
+        const miniParts = activeKit?.meta?.miniAssembly || [];
+        const miniIdSet = new Set(miniParts.map(p => p.id));
+        const validIds = rawNextIds.filter(id => miniIdSet.has(id));
+        selectedKitSubPartIds = validIds;
+        selectedKitSubPartId = (partId && validIds.includes(partId))
+          ? partId
+          : (validIds.length > 0 ? validIds[validIds.length - 1] : null);
+        viewport.setSelectedParts(selectedKitSubPartIds, selectedKitSubPartId);
+        updateSelectionInfoBanner();
       } else {
-        const gPart = assembly?.gauge?.parts?.find(p => p.id === partId);
-        if (gPart) {
-          selectedGaugePartId = gPart.id;
-          selectedKitSubPartId = null;
-          viewport.setSelectedPart(partId);
-          updateGaugeControls();
-          updateInfoBanner(gPart);
-        }
+        const gParts = assembly?.gauge?.parts || [];
+        const gIdSet = new Set(gParts.map(p => p.id));
+        const validIds = rawNextIds.filter(id => gIdSet.has(id));
+        selectedGaugePartIds = validIds;
+        selectedGaugePartId = (partId && validIds.includes(partId))
+          ? partId
+          : (validIds.length > 0 ? validIds[validIds.length - 1] : null);
+        selectedKitSubPartIds = [];
+        selectedKitSubPartId = null;
+        viewport.setSelectedParts(selectedGaugePartIds, selectedGaugePartId);
+        updateGaugeControls();
+        updateSelectionInfoBanner();
       }
     }
   }
 });
+
+// =========================================================================
+// Multi-Selection & On-the-Fly Custom Print Plate Helpers
+// =========================================================================
+function getTotalInspectCopies() {
+  let total = 0;
+  for (let i = 0; i < inspectPartItems.length; i++) {
+    total += Math.max(1, Math.round(inspectPartItems[i].qty || 1));
+  }
+  return total;
+}
+
+function isCustomPlateActive() {
+  return getTotalInspectCopies() > 1;
+}
+
+function getExpandedInspectParts() {
+  const expanded = [];
+  if (!assembly?.parts) return expanded;
+  for (let i = 0; i < inspectPartItems.length; i++) {
+    const item = inspectPartItems[i];
+    const part = getPartById(item.id);
+    if (!part || !part.printable) continue;
+    const count = Math.max(1, Math.min(50, Math.round(item.qty || 1)));
+    for (let c = 0; c < count; c++) {
+      expanded.push(part);
+    }
+  }
+  return expanded;
+}
+
+function recomputeCustomPlate() {
+  if (!assembly?.parts) {
+    inspectPartItems = [];
+    inspectPartId = null;
+    activeCustomPlate = null;
+    customPlateFocusIds = [];
+    return;
+  }
+
+  const validPrintableIds = new Set((assembly.printableParts || []).map(p => p.id));
+  const seen = new Set();
+  inspectPartItems = inspectPartItems
+    .filter(it => {
+      if (!it || !validPrintableIds.has(it.id) || seen.has(it.id)) return false;
+      seen.add(it.id);
+      return true;
+    })
+    .map(it => ({ id: it.id, qty: Math.max(1, Math.min(50, Math.round(it.qty || 1))) }));
+
+  if (inspectPartItems.length === 0) {
+    const fallbackId = (inspectPartId && validPrintableIds.has(inspectPartId))
+      ? inspectPartId
+      : (assembly.printableParts[0]?.id || assembly.parts[0]?.id || null);
+    if (fallbackId && validPrintableIds.has(fallbackId)) {
+      inspectPartItems = [{ id: fallbackId, qty: 1 }];
+    }
+  }
+
+  inspectPartId = inspectPartItems[0]?.id || assembly.printableParts[0]?.id || assembly.parts[0]?.id || null;
+  const onPlateSet = new Set(inspectPartItems.map(it => it.id));
+  customPlateFocusIds = customPlateFocusIds.filter(id => onPlateSet.has(id));
+
+  if (isCustomPlateActive() && stateParams) {
+    const expanded = getExpandedInspectParts();
+    const packGap = activeProject?.exportConfig?.packGap || 5.5;
+    activeCustomPlate = packBedLayout(expanded, {
+      bedWidth: stateParams.bedWidth,
+      bedDepth: stateParams.bedDepth,
+      bedHeight: stateParams.bedHeight,
+      gap: packGap,
+      expandQty: false
+    });
+  } else {
+    activeCustomPlate = null;
+    customPlateFocusIds = [];
+  }
+}
+
+function setInspectSinglePart(partId, { syncSelection = false } = {}) {
+  const part = getPartById(partId);
+  if (part && part.printable) {
+    inspectPartItems = [{ id: part.id, qty: 1 }];
+    inspectPartId = part.id;
+  } else {
+    inspectPartItems = [];
+    inspectPartId = partId || null;
+  }
+  customPlateFocusIds = [];
+  if (syncSelection) {
+    selectedPartIds = inspectPartId ? [inspectPartId] : [];
+  }
+  recomputeCustomPlate();
+  updateInspectControls();
+  updateBottomPlateButtonLabel();
+}
+
+function syncInspectFromSelection(ids) {
+  if (!assembly?.parts || !Array.isArray(ids)) return;
+  const printableIds = [];
+  const seen = new Set();
+  for (let i = 0; i < ids.length; i++) {
+    const p = getPartById(ids[i]);
+    if (p && p.printable && !seen.has(p.id)) {
+      seen.add(p.id);
+      printableIds.push(p.id);
+    }
+  }
+  if (printableIds.length === 0) return;
+
+  const prevQty = new Map(inspectPartItems.map(it => [it.id, it.qty]));
+  inspectPartItems = printableIds.map(id => ({ id, qty: prevQty.get(id) || 1 }));
+  customPlateFocusIds = [];
+  recomputeCustomPlate();
+  updateInspectControls();
+  updateBottomPlateButtonLabel();
+}
+
+function addPartToCustomPlate(partId, { incrementIfPresent = true, refit = true } = {}) {
+  const part = getPartById(partId);
+  if (!part || !part.printable) return;
+
+  const existing = inspectPartItems.find(it => it.id === part.id);
+  if (existing) {
+    if (incrementIfPresent) {
+      existing.qty = Math.min(50, existing.qty + 1);
+    }
+  } else {
+    inspectPartItems.push({ id: part.id, qty: 1 });
+  }
+  selectedPartIds = inspectPartItems.map(it => it.id);
+  recomputeCustomPlate();
+  updateInspectControls();
+  updateBottomPlateButtonLabel();
+  markPartsBomDirty();
+
+  if (currentMode === 'part') {
+    viewport.setSelectedParts(isCustomPlateActive() ? customPlateFocusIds : (inspectPartId ? [inspectPartId] : []));
+    renderCurrentView(refit);
+  } else {
+    viewport.setSelectedParts(selectedPartIds, part.id);
+    updateSelectionInfoBanner();
+  }
+}
+
+function removePartFromCustomPlate(partId, { refit = true } = {}) {
+  const idx = inspectPartItems.findIndex(it => it.id === partId);
+  if (idx < 0) return;
+
+  if (inspectPartItems.length <= 1) {
+    if (inspectPartItems[0].qty > 1) {
+      inspectPartItems[0].qty = 1;
+    } else {
+      return;
+    }
+  } else {
+    inspectPartItems.splice(idx, 1);
+  }
+  customPlateFocusIds = customPlateFocusIds.filter(id => id !== partId);
+  selectedPartIds = inspectPartItems.map(it => it.id);
+  recomputeCustomPlate();
+  updateInspectControls();
+  updateBottomPlateButtonLabel();
+  markPartsBomDirty();
+
+  if (currentMode === 'part') {
+    viewport.setSelectedParts(isCustomPlateActive() ? customPlateFocusIds : (inspectPartId ? [inspectPartId] : []));
+    renderCurrentView(refit);
+  } else {
+    viewport.setSelectedParts(selectedPartIds);
+    updateSelectionInfoBanner();
+  }
+}
+
+function adjustCustomPlatePartQty(partId, delta) {
+  const item = inspectPartItems.find(it => it.id === partId);
+  if (!item) return;
+  const nextQty = item.qty + delta;
+  if (nextQty <= 0) {
+    if (inspectPartItems.length > 1) {
+      removePartFromCustomPlate(partId, { refit: true });
+    }
+    return;
+  }
+  item.qty = Math.min(50, nextQty);
+  selectedPartIds = inspectPartItems.map(it => it.id);
+  recomputeCustomPlate();
+  updateInspectControls();
+  updateBottomPlateButtonLabel();
+  markPartsBomDirty();
+
+  if (currentMode === 'part') {
+    viewport.setSelectedParts(isCustomPlateActive() ? customPlateFocusIds : (inspectPartId ? [inspectPartId] : []));
+    renderCurrentView(true);
+  }
+}
+
+function togglePartInMultiSelection(partId) {
+  const part = getPartById(partId);
+  if (!part) return;
+  activeColorUndoSession = null;
+  lastPickMeta = null;
+
+  if (currentMode === 'part') {
+    if (!part.printable) return;
+    const exists = inspectPartItems.some(it => it.id === part.id);
+    if (exists) {
+      if (inspectPartItems.length > 1 || inspectPartItems[0].qty > 1) {
+        removePartFromCustomPlate(part.id, { refit: true });
+        showToast(`Removed "${part.name}" from custom plate`);
+      } else {
+        addPartToCustomPlate(part.id, { incrementIfPresent: true, refit: true });
+        showToast(`Added 2nd copy of "${part.name}" to custom plate`);
+      }
+    } else {
+      addPartToCustomPlate(part.id, { incrementIfPresent: false, refit: true });
+      showToast(`Added "${part.name}" to custom plate (${getTotalInspectCopies()} pcs)`);
+    }
+    return;
+  }
+
+  const st = getActiveDisplayState();
+  if (st.hiddenPartIds.has(part.id)) {
+    unhidePart(part.id);
+  }
+
+  const idx = selectedPartIds.indexOf(part.id);
+  if (idx >= 0) {
+    selectedPartIds.splice(idx, 1);
+  } else {
+    selectedPartIds.push(part.id);
+  }
+  viewport.resetClickThrough();
+  viewport.setSelectedParts(selectedPartIds, selectedPartIds.includes(part.id) ? part.id : null);
+  if (selectedPartIds.length > 0) {
+    syncInspectFromSelection(selectedPartIds);
+  }
+  updateSelectionInfoBanner();
+  markPartsBomDirty();
+}
+
+function removePartFromActiveSelection(partId) {
+  activeColorUndoSession = null;
+  lastPickMeta = null;
+  viewport.resetClickThrough();
+
+  if (currentMode === 'gauge') {
+    if (isKitMiniAssemblyActive()) {
+      selectedKitSubPartIds = selectedKitSubPartIds.filter(id => id !== partId);
+      selectedKitSubPartId = selectedKitSubPartIds[selectedKitSubPartIds.length - 1] || null;
+      viewport.setSelectedParts(selectedKitSubPartIds, selectedKitSubPartId);
+      updateSelectionInfoBanner();
+    } else {
+      selectedGaugePartIds = selectedGaugePartIds.filter(id => id !== partId);
+      selectedGaugePartId = selectedGaugePartIds[selectedGaugePartIds.length - 1] || null;
+      viewport.setSelectedParts(selectedGaugePartIds, selectedGaugePartId);
+      updateGaugeControls();
+      updateSelectionInfoBanner();
+    }
+    return;
+  }
+
+  selectedPartIds = selectedPartIds.filter(id => id !== partId);
+  viewport.setSelectedParts(selectedPartIds);
+  if (selectedPartIds.length > 0) {
+    syncInspectFromSelection(selectedPartIds);
+  }
+  updateSelectionInfoBanner();
+  markPartsBomDirty();
+}
+
+function clearActiveSelection() {
+  activeColorUndoSession = null;
+  lastPickMeta = null;
+  viewport.resetClickThrough();
+
+  if (currentMode === 'part') {
+    if (customPlateFocusIds.length > 0) {
+      customPlateFocusIds = [];
+      viewport.setSelectedParts([]);
+      updateSelectionInfoBanner();
+    }
+    return;
+  }
+
+  if (currentMode === 'gauge') {
+    if (isKitMiniAssemblyActive()) {
+      selectedKitSubPartIds = [];
+      selectedKitSubPartId = null;
+      viewport.setSelectedParts([]);
+      updateSelectionInfoBanner();
+    } else {
+      selectedGaugePartIds = [];
+      selectedGaugePartId = null;
+      viewport.setSelectedParts([]);
+      updateGaugeControls();
+      updateSelectionInfoBanner();
+    }
+    return;
+  }
+
+  selectedPartIds = [];
+  viewport.setSelectedParts([]);
+  updateSelectionInfoBanner();
+  markPartsBomDirty();
+}
+
+function updateBottomPlateButtonLabel() {
+  if (!els.btnExportPlate) return;
+  if (currentMode === 'part' && isCustomPlateActive()) {
+    els.btnExportPlate.textContent = `Custom Plate (${getTotalInspectCopies()}) STL`;
+  } else {
+    els.btnExportPlate.textContent = 'Active Plate STL';
+  }
+}
+
+function updateInspectControls() {
+  if (!assembly) return;
+  const customActive = isCustomPlateActive();
+  const totalCopies = getTotalInspectCopies();
+
+  if (els.inspectPartLabel) els.inspectPartLabel.classList.toggle('hidden', customActive);
+  if (els.selectInspectPart) {
+    els.selectInspectPart.classList.toggle('hidden', customActive);
+    if (!customActive && inspectPartId) {
+      els.selectInspectPart.value = inspectPartId;
+    }
+  }
+  if (els.customPlateBadge) {
+    els.customPlateBadge.classList.toggle('hidden', !customActive);
+    if (customActive) {
+      els.customPlateBadge.textContent = inspectPartItems.length === 1
+        ? `Custom Plate (${totalCopies}×)`
+        : `Custom Plate (${inspectPartItems.length} parts · ${totalCopies} pcs)`;
+    }
+  }
+  if (els.btnClearCustomPlate) {
+    els.btnClearCustomPlate.classList.toggle('hidden', !customActive);
+  }
+  if (els.customPlateFitPill) {
+    if (customActive && activeCustomPlate && stateParams) {
+      const bb = activeCustomPlate.bounds;
+      const fits = activeCustomPlate.fitsBed;
+      els.customPlateFitPill.textContent = `${bb.sizeX.toFixed(0)}×${bb.sizeY.toFixed(0)}×${bb.sizeZ.toFixed(0)} mm ${fits ? '✓ Fits' : '⚠ Overflow'} (${stateParams.bedWidth}×${stateParams.bedDepth})`;
+      els.customPlateFitPill.className = fits
+        ? 'px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-emerald-950/90 text-emerald-300 border border-emerald-500/40'
+        : 'px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-rose-950/90 text-rose-300 border border-rose-500/50';
+      els.customPlateFitPill.classList.remove('hidden');
+    } else {
+      els.customPlateFitPill.classList.add('hidden');
+    }
+  }
+  if (els.btnDownloadInspectStl) {
+    els.btnDownloadInspectStl.textContent = customActive ? 'Download Plate STL' : 'Download STL';
+  }
+
+  // Refresh the "+ Add part…" dropdown labels so quantities on plate stay live
+  if (els.selectAddInspectPart && assembly?.printableParts) {
+    const qtyById = new Map(inspectPartItems.map(it => [it.id, it.qty]));
+    els.selectAddInspectPart.innerHTML = '';
+    const ph = document.createElement('option');
+    ph.value = '';
+    ph.textContent = customActive ? '+ Add part / copy…' : '+ Add to plate…';
+    els.selectAddInspectPart.appendChild(ph);
+    assembly.printableParts.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      const q = qtyById.get(p.id);
+      const prefix = q ? `[${q}×] ` : '';
+      opt.textContent = `${prefix}${p.name} (${p.bounds.sizeX.toFixed(0)}×${p.bounds.sizeY.toFixed(0)})`;
+      els.selectAddInspectPart.appendChild(opt);
+    });
+    els.selectAddInspectPart.value = '';
+  }
+}
 
 // =========================================================================
 // Piece Visibility, Custom Colors, Hidden List, Undo & Reset All
@@ -543,25 +957,38 @@ function getPartById(partId) {
   return assembly.parts.find(p => p.id === partId) || null;
 }
 
-function getActiveEditablePart() {
-  if (!assembly?.parts) return null;
+function getActiveEditableParts() {
+  if (!assembly?.parts) return [];
   if (currentMode === 'part') {
-    return getPartById(inspectPartId);
+    if (isCustomPlateActive()) {
+      const targetIds = customPlateFocusIds.length > 0
+        ? customPlateFocusIds
+        : inspectPartItems.map(it => it.id);
+      return targetIds.map(getPartById).filter(Boolean);
+    }
+    const p = getPartById(inspectPartId);
+    return p ? [p] : [];
   }
-  if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed') {
-    return getPartById(viewport.selectedPartId);
+  if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') {
+    return selectedPartIds.map(getPartById).filter(Boolean);
   }
-  return null;
+  return [];
 }
 
 function formatHistoryEntryLabel(entry) {
   if (!entry) return '';
   if (entry.type === 'hide') return `Hide "${entry.partName}"`;
+  if (entry.type === 'hideBatch') return `Hide ${entry.items.length} pieces`;
   if (entry.type === 'unhide') return `Unhide "${entry.partName}"`;
   if (entry.type === 'color') {
     return entry.nextHasOverride
       ? `Recolor "${entry.partName}"`
       : `Reset color of "${entry.partName}"`;
+  }
+  if (entry.type === 'colorBatch') {
+    return entry.nextHasOverride
+      ? `Recolor ${entry.items.length} pieces`
+      : `Reset color of ${entry.items.length} pieces`;
   }
   if (entry.type === 'resetAll') return 'Reset all hidden & colors';
   return 'Last action';
@@ -574,35 +1001,71 @@ function syncPartColorSwatchesInDom(partId, hexInt) {
   });
 }
 
-function updateSelectedPartActionBar(part) {
-  const isAssemblyPart = Boolean(part && assembly?.parts?.some(p => p.id === part.id));
-  const showActions = isAssemblyPart && (
+function updateSelectedPartActionBar(partsInput) {
+  const parts = Array.isArray(partsInput)
+    ? partsInput.filter(Boolean)
+    : (partsInput ? [partsInput] : []);
+  const assemblyParts = parts.filter(part => assembly?.parts?.some(p => p.id === part.id));
+  const showActions = assemblyParts.length > 0 && (
     currentMode === 'assembled' ||
     currentMode === 'exploded' ||
     currentMode === 'part' ||
-    currentMode === 'bed'
+    currentMode === 'bed' ||
+    currentMode === 'guide'
   );
 
   els.infoBannerActions.classList.toggle('hidden', !showActions);
   if (!showActions) return;
 
+  const printableSel = assemblyParts.filter(p => p.printable);
+  const showInspectBtn =
+    (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') &&
+    printableSel.length > 0;
+  if (els.btnInspectSelected) {
+    els.btnInspectSelected.classList.toggle('hidden', !showInspectBtn);
+    if (showInspectBtn && els.btnInspectSelectedLabel) {
+      els.btnInspectSelectedLabel.textContent = printableSel.length > 1
+        ? `Custom Plate (${printableSel.length}) ↗`
+        : 'Inspect STL ↗';
+    }
+  }
+
   const canHide = currentMode === 'assembled' || currentMode === 'exploded';
   els.btnHideSelected.classList.toggle('hidden', !canHide);
+  if (canHide && els.btnHideSelectedLabel) {
+    els.btnHideSelectedLabel.textContent = assemblyParts.length > 1
+      ? `Hide ${assemblyParts.length} Pieces`
+      : 'Hide Piece';
+  }
 
   const st = getActiveDisplayState();
-  const hasOverride = st.colorOverrides.has(part.id);
-  const resolved = getResolvedPartColor(part);
+  const hasAnyOverride = assemblyParts.some(p => st.colorOverrides.has(p.id));
+  const primaryPart = assemblyParts[assemblyParts.length - 1];
+  const resolved = getResolvedPartColor(primaryPart);
+  const allSameColor = assemblyParts.every(p => getResolvedPartColor(p) === resolved);
   els.inputPartColor.value = hexIntToCss(resolved);
-  els.btnResetPartColor.classList.toggle('hidden', !hasOverride);
+  els.btnResetPartColor.classList.toggle('hidden', !hasAnyOverride);
 
-  // Highlight active quick swatch if it matches
+  // Highlight active quick swatch if all selected parts match it
   els.partColorSwatches.querySelectorAll('button[data-swatch-hex]').forEach(btn => {
     const swHex = parseInt(btn.dataset.swatchHex, 10);
-    const active = swHex === resolved;
+    const active = allSameColor && swHex === resolved;
     btn.classList.toggle('ring-2', active);
     btn.classList.toggle('ring-white', active);
     btn.classList.toggle('scale-110', active);
   });
+
+  if (els.btnClearSelection) {
+    const showClear =
+      (currentMode === 'part' && isCustomPlateActive() && customPlateFocusIds.length > 0) ||
+      (currentMode !== 'part' && assemblyParts.length > 1);
+    els.btnClearSelection.classList.toggle('hidden', !showClear);
+    if (showClear) {
+      els.btnClearSelection.textContent = (currentMode === 'part' && isCustomPlateActive())
+        ? 'Plate Summary'
+        : 'Clear';
+    }
+  }
 }
 
 function updatePieceOverridesUI() {
@@ -710,19 +1173,46 @@ function updatePieceOverridesUI() {
 }
 
 function hidePart(partId) {
-  const part = getPartById(partId);
-  if (!part) return;
+  hideParts([partId]);
+}
+
+function hideParts(partIds) {
   const st = getActiveDisplayState();
-  if (st.hiddenPartIds.has(partId)) return;
+  const targets = [];
+  const seen = new Set();
+  for (const id of (partIds || [])) {
+    if (!id || seen.has(id) || st.hiddenPartIds.has(id)) continue;
+    const part = getPartById(id);
+    if (part) {
+      seen.add(id);
+      targets.push(part);
+    }
+  }
+  if (targets.length === 0) return;
 
   activeColorUndoSession = null;
-  st.hiddenPartIds.add(partId);
-  st.history.push({ type: 'hide', partId, partName: part.name });
+  for (const part of targets) {
+    st.hiddenPartIds.add(part.id);
+  }
+  if (targets.length === 1) {
+    st.history.push({ type: 'hide', partId: targets[0].id, partName: targets[0].name });
+  } else {
+    st.history.push({
+      type: 'hideBatch',
+      items: targets.map(p => ({ partId: p.id, partName: p.name }))
+    });
+  }
 
-  if (viewport.selectedPartId === partId) {
-    viewport.setSelectedPart(null);
+  const hiddenNow = new Set(targets.map(p => p.id));
+  const hadSelectedHidden = selectedPartIds.some(id => hiddenNow.has(id));
+  if (hadSelectedHidden) {
+    selectedPartIds = selectedPartIds.filter(id => !hiddenNow.has(id));
     lastPickMeta = null;
-    updateInfoBanner(null);
+    viewport.resetClickThrough();
+    viewport.setSelectedParts(selectedPartIds);
+    updateSelectionInfoBanner();
+  } else {
+    viewport.resetClickThrough();
   }
 
   hiddenPanelOpen = true;
@@ -733,7 +1223,7 @@ function hidePart(partId) {
   }
   updatePieceOverridesUI();
   markPartsBomDirty();
-  showToast(`Hidden "${part.name}"`);
+  showToast(targets.length === 1 ? `Hidden "${targets[0].name}"` : `Hidden ${targets.length} pieces`);
 }
 
 function unhidePart(partId) {
@@ -755,78 +1245,150 @@ function unhidePart(partId) {
   if (part) showToast(`Unhid "${part.name}"`);
 }
 
-function applyPartColor(partId, hexInt, { live = false } = {}) {
-  const part = getPartById(partId);
-  if (!part) return;
+function applyPartColor(partId, hexInt, opts = {}) {
+  applyPartsColor([partId], hexInt, opts);
+}
+
+function applyPartsColor(partIds, hexInt, { live = false } = {}) {
   const st = getActiveDisplayState();
+  const targets = [];
+  const seen = new Set();
+  for (const id of (partIds || [])) {
+    if (!id || seen.has(id)) continue;
+    const part = getPartById(id);
+    if (part) {
+      seen.add(id);
+      targets.push(part);
+    }
+  }
+  if (targets.length === 0) return;
 
   const normalizedHex = (Number(hexInt) || 0) & 0xffffff;
-  const prevHasOverride = st.colorOverrides.has(partId);
-  const prevColor = prevHasOverride ? st.colorOverrides.get(partId) : part.color;
+  const sessionKey = targets.map(p => p.id).join(',');
 
   if (live) {
-    if (activeColorUndoSession && activeColorUndoSession.partId === partId) {
+    if (activeColorUndoSession && activeColorUndoSession.key === sessionKey) {
       activeColorUndoSession.entry.nextColor = normalizedHex;
     } else {
-      const entry = {
-        type: 'color',
-        partId,
-        partName: part.name,
-        prevHasOverride,
-        prevColor,
-        nextHasOverride: true,
-        nextColor: normalizedHex
-      };
+      const entry = targets.length === 1
+        ? {
+            type: 'color',
+            partId: targets[0].id,
+            partName: targets[0].name,
+            prevHasOverride: st.colorOverrides.has(targets[0].id),
+            prevColor: st.colorOverrides.has(targets[0].id) ? st.colorOverrides.get(targets[0].id) : targets[0].color,
+            nextHasOverride: true,
+            nextColor: normalizedHex
+          }
+        : {
+            type: 'colorBatch',
+            items: targets.map(p => ({
+              partId: p.id,
+              partName: p.name,
+              prevHasOverride: st.colorOverrides.has(p.id),
+              prevColor: st.colorOverrides.has(p.id) ? st.colorOverrides.get(p.id) : p.color
+            })),
+            nextHasOverride: true,
+            nextColor: normalizedHex
+          };
       st.history.push(entry);
-      activeColorUndoSession = { partId, entry };
+      activeColorUndoSession = { key: sessionKey, entry };
     }
   } else {
     activeColorUndoSession = null;
-    if (prevHasOverride && prevColor === normalizedHex) return;
-    st.history.push({
-      type: 'color',
-      partId,
-      partName: part.name,
-      prevHasOverride,
-      prevColor,
-      nextHasOverride: true,
-      nextColor: normalizedHex
-    });
+    const allAlreadySame = targets.every(p => st.colorOverrides.has(p.id) && st.colorOverrides.get(p.id) === normalizedHex);
+    if (allAlreadySame) return;
+    if (targets.length === 1) {
+      const p = targets[0];
+      st.history.push({
+        type: 'color',
+        partId: p.id,
+        partName: p.name,
+        prevHasOverride: st.colorOverrides.has(p.id),
+        prevColor: st.colorOverrides.has(p.id) ? st.colorOverrides.get(p.id) : p.color,
+        nextHasOverride: true,
+        nextColor: normalizedHex
+      });
+    } else {
+      st.history.push({
+        type: 'colorBatch',
+        items: targets.map(p => ({
+          partId: p.id,
+          partName: p.name,
+          prevHasOverride: st.colorOverrides.has(p.id),
+          prevColor: st.colorOverrides.has(p.id) ? st.colorOverrides.get(p.id) : p.color
+        })),
+        nextHasOverride: true,
+        nextColor: normalizedHex
+      });
+    }
   }
 
-  st.colorOverrides.set(partId, normalizedHex);
+  for (const p of targets) {
+    st.colorOverrides.set(p.id, normalizedHex);
+    viewport.setPartColor(p.id, normalizedHex);
+    syncPartColorSwatchesInDom(p.id, normalizedHex);
+  }
   viewport.colorOverrides = st.colorOverrides;
-  viewport.setPartColor(partId, normalizedHex);
-  syncPartColorSwatchesInDom(partId, normalizedHex);
-  updateSelectedPartActionBar(part);
+  updateSelectedPartActionBar(getActiveEditableParts());
   updatePieceOverridesUI();
 }
 
-function resetSinglePartColor(partId) {
-  const part = getPartById(partId);
-  if (!part) return;
+function resetPartsColor(partIds) {
   const st = getActiveDisplayState();
-  if (!st.colorOverrides.has(partId)) return;
+  const targets = [];
+  const seen = new Set();
+  for (const id of (partIds || [])) {
+    if (!id || seen.has(id) || !st.colorOverrides.has(id)) continue;
+    const part = getPartById(id);
+    if (part) {
+      seen.add(id);
+      targets.push(part);
+    }
+  }
+  if (targets.length === 0) return;
 
   activeColorUndoSession = null;
-  const prevColor = st.colorOverrides.get(partId);
-  st.colorOverrides.delete(partId);
-  st.history.push({
-    type: 'color',
-    partId,
-    partName: part.name,
-    prevHasOverride: true,
-    prevColor,
-    nextHasOverride: false,
-    nextColor: part.color
-  });
+  if (targets.length === 1) {
+    const p = targets[0];
+    const prevColor = st.colorOverrides.get(p.id);
+    st.colorOverrides.delete(p.id);
+    st.history.push({
+      type: 'color',
+      partId: p.id,
+      partName: p.name,
+      prevHasOverride: true,
+      prevColor,
+      nextHasOverride: false,
+      nextColor: p.color
+    });
+  } else {
+    st.history.push({
+      type: 'colorBatch',
+      items: targets.map(p => ({
+        partId: p.id,
+        partName: p.name,
+        prevHasOverride: true,
+        prevColor: st.colorOverrides.get(p.id)
+      })),
+      nextHasOverride: false,
+      nextColor: null
+    });
+    for (const p of targets) {
+      st.colorOverrides.delete(p.id);
+    }
+  }
 
   viewport.colorOverrides = st.colorOverrides;
-  viewport.setPartColor(partId, part.color);
-  syncPartColorSwatchesInDom(partId, part.color);
-  updateSelectedPartActionBar(part);
+  for (const p of targets) {
+    viewport.setPartColor(p.id, p.color);
+    syncPartColorSwatchesInDom(p.id, p.color);
+  }
+  updateSelectedPartActionBar(getActiveEditableParts());
   updatePieceOverridesUI();
-  showToast(`Restored default color for "${part.name}"`);
+  showToast(targets.length === 1
+    ? `Restored default color for "${targets[0].name}"`
+    : `Restored default color for ${targets.length} pieces`);
 }
 
 function resetAllPartOverrides() {
@@ -847,8 +1409,8 @@ function resetAllPartOverrides() {
   renderCurrentView(false);
   updatePieceOverridesUI();
   markPartsBomDirty();
-  const activePart = getActiveEditablePart();
-  if (activePart) updateSelectedPartActionBar(activePart);
+  const activeParts = getActiveEditableParts();
+  if (activeParts.length > 0) updateSelectedPartActionBar(activeParts);
   showToast('Reset all hidden pieces and custom colors');
 }
 
@@ -866,9 +1428,30 @@ function undoLastPartAction() {
       viewport.setVisibilityState({ hiddenPartIds: st.hiddenPartIds });
       const p = getPartById(entry.partId);
       if (p) {
-        viewport.setSelectedPart(p.id);
+        selectedPartIds = [p.id];
+        viewport.setSelectedParts(selectedPartIds, p.id);
+        syncInspectFromSelection(selectedPartIds);
         lastPickMeta = null;
-        updateInfoBanner(p);
+        updateSelectionInfoBanner();
+      }
+    } else {
+      renderCurrentView(false);
+    }
+    markPartsBomDirty();
+  } else if (entry.type === 'hideBatch') {
+    const restoredIds = [];
+    for (const item of (entry.items || [])) {
+      st.hiddenPartIds.delete(item.partId);
+      if (getPartById(item.partId)) restoredIds.push(item.partId);
+    }
+    if (currentMode === 'assembled' || currentMode === 'exploded') {
+      viewport.setVisibilityState({ hiddenPartIds: st.hiddenPartIds });
+      if (restoredIds.length > 0) {
+        selectedPartIds = restoredIds;
+        viewport.setSelectedParts(selectedPartIds);
+        syncInspectFromSelection(selectedPartIds);
+        lastPickMeta = null;
+        updateSelectionInfoBanner();
       }
     } else {
       renderCurrentView(false);
@@ -876,10 +1459,11 @@ function undoLastPartAction() {
     markPartsBomDirty();
   } else if (entry.type === 'unhide') {
     st.hiddenPartIds.add(entry.partId);
-    if (viewport.selectedPartId === entry.partId) {
-      viewport.setSelectedPart(null);
+    if (selectedPartIds.includes(entry.partId)) {
+      selectedPartIds = selectedPartIds.filter(id => id !== entry.partId);
+      viewport.setSelectedParts(selectedPartIds);
       lastPickMeta = null;
-      updateInfoBanner(null);
+      updateSelectionInfoBanner();
     }
     if (currentMode === 'assembled' || currentMode === 'exploded') {
       viewport.setVisibilityState({ hiddenPartIds: st.hiddenPartIds });
@@ -898,20 +1482,36 @@ function undoLastPartAction() {
     viewport.colorOverrides = st.colorOverrides;
     viewport.setPartColor(entry.partId, restoredHex);
     syncPartColorSwatchesInDom(entry.partId, restoredHex);
-    const activePart = getActiveEditablePart();
-    if (activePart) updateSelectedPartActionBar(activePart);
+    const activeParts = getActiveEditableParts();
+    if (activeParts.length > 0) updateSelectedPartActionBar(activeParts);
+  } else if (entry.type === 'colorBatch') {
+    for (const item of (entry.items || [])) {
+      const part = getPartById(item.partId);
+      if (item.prevHasOverride) {
+        st.colorOverrides.set(item.partId, item.prevColor);
+      } else {
+        st.colorOverrides.delete(item.partId);
+      }
+      const restoredHex = item.prevHasOverride ? item.prevColor : (part ? part.color : 0x64748b);
+      viewport.setPartColor(item.partId, restoredHex);
+      syncPartColorSwatchesInDom(item.partId, restoredHex);
+    }
+    viewport.colorOverrides = st.colorOverrides;
+    const activeParts = getActiveEditableParts();
+    if (activeParts.length > 0) updateSelectedPartActionBar(activeParts);
   } else if (entry.type === 'resetAll') {
     st.hiddenPartIds = new Set(entry.prevHiddenIds || []);
     st.colorOverrides = new Map(entry.prevColorOverrides || []);
-    if (viewport.selectedPartId && st.hiddenPartIds.has(viewport.selectedPartId)) {
-      viewport.selectedPartId = null;
+    if (selectedPartIds.some(id => st.hiddenPartIds.has(id))) {
+      selectedPartIds = selectedPartIds.filter(id => !st.hiddenPartIds.has(id));
+      viewport.setSelectedParts(selectedPartIds);
       lastPickMeta = null;
-      updateInfoBanner(null);
+      updateSelectionInfoBanner();
     }
     renderCurrentView(false);
     markPartsBomDirty();
-    const activePart = getActiveEditablePart();
-    if (activePart) updateSelectedPartActionBar(activePart);
+    const activeParts = getActiveEditableParts();
+    if (activeParts.length > 0) updateSelectedPartActionBar(activeParts);
   }
 
   updatePieceOverridesUI();
@@ -928,9 +1528,9 @@ function mountQuickColorSwatches() {
     btn.className = 'w-3.5 h-3.5 rounded-full border border-white/30 hover:scale-110 transition cursor-pointer';
     btn.style.backgroundColor = hexIntToCss(sw.hex);
     btn.addEventListener('click', () => {
-      const part = getActiveEditablePart();
-      if (!part) return;
-      applyPartColor(part.id, sw.hex, { live: false });
+      const parts = getActiveEditableParts();
+      if (parts.length === 0) return;
+      applyPartsColor(parts.map(p => p.id), sw.hex, { live: false });
     });
     els.partColorSwatches.appendChild(btn);
   });
@@ -1261,9 +1861,19 @@ function clearActiveProject() {
   activeProject = null;
   stateParams = null;
   assembly = null;
+  selectedPartIds = [];
+  inspectPartItems = [];
+  inspectPartId = null;
+  activeCustomPlate = null;
+  customPlateFocusIds = [];
+  selectedGaugePartIds = [];
+  selectedGaugePartId = null;
+  selectedKitSubPartIds = [];
+  selectedKitSubPartId = null;
   lastPickMeta = null;
   activeColorUndoSession = null;
   hiddenPanelOpen = false;
+  viewport.setSelectedParts([]);
   viewport.resetClickThrough();
   document.title = 'Parametric 3D CAD Studio';
   els.projectTitle.textContent = 'Parametric 3D CAD Studio';
@@ -1296,6 +1906,13 @@ function selectProject(projectId, initialRawParams = null, options = {}) {
   guideSpinActive = false;
   activeGuide = null;
   returnToGuideStepIndex = null;
+  selectedPartIds = [];
+  inspectPartItems = [];
+  activeCustomPlate = null;
+  customPlateFocusIds = [];
+  selectedGaugePartIds = [];
+  selectedGaugePartId = null;
+  selectedKitSubPartIds = [];
   selectedKitSubPartId = null;
   partSearchQuery = '';
   partSearchIsolatedId = null;
@@ -1304,7 +1921,7 @@ function selectProject(projectId, initialRawParams = null, options = {}) {
   if (els.inputPartSearch) els.inputPartSearch.value = '';
   if (els.partSearchDropdown) els.partSearchDropdown.classList.add('hidden');
   viewport.animateParts = false;
-  viewport.selectedPartId = null;
+  viewport.setSelectedParts([]);
   viewport.setHoveredParts([]);
   viewport.searchMatchedIds = null;
   viewport.searchForceShowIds = null;
@@ -1372,8 +1989,12 @@ function selectProject(projectId, initialRawParams = null, options = {}) {
   activePlateIndex = 0;
   activeGaugeBoardIndex = -1;
   selectedGaugePartId = null;
+  selectedGaugePartIds = [];
   returnToGaugeBoardIndex = null;
   inspectPartId = feats.defaultInspectPartId || null;
+  inspectPartItems = inspectPartId ? [{ id: inspectPartId, qty: 1 }] : [];
+  activeCustomPlate = null;
+  customPlateFocusIds = [];
 
   mountProjectControls(project);
   syncControlsFromParams();
@@ -1438,13 +2059,22 @@ function rebuildAssembly(refitCamera = false) {
   } else {
     activePlateIndex = 0;
   }
-  if (!assembly.parts.some(p => p.id === inspectPartId)) {
-    inspectPartId = assembly.printableParts[0]?.id || assembly.parts[0]?.id;
+
+  // Prune selections & recompute custom plate against rebuilt assembly/bed size
+  const validPartIds = new Set(assembly.parts.map(p => p.id));
+  selectedPartIds = selectedPartIds.filter(id => validPartIds.has(id));
+  recomputeCustomPlate();
+  if (currentMode === 'part') {
+    viewport.setSelectedParts(isCustomPlateActive() ? customPlateFocusIds : (inspectPartId ? [inspectPartId] : []));
+  } else if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') {
+    viewport.setSelectedParts(selectedPartIds);
   }
 
   updateHudAndBadges();
   rebuildActiveGuide();
   markInspectDropdownDirty();
+  updateInspectControls();
+  updateBottomPlateButtonLabel();
   markPartsBomDirty();
   if (currentMode === 'bed') {
     updatePlateButtons();
@@ -1641,6 +2271,11 @@ function updateGaugeControls() {
   if (selectedGaugePartId && !gParts.some(p => p.id === selectedGaugePartId)) {
     selectedGaugePartId = null;
   }
+  const validGaugeSet = new Set(gParts.map(p => p.id));
+  selectedGaugePartIds = selectedGaugePartIds.filter(id => validGaugeSet.has(id));
+  if (selectedGaugePartIds.length === 0 && selectedGaugePartId) {
+    selectedGaugePartIds = [selectedGaugePartId];
+  }
 
   els.gaugeBoardButtons.classList.toggle('hidden', !multi);
   els.btnDownloadAllGauges.classList.toggle('hidden', !multi);
@@ -1670,8 +2305,10 @@ function updateGaugeControls() {
       makeBtn(`All (${gParts.length})`, 'Show all calibration boards & test sections in gallery layout', activeGaugeBoardIndex === -1, 'default', () => {
         activeGaugeBoardIndex = -1;
         selectedGaugePartId = null;
+        selectedGaugePartIds = [];
         selectedKitSubPartId = null;
-        viewport.selectedPartId = null;
+        selectedKitSubPartIds = [];
+        viewport.setSelectedParts([]);
         updateGaugeControls();
         renderCurrentView(true);
       })
@@ -1682,8 +2319,10 @@ function updateGaugeControls() {
         makeBtn(`Test Kits (${testParts.length})`, 'Show only printable structural test sections', activeGaugeBoardIndex === -2, 'structural', () => {
           activeGaugeBoardIndex = -2;
           selectedGaugePartId = null;
+          selectedGaugePartIds = [];
           selectedKitSubPartId = null;
-          viewport.selectedPartId = null;
+          selectedKitSubPartIds = [];
+          viewport.setSelectedParts([]);
           updateGaugeControls();
           renderCurrentView(true);
         })
@@ -1705,8 +2344,10 @@ function updateGaugeControls() {
         makeBtn(shortLabel, gp.name, activeGaugeBoardIndex === idx, isStruct ? 'structural' : 'default', () => {
           activeGaugeBoardIndex = idx;
           selectedGaugePartId = gp.id;
+          selectedGaugePartIds = [gp.id];
           selectedKitSubPartId = null;
-          viewport.selectedPartId = isStruct && kitViewMode !== 'plate' ? null : gp.id;
+          selectedKitSubPartIds = [];
+          viewport.setSelectedParts(isStruct && kitViewMode !== 'plate' ? [] : [gp.id]);
           updateGaugeControls();
           renderCurrentView(true);
         })
@@ -1715,9 +2356,15 @@ function updateGaugeControls() {
   }
 
   const activeG = getActiveGaugePart();
+  const isMultiSelectedBoards = multi && activeGaugeBoardIndex < 0 && selectedGaugePartIds.length > 1;
   const isSpecificBoard = multi && (activeGaugeBoardIndex >= 0 || Boolean(selectedGaugePartId));
 
-  if (isSpecificBoard && activeG) {
+  if (isMultiSelectedBoards) {
+    els.gaugeSummaryText.textContent = `${selectedGaugePartIds.length} calibration boards / kits selected (custom plate STL ready)`;
+    els.btnDownloadActiveGauge.textContent = `Download ${selectedGaugePartIds.length} Boards Plate STL`;
+    els.btnDownloadActiveGauge.classList.remove('hidden');
+    els.btnExportGauge.textContent = `${selectedGaugePartIds.length} Boards STL`;
+  } else if (isSpecificBoard && activeG) {
     els.gaugeSummaryText.textContent = activeG.meta?.boardSummary || activeG.name;
     const isStruct = activeG.meta?.boardGroup === 'structural';
     const bTag = isStruct
@@ -1760,6 +2407,7 @@ function syncInspectPartDropdown() {
     els.selectInspectPart.appendChild(opt);
   });
   els.selectInspectPart.value = inspectPartId || '';
+  updateInspectControls();
 }
 
 function updatePartsAndBomPanel() {
@@ -1771,16 +2419,26 @@ function updatePartsAndBomPanel() {
 
   // Parts & BOM sidebar list
   const displayState = getActiveDisplayState();
+  const selectedSet = new Set(selectedPartIds);
+  const customPlateQtyMap = new Map(inspectPartItems.map(it => [it.id, it.qty]));
+  const inCustomPlateMode = currentMode === 'part' && isCustomPlateActive();
+
   els.partsCountLabel.textContent = `${printableParts.length} printable STLs • ${assembly.packedPlates.plateCount} plate(s)`;
   els.printablePartsList.innerHTML = '';
 
   printableParts.forEach(part => {
     const v = valMap.get(part.id);
     const isHidden = displayState.hiddenPartIds.has(part.id);
+    const plateQty = customPlateQtyMap.get(part.id) || 0;
+    const isInMulti = inCustomPlateMode ? plateQty > 0 : selectedSet.has(part.id);
+
     const card = document.createElement('div');
+    card.title = 'Click to inspect • Shift/Ctrl+click to toggle in multi-selection / custom print plate';
     card.className = isHidden
       ? 'bg-slate-950/45 hover:bg-slate-900 border border-dashed border-amber-500/40 rounded-xl p-2.5 flex items-center justify-between gap-2 transition cursor-pointer opacity-75'
-      : 'bg-slate-950/75 hover:bg-slate-900 border border-slate-800 hover:border-sky-500/50 rounded-xl p-2.5 flex items-center justify-between gap-2 transition cursor-pointer';
+      : isInMulti
+        ? 'bg-cyan-950/35 hover:bg-cyan-950/50 border border-cyan-500/60 rounded-xl p-2.5 flex items-center justify-between gap-2 transition cursor-pointer'
+        : 'bg-slate-950/75 hover:bg-slate-900 border border-slate-800 hover:border-sky-500/50 rounded-xl p-2.5 flex items-center justify-between gap-2 transition cursor-pointer';
 
     const left = document.createElement('div');
     left.className = 'min-w-0';
@@ -1795,6 +2453,7 @@ function updatePartsAndBomPanel() {
     nameSpan.title = `${part.name} — Click to copy`;
     nameSpan.textContent = part.name;
     nameSpan.addEventListener('click', (e) => {
+      if (e.shiftKey || e.ctrlKey || e.metaKey) return;
       e.stopPropagation();
       copyPartName(part.name);
     });
@@ -1849,13 +2508,30 @@ function updatePartsAndBomPanel() {
       else hidePart(part.id);
     });
 
+    const plateBtn = document.createElement('button');
+    plateBtn.type = 'button';
+    plateBtn.title = isInMulti
+      ? (inCustomPlateMode ? `Remove ${part.name} from custom plate` : `Deselect ${part.name}`)
+      : `Add ${part.name} to multi-selection / custom print plate`;
+    plateBtn.className = isInMulti
+      ? 'px-1.5 py-1 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/40 text-cyan-200 border border-cyan-400/50 text-[10px] font-bold transition'
+      : 'px-1.5 py-1 rounded-lg bg-slate-800 hover:bg-emerald-600/30 text-emerald-300 hover:text-emerald-100 border border-slate-700 hover:border-emerald-500/40 text-[10px] font-bold transition';
+    plateBtn.textContent = isInMulti ? (plateQty > 1 && inCustomPlateMode ? `✓${plateQty}×` : '✓') : '+';
+    plateBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePartInMultiSelection(part.id);
+    });
+
     const inspectBtn = document.createElement('button');
     inspectBtn.className = 'px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-[10px] font-semibold';
     inspectBtn.textContent = 'View';
     inspectBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      inspectPartId = part.id;
-      els.selectInspectPart.value = part.id;
+      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+        togglePartInMultiSelection(part.id);
+        return;
+      }
+      setInspectSinglePart(part.id, { syncSelection: true });
       setMode('part', true);
     });
 
@@ -1873,11 +2549,15 @@ function updatePartsAndBomPanel() {
       showToast(`Downloaded ${res.filename}${res.hasSpecTag ? ' + Spec Tag' : ''} (${(res.bytes / 1024).toFixed(1)} KB)`);
     });
 
-    actions.append(visBtn, inspectBtn, stlBtn);
+    actions.append(visBtn, plateBtn, inspectBtn, stlBtn);
     card.append(left, actions);
-    card.addEventListener('click', () => {
-      inspectPartId = part.id;
-      els.selectInspectPart.value = part.id;
+    card.addEventListener('click', (e) => {
+      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        togglePartInMultiSelection(part.id);
+        return;
+      }
+      setInspectSinglePart(part.id, { syncSelection: true });
       setMode('part', true);
     });
     els.printablePartsList.appendChild(card);
@@ -1911,11 +2591,144 @@ function setInfoBannerTitle(text, copyablePartName = '') {
   }
 }
 
-function updateInfoBanner(part) {
+function renderBannerSelectionChips({ mode = 'selection', items = [], focusedIds = new Set() } = {}) {
+  const container = els.infoBannerSelectionList;
+  if (!container) return;
+  container.innerHTML = '';
+
+  if (!items || items.length === 0) {
+    container.classList.add('hidden');
+    return;
+  }
+
+  items.forEach(entry => {
+    const part = entry.part;
+    if (!part) return;
+    const isFocused = focusedIds.has(part.id);
+
+    const chip = document.createElement('div');
+    chip.className = isFocused
+      ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-500/20 border border-cyan-400/60 text-cyan-100 text-[10px] max-w-[230px] transition'
+      : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950/80 hover:bg-slate-800/90 border border-slate-700/80 text-slate-200 text-[10px] max-w-[230px] transition';
+
+    const dot = document.createElement('span');
+    dot.className = 'w-2 h-2 rounded-full shrink-0 border border-white/25';
+    dot.dataset.partSwatchId = part.id;
+    dot.style.backgroundColor = hexIntToCss(getResolvedPartColor(part));
+
+    const nameBtn = document.createElement('button');
+    nameBtn.type = 'button';
+    nameBtn.className = 'truncate font-medium hover:text-sky-300 transition text-left';
+    nameBtn.textContent = part.name;
+
+    if (mode === 'plate') {
+      nameBtn.title = `${part.name} — Click to highlight on bed`;
+      nameBtn.addEventListener('click', () => {
+        if (customPlateFocusIds.length === 1 && customPlateFocusIds[0] === part.id) {
+          customPlateFocusIds = [];
+        } else {
+          customPlateFocusIds = [part.id];
+        }
+        viewport.setSelectedParts(customPlateFocusIds, customPlateFocusIds[0] || null);
+        updateSelectionInfoBanner();
+      });
+    } else {
+      nameBtn.title = `${part.name} — Click to copy name`;
+      nameBtn.addEventListener('click', () => copyPartName(part.name));
+    }
+
+    chip.append(dot, nameBtn);
+
+    if (!part.printable) {
+      const refTag = document.createElement('span');
+      refTag.className = 'px-1 rounded bg-slate-800 text-slate-400 font-mono text-[8px] uppercase shrink-0';
+      refTag.textContent = 'Ref';
+      chip.appendChild(refTag);
+    }
+
+    if (mode === 'plate') {
+      const qty = Math.max(1, Math.round(entry.qty || 1));
+      const qtyWrap = document.createElement('span');
+      qtyWrap.className = 'inline-flex items-center gap-0.5 ml-0.5 pl-1 border-l border-slate-700/80 shrink-0';
+
+      const minusBtn = document.createElement('button');
+      minusBtn.type = 'button';
+      minusBtn.title = qty > 1 ? 'Decrease copies on plate' : 'Remove from plate';
+      minusBtn.className = 'w-3.5 h-3.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center font-mono text-[10px] leading-none transition';
+      minusBtn.textContent = '−';
+      minusBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        adjustCustomPlatePartQty(part.id, -1);
+      });
+
+      const qtyLbl = document.createElement('span');
+      qtyLbl.className = 'font-mono text-[9px] text-cyan-300 px-0.5 tabular-nums';
+      qtyLbl.textContent = `${qty}×`;
+
+      const plusBtn = document.createElement('button');
+      plusBtn.type = 'button';
+      plusBtn.title = 'Add another copy to custom plate';
+      plusBtn.className = 'w-3.5 h-3.5 rounded bg-slate-800 hover:bg-emerald-600/50 text-emerald-300 hover:text-white flex items-center justify-center font-mono text-[10px] leading-none transition';
+      plusBtn.textContent = '+';
+      plusBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        adjustCustomPlatePartQty(part.id, +1);
+      });
+
+      qtyWrap.append(minusBtn, qtyLbl, plusBtn);
+      chip.appendChild(qtyWrap);
+    }
+
+    const canRemove = mode !== 'plate' || inspectPartItems.length > 1 || (entry.qty || 1) > 1;
+    if (canRemove) {
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.title = mode === 'plate' ? `Remove ${part.name} from custom plate` : `Deselect ${part.name}`;
+      rmBtn.className = 'ml-0.5 w-3.5 h-3.5 rounded hover:bg-rose-500/30 text-slate-400 hover:text-rose-200 flex items-center justify-center text-[9px] leading-none shrink-0 transition';
+      rmBtn.textContent = '✕';
+      rmBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (mode === 'plate') {
+          removePartFromCustomPlate(part.id, { refit: true });
+        } else {
+          removePartFromActiveSelection(part.id);
+        }
+      });
+      chip.appendChild(rmBtn);
+    }
+
+    container.appendChild(chip);
+  });
+
+  container.classList.remove('hidden');
+}
+
+function showBannerLayerBadgeIfApplicable(targetPartId = null) {
+  const showLayerBadge =
+    (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'guide' || isKitMiniAssemblyActive()) &&
+    lastPickMeta &&
+    Array.isArray(lastPickMeta.hitStack) &&
+    lastPickMeta.hitStack.length > 1 &&
+    lastPickMeta.layerIndex >= 0 &&
+    (!targetPartId || lastPickMeta.hitStack[lastPickMeta.layerIndex] === targetPartId);
+
+  if (showLayerBadge) {
+    els.infoBannerLayer.textContent = `Layer ${lastPickMeta.layerIndex + 1}/${lastPickMeta.hitStack.length}`;
+    els.infoBannerLayer.classList.remove('hidden');
+  } else {
+    els.infoBannerLayer.classList.add('hidden');
+  }
+}
+
+function updateInfoBanner(part, { keepSelectionList = false } = {}) {
   if (!part) {
     setInfoBannerTitle('', '');
     els.infoBanner.classList.add('hidden');
     els.infoBannerLayer.classList.add('hidden');
+    if (els.infoBannerSelectionList) {
+      els.infoBannerSelectionList.classList.add('hidden');
+      els.infoBannerSelectionList.innerHTML = '';
+    }
     els.infoBannerActions.classList.add('hidden');
     els.infoBannerLinks.classList.add('hidden');
     els.infoBannerLinks.innerHTML = '';
@@ -1932,23 +2745,14 @@ function updateInfoBanner(part) {
     : `${b.sizeX.toFixed(1)} × ${b.sizeY.toFixed(1)} × ${b.sizeZ.toFixed(1)} mm`;
   els.infoBannerNote.textContent = part.printOrientationNote || (part.printable ? 'Print flat on Z=0.' : 'Excluded automatically from Print Bed & STL/ZIP exports.');
 
-  // Show layered click-through depth badge when multiple overlapping layers were under the click ray
-  const showLayerBadge =
-    (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'guide' || isKitMiniAssemblyActive()) &&
-    lastPickMeta &&
-    Array.isArray(lastPickMeta.hitStack) &&
-    lastPickMeta.hitStack.length > 1 &&
-    lastPickMeta.layerIndex >= 0 &&
-    lastPickMeta.hitStack[lastPickMeta.layerIndex] === part.id;
+  showBannerLayerBadgeIfApplicable(part.id);
 
-  if (showLayerBadge) {
-    els.infoBannerLayer.textContent = `Layer ${lastPickMeta.layerIndex + 1}/${lastPickMeta.hitStack.length}`;
-    els.infoBannerLayer.classList.remove('hidden');
-  } else {
-    els.infoBannerLayer.classList.add('hidden');
+  if (!keepSelectionList && els.infoBannerSelectionList) {
+    els.infoBannerSelectionList.classList.add('hidden');
+    els.infoBannerSelectionList.innerHTML = '';
   }
 
-  updateSelectedPartActionBar(part);
+  updateSelectedPartActionBar([part]);
 
   // Optional clickable Part Inspector links for calibration gauge boards
   const related = part.meta?.relatedParts;
@@ -1984,8 +2788,7 @@ function updateInfoBanner(part) {
           const gParts = assembly?.gauge?.parts || [];
           const idx = gParts.findIndex(gp => gp.id === part.id);
           returnToGaugeBoardIndex = idx >= 0 ? idx : activeGaugeBoardIndex;
-          inspectPartId = rp.id;
-          els.selectInspectPart.value = rp.id;
+          setInspectSinglePart(rp.id, { syncSelection: true });
           setMode('part', true);
         });
         grid.appendChild(btn);
@@ -2001,6 +2804,173 @@ function updateInfoBanner(part) {
     els.infoBannerLinks.innerHTML = '';
   }
 
+  els.infoBanner.classList.remove('hidden');
+}
+
+function updateSelectionInfoBanner() {
+  if (!assembly) {
+    updateInfoBanner(null);
+    return;
+  }
+
+  if (currentMode === 'part') {
+    if (isCustomPlateActive() && activeCustomPlate) {
+      const plateItems = inspectPartItems
+        .map(it => ({ part: getPartById(it.id), qty: it.qty }))
+        .filter(it => Boolean(it.part));
+      const focusedSet = new Set(customPlateFocusIds);
+      const focusedParts = customPlateFocusIds.map(getPartById).filter(Boolean);
+      const totalCopies = getTotalInspectCopies();
+      const bb = activeCustomPlate.bounds;
+      const fits = activeCustomPlate.fitsBed;
+
+      els.infoBannerLinks.classList.add('hidden');
+      els.infoBannerLinks.innerHTML = '';
+      els.infoBannerLayer.classList.add('hidden');
+
+      if (focusedParts.length === 1) {
+        const fp = focusedParts[0];
+        const b = fp.bounds;
+        setInfoBannerTitle(fp.name, fp.name);
+        const matTag = fp.meta?.filament || fp.meta?.material || '';
+        els.infoBannerDims.textContent = matTag
+          ? `${b.sizeX.toFixed(1)} × ${b.sizeY.toFixed(1)} × ${b.sizeZ.toFixed(1)} mm • ${matTag}`
+          : `${b.sizeX.toFixed(1)} × ${b.sizeY.toFixed(1)} × ${b.sizeZ.toFixed(1)} mm`;
+        els.infoBannerNote.textContent = fp.printOrientationNote || 'Print flat on Z=0.';
+      } else if (focusedParts.length > 1) {
+        setInfoBannerTitle(`${focusedParts.length} Parts Focused on Custom Plate`, '');
+        els.infoBannerDims.textContent = `${bb.sizeX.toFixed(1)} × ${bb.sizeY.toFixed(1)} × ${bb.sizeZ.toFixed(1)} mm`;
+        els.infoBannerNote.textContent = 'Adjust copies or remove parts below, or click Download Plate STL to export the packed plate.';
+      } else {
+        setInfoBannerTitle(
+          `Custom Print Plate — ${plateItems.length} ${plateItems.length === 1 ? 'Part' : 'Parts'} (${totalCopies} pcs)`,
+          ''
+        );
+        els.infoBannerDims.textContent = `${bb.sizeX.toFixed(1)} × ${bb.sizeY.toFixed(1)} × ${bb.sizeZ.toFixed(1)} mm • ${fits ? 'Fits Bed' : 'Overflow'}`;
+        els.infoBannerNote.textContent = `Auto-packed flat on Z=0 (${activeCustomPlate.minGap.toFixed(1)} mm min gap). Click any part on the bed to inspect, adjust copies below, or click Download Plate STL.`;
+      }
+
+      renderBannerSelectionChips({ mode: 'plate', items: plateItems, focusedIds: focusedSet });
+      updateSelectedPartActionBar(focusedParts.length > 0 ? focusedParts : plateItems.map(it => it.part));
+      els.infoBanner.classList.remove('hidden');
+      return;
+    }
+
+    const p = getPartById(inspectPartId);
+    updateInfoBanner(p);
+    return;
+  }
+
+  if (currentMode === 'gauge') {
+    const allGaugeParts = assembly.gauge?.parts || [];
+    const miniKit = getActiveMiniAssemblyKit();
+    const useMiniKit3D = Boolean(miniKit && (kitViewMode === 'assembled' || kitViewMode === 'exploded'));
+
+    if (useMiniKit3D) {
+      const subParts = selectedKitSubPartIds
+        .map(id => miniKit.meta.miniAssembly.find(p => p.id === id))
+        .filter(Boolean);
+      if (subParts.length === 0) {
+        updateInfoBanner(miniKit);
+      } else if (subParts.length === 1) {
+        updateInfoBanner(subParts[0]);
+      } else {
+        setInfoBannerTitle(`${subParts.length} Kit Sub-Parts Selected`, '');
+        els.infoBannerDims.textContent = miniKit.name;
+        els.infoBannerNote.textContent = 'Shift/Ctrl+click to add, remove, or click through overlapping kit layers.';
+        showBannerLayerBadgeIfApplicable();
+        renderBannerSelectionChips({ mode: 'selection', items: subParts.map(part => ({ part })) });
+        els.infoBannerActions.classList.add('hidden');
+        els.infoBannerLinks.classList.add('hidden');
+        els.infoBannerLinks.innerHTML = '';
+        els.infoBanner.classList.remove('hidden');
+      }
+      return;
+    }
+
+    const multi = allGaugeParts.length > 1;
+    const selectedBoards = selectedGaugePartIds
+      .map(id => allGaugeParts.find(p => p.id === id))
+      .filter(Boolean);
+
+    if (multi && activeGaugeBoardIndex < 0 && selectedBoards.length > 1) {
+      setInfoBannerTitle(`${selectedBoards.length} Calibration Boards / Kits Selected`, '');
+      els.infoBannerDims.textContent = 'Ready to pack into 1 STL plate';
+      els.infoBannerNote.textContent = 'Shift/Ctrl+click additional boards in the gallery, or click Download to pack all selected boards flat on Z=0 into one STL.';
+      els.infoBannerLayer.classList.add('hidden');
+      renderBannerSelectionChips({ mode: 'selection', items: selectedBoards.map(part => ({ part })) });
+      els.infoBannerActions.classList.add('hidden');
+      els.infoBannerLinks.classList.add('hidden');
+      els.infoBannerLinks.innerHTML = '';
+      els.infoBanner.classList.remove('hidden');
+      return;
+    }
+
+    const activeG = getActiveGaugePart();
+    if (!multi || activeGaugeBoardIndex >= 0 || selectedGaugePartId) {
+      updateInfoBanner(activeG);
+    } else if (activeGaugeBoardIndex === -2) {
+      const testCount = allGaugeParts.filter(gp => gp.meta?.boardGroup === 'structural').length;
+      setInfoBannerTitle(`${testCount} Printable Structural Test Sections`);
+      els.infoBannerDims.textContent = 'Click any test kit or Shift/Ctrl+click multiple';
+      els.infoBannerNote.textContent = 'Compact Z=0 support-free sub-assembly kits (~20–40 min each) that physically prove double-shear rigidity, P5 & GT2 belt tensioners, D-flat drive lock, pinch guides, throat kerf, and portal base clamping before printing the full machine.';
+      els.infoBannerLayer.classList.add('hidden');
+      if (els.infoBannerSelectionList) {
+        els.infoBannerSelectionList.classList.add('hidden');
+        els.infoBannerSelectionList.innerHTML = '';
+      }
+      els.infoBannerActions.classList.add('hidden');
+      els.infoBannerLinks.classList.add('hidden');
+      els.infoBannerLinks.innerHTML = '';
+      els.infoBanner.classList.remove('hidden');
+    } else {
+      const hasStruct = allGaugeParts.some(gp => gp.meta?.boardGroup === 'structural');
+      setInfoBannerTitle(hasStruct
+        ? `${allGaugeParts.length} Calibration Boards & Structural Test Kits`
+        : `${allGaugeParts.length} Standalone Multi-Step Calibration Boards`);
+      els.infoBannerDims.textContent = 'Click any board or Shift/Ctrl+click multiple';
+      els.infoBannerNote.textContent = hasStruct
+        ? 'Top rows = multi-step tolerance gauges & mock blade; bottom rows = structural sub-assembly test kits. Select one or Shift/Ctrl+click several to pack & download STL with versioned filename + optional 3D spec tag.'
+        : 'Each board is an independent, reusable Z=0 print-ready tolerance gauge STL. Select any board (or Shift/Ctrl+click multiple) to pack & download.';
+      els.infoBannerLayer.classList.add('hidden');
+      if (els.infoBannerSelectionList) {
+        els.infoBannerSelectionList.classList.add('hidden');
+        els.infoBannerSelectionList.innerHTML = '';
+      }
+      els.infoBannerActions.classList.add('hidden');
+      els.infoBannerLinks.classList.add('hidden');
+      els.infoBannerLinks.innerHTML = '';
+      els.infoBanner.classList.remove('hidden');
+    }
+    return;
+  }
+
+  // Assembled / Exploded / Bed / Guide multi-selection banner
+  const selParts = selectedPartIds.map(getPartById).filter(Boolean);
+  if (selParts.length === 0) {
+    updateInfoBanner(null);
+    return;
+  }
+  if (selParts.length === 1) {
+    updateInfoBanner(selParts[0]);
+    return;
+  }
+
+  const printableCount = selParts.filter(p => p.printable).length;
+  const refCount = selParts.length - printableCount;
+  setInfoBannerTitle(`${selParts.length} Parts Selected`, '');
+  els.infoBannerDims.textContent = refCount > 0
+    ? `${printableCount} printable • ${refCount} ref HW`
+    : `${printableCount} printable STLs`;
+  els.infoBannerNote.textContent = printableCount > 1
+    ? 'Hold Shift/Ctrl + click to add, remove, or click through layers. Open Custom Plate to pack & export these parts together.'
+    : 'Hold Shift/Ctrl + click to add, remove, or click through overlapping layers.';
+
+  showBannerLayerBadgeIfApplicable();
+  renderBannerSelectionChips({ mode: 'selection', items: selParts.map(part => ({ part })) });
+  updateSelectedPartActionBar(selParts);
+  els.infoBannerLinks.classList.add('hidden');
+  els.infoBannerLinks.innerHTML = '';
   els.infoBanner.classList.remove('hidden');
 }
 
@@ -2107,6 +3077,7 @@ function renderCurrentView(refitCamera = false, { animateGuideCamera = false, sk
       mode: currentMode,
       parts: assembly.parts,
       packedBed: activePlate,
+      inspectPackedPlate: currentMode === 'part' ? activeCustomPlate : null,
       gaugeParts: visibleGaugeParts,
       inspectPartId,
       bedSize,
@@ -2119,47 +3090,7 @@ function renderCurrentView(refitCamera = false, { animateGuideCamera = false, sk
     });
   }
 
-  if (currentMode === 'part') {
-    const p = assembly.parts.find(x => x.id === inspectPartId);
-    updateInfoBanner(p);
-  } else if (currentMode === 'gauge') {
-    const multi = allGaugeParts.length > 1;
-    const activeG = getActiveGaugePart();
-    if (useMiniKit3D) {
-      const subHit = selectedKitSubPartId
-        ? miniKit.meta.miniAssembly.find(p => p.id === selectedKitSubPartId)
-        : null;
-      updateInfoBanner(subHit || miniKit);
-    } else if (!multi || activeGaugeBoardIndex >= 0 || selectedGaugePartId) {
-      updateInfoBanner(activeG);
-    } else if (activeGaugeBoardIndex === -2) {
-      const testCount = visibleGaugeParts.length;
-      setInfoBannerTitle(`${testCount} Printable Structural Test Sections`);
-      els.infoBannerDims.textContent = 'Click any test kit or use tabs above';
-      els.infoBannerNote.textContent = 'Compact Z=0 support-free sub-assembly kits (~20–40 min each) that physically prove double-shear rigidity, P5 & GT2 belt tensioners, D-flat drive lock, pinch guides, throat kerf, and portal base clamping before printing the full machine.';
-      els.infoBannerLayer.classList.add('hidden');
-      els.infoBannerActions.classList.add('hidden');
-      els.infoBannerLinks.classList.add('hidden');
-      els.infoBannerLinks.innerHTML = '';
-      els.infoBanner.classList.remove('hidden');
-    } else {
-      const hasStruct = allGaugeParts.some(gp => gp.meta?.boardGroup === 'structural');
-      setInfoBannerTitle(hasStruct
-        ? `${allGaugeParts.length} Calibration Boards & Structural Test Kits`
-        : `${allGaugeParts.length} Standalone Multi-Step Calibration Boards`);
-      els.infoBannerDims.textContent = 'Click any board or use tabs above';
-      els.infoBannerNote.textContent = hasStruct
-        ? 'Top rows = multi-step tolerance gauges & mock blade; bottom rows = structural sub-assembly test kits. Select any item to see linked parts and download STL with versioned filename + optional 3D spec tag.'
-        : 'Each board is an independent, reusable Z=0 print-ready tolerance gauge STL. Select any board to see which parts it calibrates and download individually.';
-      els.infoBannerLayer.classList.add('hidden');
-      els.infoBannerActions.classList.add('hidden');
-      els.infoBannerLinks.classList.add('hidden');
-      els.infoBannerLinks.innerHTML = '';
-      els.infoBanner.classList.remove('hidden');
-    }
-  } else if (!viewport.selectedPartId) {
-    els.infoBanner.classList.add('hidden');
-  }
+  updateSelectionInfoBanner();
 }
 
 function syncModeChrome(mode) {
@@ -2220,7 +3151,6 @@ function setMode(mode, refitCamera = true) {
     guideSpinActive = false;
     viewport.stopGuideSequence();
   }
-  viewport.selectedPartId = mode === 'part' ? inspectPartId : null;
   viewport.resetClickThrough();
 
   syncModeChrome(mode);
@@ -2229,22 +3159,39 @@ function setMode(mode, refitCamera = true) {
     if (assembly && activePlateIndex >= assembly.packedPlates.plateCount) {
       activePlateIndex = 0;
     }
+    viewport.setSelectedParts(selectedPartIds);
     updatePlateButtons();
   } else if (mode === 'part') {
+    recomputeCustomPlate();
     if (inspectDropdownDirty) syncInspectPartDropdown();
-    els.selectInspectPart.value = inspectPartId || '';
+    else updateInspectControls();
+    viewport.setSelectedParts(isCustomPlateActive() ? customPlateFocusIds : (inspectPartId ? [inspectPartId] : []));
   } else if (mode === 'guide') {
     if (!activeGuide) rebuildActiveGuide();
     setRightSidebarTab('guide', { syncMode: false });
     guideProgressPct = 0;
+    viewport.setSelectedParts(selectedPartIds);
     renderGuidePanel();
-  } else if (activeRightTab === 'guide') {
+  } else if (mode === 'gauge') {
+    const miniKit = getActiveMiniAssemblyKit();
+    const useMiniKit3D = Boolean(miniKit && (kitViewMode === 'assembled' || kitViewMode === 'exploded'));
+    viewport.setSelectedParts(useMiniKit3D ? selectedKitSubPartIds : selectedGaugePartIds);
+  } else {
+    viewport.setSelectedParts(selectedPartIds);
+    if (activeRightTab === 'guide') {
+      setRightSidebarTab('design', { syncMode: false });
+    }
+  }
+
+  if (mode !== 'guide' && activeRightTab === 'guide') {
     setRightSidebarTab(mode === 'part' ? 'parts' : 'design', { syncMode: false });
   }
 
   updateGaugeControls();
+  updateBottomPlateButtonLabel();
   updatePieceOverridesUI();
   syncPartSearchUI();
+  markPartsBomDirty();
   renderCurrentView(refitCamera, {
     animateGuideCamera: false,
     skipGuideCameraFit: mode === 'guide'
@@ -2252,7 +3199,7 @@ function setMode(mode, refitCamera = true) {
 
   if (mode === 'guide') {
     playCurrentStepSequence({ rotateCamera: true });
-  } else if (mode === 'part') {
+  } else if (mode === 'part' && !isCustomPlateActive()) {
     els.selectInspectPart.focus({ preventScroll: true });
   }
 }
@@ -2355,7 +3302,8 @@ els.kitViewTabs.forEach(btn => {
     }
     kitViewMode = nextView;
     selectedKitSubPartId = null;
-    viewport.selectedPartId = nextView === 'plate' ? selectedGaugePartId : null;
+    selectedKitSubPartIds = [];
+    viewport.setSelectedParts(nextView === 'plate' ? selectedGaugePartIds : []);
     viewport.resetClickThrough();
     updateGaugeControls();
     renderCurrentView(true);
@@ -2392,19 +3340,32 @@ els.btnWireframe.addEventListener('click', () => {
   viewport.setWireframe(nextWire);
 });
 
-// Piece Visibility, Custom Color, Hidden List, Undo & Reset All Wiring
+// Piece Visibility, Custom Color, Multi-Select Inspect/Clear, Hidden List, Undo & Reset All Wiring
+els.btnInspectSelected?.addEventListener('click', () => {
+  const printableSel = selectedPartIds
+    .map(getPartById)
+    .filter(p => p && p.printable);
+  if (printableSel.length === 0) return;
+  syncInspectFromSelection(printableSel.map(p => p.id));
+  setMode('part', true);
+});
+
+els.btnClearSelection?.addEventListener('click', () => {
+  clearActiveSelection();
+});
+
 els.btnHideSelected.addEventListener('click', () => {
-  const part = getActiveEditablePart();
-  if (!part) return;
+  const parts = getActiveEditableParts();
+  if (parts.length === 0) return;
   if (currentMode === 'assembled' || currentMode === 'exploded') {
-    hidePart(part.id);
+    hideParts(parts.map(p => p.id));
   }
 });
 
 els.inputPartColor.addEventListener('input', () => {
-  const part = getActiveEditablePart();
-  if (!part) return;
-  applyPartColor(part.id, cssHexToInt(els.inputPartColor.value), { live: true });
+  const parts = getActiveEditableParts();
+  if (parts.length === 0) return;
+  applyPartsColor(parts.map(p => p.id), cssHexToInt(els.inputPartColor.value), { live: true });
 });
 
 els.inputPartColor.addEventListener('change', () => {
@@ -2412,9 +3373,9 @@ els.inputPartColor.addEventListener('change', () => {
 });
 
 els.btnResetPartColor.addEventListener('click', () => {
-  const part = getActiveEditablePart();
-  if (!part) return;
-  resetSinglePartColor(part.id);
+  const parts = getActiveEditableParts();
+  if (parts.length === 0) return;
+  resetPartsColor(parts.map(p => p.id));
 });
 
 els.btnToggleHiddenParts.addEventListener('click', () => {
@@ -2546,6 +3507,33 @@ function renderPartSearchDropdown() {
       actions.appendChild(btnAllMatches);
     }
 
+    if (!partSearchIsolatedId && filter.matches.length > 1) {
+      const btnSelectAll = document.createElement('button');
+      btnSelectAll.type = 'button';
+      btnSelectAll.title = 'Select all matching parts (ready for Custom Print Plate)';
+      btnSelectAll.className = 'px-1.5 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 border border-cyan-400/40 font-semibold transition';
+      btnSelectAll.textContent = `Select All (${filter.matches.length})`;
+      btnSelectAll.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        const stCur = getActiveDisplayState();
+        const matchIds = filter.matches
+          .filter(p => !stCur.hiddenPartIds.has(p.id))
+          .map(p => p.id);
+        if (matchIds.length > 0) {
+          selectedPartIds = matchIds;
+          lastPickMeta = null;
+          viewport.resetClickThrough();
+          viewport.setSelectedParts(selectedPartIds);
+          syncInspectFromSelection(selectedPartIds);
+          updateSelectionInfoBanner();
+          markPartsBomDirty();
+          closePartSearchDropdown();
+          showToast(`Selected ${matchIds.length} matching parts`);
+        }
+      });
+      actions.appendChild(btnSelectAll);
+    }
+
     const btnClear = document.createElement('button');
     btnClear.type = 'button';
     btnClear.className = 'px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold transition';
@@ -2573,9 +3561,10 @@ function renderPartSearchDropdown() {
     partSearchHighlightIdx = filter.matches.length - 1;
   }
 
+  const selectedSet = new Set(selectedPartIds);
   filter.matches.forEach((part, idx) => {
     const isIsolated = partSearchIsolatedId === part.id;
-    const isSelected = viewport.selectedPartId === part.id;
+    const isSelected = selectedSet.has(part.id);
     const isHighlighted = idx === partSearchHighlightIdx;
     const isManuallyHidden = st.hiddenPartIds.has(part.id);
 
@@ -2583,6 +3572,7 @@ function renderPartSearchDropdown() {
     row.type = 'button';
     row.role = 'option';
     row.dataset.partId = part.id;
+    row.title = 'Click to isolate • Shift/Ctrl+click to toggle in multi-selection';
     row.className = [
       'w-full text-left px-2.5 py-1.5 flex items-center gap-2 transition',
       isHighlighted
@@ -2610,6 +3600,12 @@ function renderPartSearchDropdown() {
     textWrap.append(title, sub);
     row.append(dot, textWrap);
 
+    if (isSelected) {
+      const selTag = document.createElement('span');
+      selTag.className = 'px-1 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 font-mono text-[8px] uppercase shrink-0';
+      selTag.textContent = '✓';
+      row.appendChild(selTag);
+    }
     if (!part.printable) {
       const hwTag = document.createElement('span');
       hwTag.className = 'px-1 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 font-mono text-[8px] uppercase shrink-0';
@@ -2625,6 +3621,11 @@ function renderPartSearchDropdown() {
 
     row.addEventListener('mousedown', (e) => {
       e.preventDefault();
+      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+        togglePartInMultiSelection(part.id);
+        renderPartSearchDropdown();
+        return;
+      }
       selectPartFromSearch(part.id);
     });
 
@@ -2680,21 +3681,24 @@ function applyPartSearchFilter({ selectSingle = false } = {}) {
     if (partSearchIsolatedId) {
       const p = getPartById(partSearchIsolatedId);
       if (p) {
-        if (p.printable) inspectPartId = p.id;
-        viewport.setSelectedPart(p.id);
+        selectedPartIds = [p.id];
+        if (p.printable) syncInspectFromSelection([p.id]);
+        viewport.setSelectedParts(selectedPartIds, p.id);
         lastPickMeta = null;
-        updateInfoBanner(p);
+        updateSelectionInfoBanner();
       }
     } else if (selectSingle && filter.matches.length === 1) {
       const p = filter.matches[0];
-      if (p.printable) inspectPartId = p.id;
-      viewport.setSelectedPart(p.id);
+      selectedPartIds = [p.id];
+      if (p.printable) syncInspectFromSelection([p.id]);
+      viewport.setSelectedParts(selectedPartIds, p.id);
       lastPickMeta = null;
-      updateInfoBanner(p);
-    } else if (filter.matchedIds && viewport.selectedPartId && !filter.matchedIds.has(viewport.selectedPartId)) {
-      viewport.setSelectedPart(null);
+      updateSelectionInfoBanner();
+    } else if (filter.matchedIds && selectedPartIds.some(id => !filter.matchedIds.has(id))) {
+      selectedPartIds = selectedPartIds.filter(id => filter.matchedIds.has(id));
+      viewport.setSelectedParts(selectedPartIds);
       lastPickMeta = null;
-      updateInfoBanner(null);
+      updateSelectionInfoBanner();
     }
   }
   syncPartSearchUI();
@@ -2836,9 +3840,9 @@ window.addEventListener('keydown', (e) => {
       els.inputPartSearch.select();
     }
   } else if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'h') {
-    if ((currentMode === 'assembled' || currentMode === 'exploded') && viewport.selectedPartId) {
+    if ((currentMode === 'assembled' || currentMode === 'exploded') && selectedPartIds.length > 0) {
       e.preventDefault();
-      hidePart(viewport.selectedPartId);
+      hideParts(selectedPartIds);
     }
   } else if (e.key === 'Escape') {
     if (partSearchDropdownOpen) {
@@ -2847,12 +3851,18 @@ window.addEventListener('keydown', (e) => {
     } else if (partSearchQuery || partSearchIsolatedId) {
       e.preventDefault();
       clearPartSearch();
-    } else if ((currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') && viewport.selectedPartId) {
+    } else if (currentMode === 'part' && customPlateFocusIds.length > 0) {
       e.preventDefault();
-      viewport.setSelectedPart(null);
-      lastPickMeta = null;
-      viewport.resetClickThrough();
-      updateInfoBanner(null);
+      clearActiveSelection();
+    } else if (
+      (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') &&
+      selectedPartIds.length > 0
+    ) {
+      e.preventDefault();
+      clearActiveSelection();
+    } else if (currentMode === 'gauge' && (selectedGaugePartIds.length > 0 || selectedKitSubPartIds.length > 0)) {
+      e.preventDefault();
+      clearActiveSelection();
     }
   }
 });
@@ -2874,6 +3884,7 @@ els.btnBackToGauge.addEventListener('click', () => {
     activeGaugeBoardIndex = returnToGaugeBoardIndex;
     const gPart = assembly?.gauge?.parts?.[activeGaugeBoardIndex];
     selectedGaugePartId = gPart ? gPart.id : null;
+    selectedGaugePartIds = gPart ? [gPart.id] : [];
   }
   returnToGaugeBoardIndex = null;
   updateGaugeControls();
@@ -2881,20 +3892,42 @@ els.btnBackToGauge.addEventListener('click', () => {
 });
 
 function stepInspectPart(delta) {
+  if (isCustomPlateActive()) return;
   const opts = els.selectInspectPart.options;
   if (!opts || opts.length === 0) return;
   const curIdx = Math.max(0, els.selectInspectPart.selectedIndex);
   const nextIdx = (curIdx + delta + opts.length) % opts.length;
   els.selectInspectPart.selectedIndex = nextIdx;
-  inspectPartId = els.selectInspectPart.value;
-  viewport.selectedPartId = inspectPartId;
+  setInspectSinglePart(els.selectInspectPart.value, { syncSelection: true });
+  viewport.setSelectedPart(inspectPartId);
   renderCurrentView(true);
 }
 
 els.selectInspectPart.addEventListener('change', () => {
-  inspectPartId = els.selectInspectPart.value;
-  viewport.selectedPartId = inspectPartId;
+  setInspectSinglePart(els.selectInspectPart.value, { syncSelection: true });
+  viewport.setSelectedPart(inspectPartId);
   renderCurrentView(true);
+});
+
+els.selectAddInspectPart?.addEventListener('change', () => {
+  const chosenId = els.selectAddInspectPart.value;
+  els.selectAddInspectPart.value = '';
+  if (!chosenId) return;
+  const part = getPartById(chosenId);
+  if (!part) return;
+  addPartToCustomPlate(chosenId, { incrementIfPresent: true, refit: true });
+  const item = inspectPartItems.find(it => it.id === chosenId);
+  const qtyText = item && item.qty > 1 ? ` (${item.qty}×)` : '';
+  showToast(`Added "${part.name}"${qtyText} to custom plate (${getTotalInspectCopies()} pcs)`);
+});
+
+els.btnClearCustomPlate?.addEventListener('click', () => {
+  const keepId = customPlateFocusIds[0] || inspectPartItems[0]?.id || assembly?.printableParts?.[0]?.id;
+  setInspectSinglePart(keepId, { syncSelection: true });
+  viewport.setSelectedPart(inspectPartId);
+  markPartsBomDirty();
+  renderCurrentView(true);
+  showToast('Reset Part Inspector to single part');
 });
 
 els.selectInspectPart.addEventListener('keydown', (e) => {
@@ -2908,7 +3941,7 @@ els.selectInspectPart.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (currentMode !== 'part') return;
+  if (currentMode !== 'part' || isCustomPlateActive()) return;
   const tag = (document.activeElement?.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
   if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
@@ -2920,19 +3953,48 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-els.btnDownloadInspectStl.addEventListener('click', () => {
+function downloadInspectOrCustomPlateStl() {
   if (!activeProject || !assembly) return;
-  const part = assembly.parts.find(p => p.id === inspectPartId);
-  if (!part) return;
   const prefix = activeProject.exportConfig?.stlHeaderPrefix || activeProject.shortName;
   const specMesh = embedSpecTagInStl ? getActiveSpecTagPart()?.mesh : null;
+
+  if (isCustomPlateActive()) {
+    recomputeCustomPlate();
+    if (!activeCustomPlate || activeCustomPlate.partCount === 0) return;
+    const totalCopies = getTotalInspectCopies();
+    const singleUnique = inspectPartItems.length === 1 ? getPartById(inspectPartItems[0].id) : null;
+    const res = exportPackedPlateStl(activeCustomPlate, {
+      stlHeader: buildExportStlHeader(
+        prefix,
+        `Custom Plate (${totalCopies} pcs)`,
+        activeProject,
+        stateParams
+      ),
+      buildFilename: (bb) => {
+        const sizeTag = `${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm`;
+        const base = singleUnique
+          ? `${(singleUnique.filename || singleUnique.id).replace(/\.stl$/i, '')}_${totalCopies}x_plate_${sizeTag}.stl`
+          : `${activeProject.id}_custom_plate_${totalCopies}pcs_${sizeTag}.stl`;
+        return decorateFilename(base, activeProject, stateParams);
+      },
+      specTagMesh: specMesh
+    });
+    const fitNote = res.fitsBed ? '' : ' — exceeds configured bed';
+    showToast(`Downloaded ${res.filename}${res.hasSpecTag ? ' + Spec Tag' : ''} (${res.count} pcs, ${(res.bytes / 1024).toFixed(0)} KB${fitNote})`);
+    return;
+  }
+
+  const part = assembly.parts.find(p => p.id === inspectPartId);
+  if (!part) return;
   const res = exportSinglePartStl(part, prefix, {
     filenameOverride: decorateFilename(part.filename || `${part.id}.stl`, activeProject, stateParams),
     headerOverride: buildExportStlHeader(prefix, part.name, activeProject, stateParams),
     specTagMesh: specMesh
   });
   showToast(`Downloaded ${res.filename}${res.hasSpecTag ? ' + Spec Tag' : ''} (${(res.bytes / 1024).toFixed(1)} KB)`);
-});
+}
+
+els.btnDownloadInspectStl.addEventListener('click', downloadInspectOrCustomPlateStl);
 
 // Right Sidebar Tabs
 function setRightSidebarTab(tab, { syncMode = true } = {}) {
@@ -3133,10 +4195,11 @@ function goToGuideStep(nextIdx, { playAnim = true, animateCam = true } = {}) {
   prog.stepIndex = clamped;
   persistGuideProgress();
 
+  selectedPartIds = [];
   viewport.setHoveredParts([]);
-  viewport.setSelectedPart(null);
+  viewport.setSelectedParts([]);
   lastPickMeta = null;
-  updateInfoBanner(null);
+  updateSelectionInfoBanner();
 
   const step = getActiveGuideStep();
   if (!step?.spinDemo) {
@@ -3611,8 +4674,11 @@ function renderGuidePanel() {
       inspectBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         returnToGuideStepIndex = step.index;
-        inspectPartId = part.id;
-        els.selectInspectPart.value = inspectPartId;
+        if (e.shiftKey || e.ctrlKey || e.metaKey) {
+          addPartToCustomPlate(part.id, { incrementIfPresent: false, refit: true });
+        } else {
+          setInspectSinglePart(part.id, { syncSelection: true });
+        }
         setMode('part', true);
         closeMobileDrawers();
       });
@@ -3624,10 +4690,17 @@ function renderGuidePanel() {
       row.addEventListener('mouseleave', () => {
         if (currentMode === 'guide') viewport.setHoveredParts([]);
       });
-      row.addEventListener('click', () => {
+      row.addEventListener('click', (e) => {
         if (currentMode !== 'guide') return;
-        viewport.setSelectedPart(part.id);
-        updateInfoBanner(part);
+        if (e.shiftKey || e.ctrlKey || e.metaKey) {
+          togglePartInMultiSelection(part.id);
+          return;
+        }
+        selectedPartIds = [part.id];
+        lastPickMeta = null;
+        viewport.setSelectedParts(selectedPartIds, part.id);
+        syncInspectFromSelection(selectedPartIds);
+        updateSelectionInfoBanner();
       });
 
       row.append(left, actions);
@@ -3887,10 +4960,16 @@ function renderGuidePanel() {
           row.addEventListener('mouseleave', () => {
             if (currentMode === 'guide') viewport.setHoveredParts([]);
           });
-          row.addEventListener('click', () => {
+          row.addEventListener('click', (e) => {
             if (currentMode !== 'guide') return;
-            viewport.setSelectedPart(hwPart.id);
-            updateInfoBanner(hwPart);
+            if (e.shiftKey || e.ctrlKey || e.metaKey) {
+              togglePartInMultiSelection(hwPart.id);
+              return;
+            }
+            selectedPartIds = [hwPart.id];
+            lastPickMeta = null;
+            viewport.setSelectedParts(selectedPartIds, hwPart.id);
+            updateSelectionInfoBanner();
           });
 
           hwList.appendChild(row);
@@ -4228,10 +5307,38 @@ function downloadAllGaugeBoardsZip() {
 
 function downloadActiveGaugeBoardStl() {
   if (!activeProject || !assembly?.gauge) return;
-  const target = getActiveGaugePart();
-  if (!target) return;
+  const gParts = assembly.gauge.parts || [];
   const prefix = activeProject.exportConfig?.gaugeHeaderPrefix || `${activeProject.shortName} Calibration`;
   const specMesh = embedSpecTagInStl ? getActiveSpecTagPart()?.mesh : null;
+
+  if (activeGaugeBoardIndex < 0 && selectedGaugePartIds.length > 1) {
+    const selectedBoards = selectedGaugePartIds
+      .map(id => gParts.find(p => p.id === id))
+      .filter(p => p && p.mesh && p.mesh.indices.length > 0);
+    if (selectedBoards.length > 1) {
+      const packed = packBedLayout(selectedBoards, {
+        bedWidth: stateParams.bedWidth,
+        bedDepth: stateParams.bedDepth,
+        bedHeight: stateParams.bedHeight,
+        gap: activeProject.exportConfig?.packGap || 5.5,
+        expandQty: false
+      });
+      const res = exportPackedPlateStl(packed, {
+        stlHeader: buildExportStlHeader(prefix, `Custom Boards (${selectedBoards.length})`, activeProject, stateParams),
+        buildFilename: (bb) => decorateFilename(
+          `${activeProject.id}_custom_gauges_${selectedBoards.length}pcs_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`,
+          activeProject,
+          stateParams
+        ),
+        specTagMesh: specMesh
+      });
+      showToast(`Downloaded ${res.filename}${res.hasSpecTag ? ' + Spec Tag' : ''} (${res.count} boards, ${(res.bytes / 1024).toFixed(0)} KB)`);
+      return;
+    }
+  }
+
+  const target = getActiveGaugePart();
+  if (!target) return;
   const res = exportSinglePartStl(target, prefix, {
     filenameOverride: decorateFilename(target.filename || `${target.id}.stl`, activeProject, stateParams),
     headerOverride: buildExportStlHeader(prefix, target.name, activeProject, stateParams),
@@ -4247,7 +5354,7 @@ els.btnExportGauge.addEventListener('click', () => {
   if (!activeProject || !assembly?.gauge) return;
   const gParts = assembly.gauge.parts || [];
   const multi = gParts.length > 1;
-  const isSpecificBoard = multi && (activeGaugeBoardIndex >= 0 || Boolean(selectedGaugePartId));
+  const isSpecificBoard = multi && (activeGaugeBoardIndex >= 0 || selectedGaugePartIds.length > 0 || Boolean(selectedGaugePartId));
   if (multi && !isSpecificBoard) {
     downloadAllGaugeBoardsZip();
   } else {
@@ -4257,6 +5364,10 @@ els.btnExportGauge.addEventListener('click', () => {
 
 els.btnExportPlate.addEventListener('click', () => {
   if (!activeProject || !assembly) return;
+  if (currentMode === 'part' && isCustomPlateActive()) {
+    downloadInspectOrCustomPlateStl();
+    return;
+  }
   const plate = assembly.packedPlates.plates[activePlateIndex];
   if (!plate) return;
   const exp = activeProject.exportConfig || {};
