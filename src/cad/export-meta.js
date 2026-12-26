@@ -6,6 +6,7 @@
 const PARAM_ALIAS_MAP = {
   // Common tolerances & clearances
   bearingFitClearance: { file: 'bearFit', tag: 'BFIT' },
+  absBearingShrinkagePct: { file: 'absShrk', tag: 'ABSS' },
   bearingSnapPreset: { file: 'snapMat', tag: 'SNPM' },
   bearingSnapLip: { file: 'snapLip', tag: 'SNAP' },
   tpuSnapLip: { file: 'tpuSnap', tag: 'TSNP' },
@@ -31,6 +32,7 @@ const PARAM_ALIAS_MAP = {
   primaryBeltThick: { file: 'beltT', tag: 'BLTT' },
   driveWheelOD: { file: 'drvOD', tag: 'DRVO' },
   idlerWheelOD: { file: 'idlOD', tag: 'IDLO' },
+  p5IdlerOD: { file: 'p5OD', tag: 'P5OD' },
   drivenPulleyTeeth: { file: 'drvT', tag: 'DRVT' },
   motorPulleyTeeth: { file: 'motT', tag: 'MOTT' },
   primaryTensionerPosMm: { file: 'p5Pos', tag: 'P5P' },

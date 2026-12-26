@@ -361,7 +361,7 @@ export function buildFasteners(params, kin) {
 
   // =========================================================================
   // 2. 4x Double-Shear Plastic V-Guide Roller M4×30 Hex Bolts + 4x M4 Nyloc Nuts (G1–G4)
-  //    + 5x Double-Shear Curved Belt Guide Rail M4×30 Hex Bolts + 5x M4 Nyloc Nuts (L1–L3, U1–U2)
+  //    + 5x Pre-Assembly Curved Belt Guide Rail M4×20 Hex Bolts + 5x Recessed Standard M4 Hex Nuts (L1–L3, U1–U2)
   // =========================================================================
   {
     const spec = getMetricSpec(4.0);
@@ -385,7 +385,7 @@ export function buildFasteners(params, kin) {
         `ref_vguide_bolt_${idx + 1}`,
         `Double-Shear V-Guide Axle Hex Bolt M4×${shankLen} (G${idx + 1})`,
         slotBoltMesh,
-        [xHeadSeat, st.y, st.z],
+        [xHeadSeat, st.rollerY, st.rollerZ],
         ROT_NEG_X,
         [54, exp[1], exp[2]]
       ));
@@ -394,19 +394,28 @@ export function buildFasteners(params, kin) {
         `ref_vguide_nut_${idx + 1}`,
         `Double-Shear V-Guide Axle Nyloc Nut M4 (G${idx + 1})`,
         nutMesh,
-        [xNutSeat, st.y, st.z],
+        [xNutSeat, st.rollerY, st.rollerZ],
         ROT_NEG_X,
         [-98, exp[1], exp[2]]
       ));
     });
+
+    // 5× Existing M4 Arch Bolts (L1–L3, U1–U2) now use on-hand M4×20 Hex Bolts + Recessed Standard M4 Hex Nuts
+    // inside 19b/19d's Ø12.0 mm socket pockets so both belt+blade arches bolt shut BEFORE adding frozen 03b!
+    // (Using M4×30 Hex bolts + outer Nyloc nuts on 03b ALSO fits with zero geometry changes!)
+    const mr = kin.beltGuideRails.m4Recess;
+    const railBoltLen = mr ? mr.boltLen : shankLen;
+    const railNutSeatX = mr ? mr.nutSeatX : xNutSeat;
+    const railBoltMesh = buildHexBoltMesh(4.0, railBoltLen, { hexRot: Math.PI / 6 });
+    const railRecessedNutMesh = buildNutMesh(4.0, { nyloc: false, hexRot: Math.PI / 6 });
 
     kin.beltGuideRailBolts.forEach((b, idx) => {
       const isUpper = idx >= kin.beltGuideRails.lower.bolts.length;
       const expZ = isUpper ? 28 : -28;
       parts.push(makeBoltPart(
         `ref_rail_bolt_${idx + 1}`,
-        `Double-Shear Belt Guide Rail Hex Bolt M4×${shankLen} (${b.name})`,
-        boltMesh,
+        `Pre-Assembly Arch Clamp Hex Bolt M4×${railBoltLen} (${b.name})`,
+        railBoltMesh,
         [xHeadSeat, b.y, b.z],
         ROT_NEG_X,
         [54, 0, expZ]
@@ -414,11 +423,11 @@ export function buildFasteners(params, kin) {
 
       parts.push(makeNutPart(
         `ref_rail_nut_${idx + 1}`,
-        `Double-Shear Belt Guide Rail Nyloc Nut M4 (${b.name})`,
-        nutMesh,
-        [xNutSeat, b.y, b.z],
+        `Recessed Arch Cap Hex Nut M4 (${b.name}, sub-flush before 03b)`,
+        railRecessedNutMesh,
+        [railNutSeatX, b.y, b.z],
         ROT_NEG_X,
-        [-98, 0, expZ]
+        [-78, 0, expZ]
       ));
     });
   }

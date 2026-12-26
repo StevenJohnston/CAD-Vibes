@@ -695,7 +695,7 @@ export function buildBladeAndRollers(params, kin) {
         topFlangeRim: kin.idlerTopRim,
         flangeMargin,
         boreR: kin.idlerPulleyBoreR,
-        bearingPocketR: kin.bearingPocketR,
+        bearingPocketR: kin.absBearingPocketR,
         bearingPocketDepth: pocketDepth,
         bearingSnapLip: snapLip,
         flangeSegs: 60,
@@ -711,7 +711,7 @@ export function buildBladeAndRollers(params, kin) {
         topFlangeRim: kin.idlerTopRim,
         grooveType: 'flat',
         boreR: kin.idlerPulleyBoreR,
-        bearingPocketR: kin.bearingPocketR,
+        bearingPocketR: kin.absBearingPocketR,
         bearingPocketDepth: pocketDepth,
         bearingSnapLip: snapLip,
         doubleBearingPocket: false,
@@ -737,17 +737,23 @@ export function buildBladeAndRollers(params, kin) {
   ];
 
   const idlerMeshCache = new Map();
+  const absShrinkTag = params.absBearingShrinkagePct > 0.01
+    ? ` Bearing pocket includes +${params.absBearingShrinkagePct.toFixed(1)}% ABS cooling shrinkage comp (Ø${(kin.absBearingPocketR * 2).toFixed(2)} mm CAD).`
+    : '';
   idlerStations.forEach(({ st, code, exp, alt }) => {
-    const cacheKey = `${st.toothed ? 'T' : 'S'}|${st.teeth || 0}|${st.r.toFixed(4)}|${st.rFlange.toFixed(4)}|${kin.mainBearingSnapLip.toFixed(3)}`;
+    const cacheKey = `${st.toothed ? 'T' : 'S'}|${st.teeth || 0}|${st.r.toFixed(4)}|${st.rFlange.toFixed(4)}|${kin.absBearingPocketR.toFixed(4)}|${kin.mainBearingSnapLip.toFixed(3)}`;
     let mesh = idlerMeshCache.get(cacheKey);
     if (!mesh) {
       mesh = buildBeltIdlerMesh(st);
       idlerMeshCache.set(cacheKey, mesh);
     }
     const hasSnap = kin.mainBearingSnapLip > 0.01;
+    const isCustomP5 = st.role === 'tensioner' && Math.abs(st.r - kin.idlerBeltPulleyR) > 0.05;
+    const diaTag = isCustomP5 ? `Ø${(st.r * 2).toFixed(1)} mm, ` : '';
+    const stSpinRatio = kin.driveBeltPulleyR / (st.rp || kin.idlerBeltPitchR);
     parts.push(createPart({
       id: st.id,
-      name: `${st.name} (${params.bearingName}${hasSnap ? ', Snap-Fit' : ''})`,
+      name: `${st.name} (${diaTag}${params.bearingName}${hasSnap ? ', Snap-Fit' : ''})`,
       category: 'drive',
       filename: `${code}_${st.id}.stl`,
       mesh,
@@ -762,11 +768,11 @@ export function buildBladeAndRollers(params, kin) {
       animation: {
         axis: 'z',
         pivot: [0, 0, kin.idlerBeltCenterZ],
-        speedMultiplier: -idlerSpinRatio
+        speedMultiplier: -stSpinRatio
       },
       printOrientationNote: st.toothed
-        ? `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (45° self-supporting top flange & snap-fit pocket UP — ZERO supports). ${hasSnap ? `Press one ${params.bearingName} past the ${kin.mainBearingSnapLip.toFixed(2)} mm 45° snap-fit lip until it clicks home so the pulley cannot slide off!` : `Press one sealed ${params.bearingName} bearing in from the +X side.`}`
-        : `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (45° self-supporting top flange & snap-fit pocket UP — ZERO supports). Smooth flanged idler rolls silently on the smooth fiberglass backing of the flipped GT2 belt. ${hasSnap ? `Snap-fit ${params.bearingName} past the ${kin.mainBearingSnapLip.toFixed(2)} mm retention lip until it clicks!` : ''}`
+        ? `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (45° self-supporting top flange & snap-fit pocket UP — ZERO supports). ${hasSnap ? `Press one ${params.bearingName} past the ${kin.mainBearingSnapLip.toFixed(2)} mm 45° snap-fit lip until it clicks home so the pulley cannot slide off!` : `Press one sealed ${params.bearingName} bearing in from the +X side.`}${absShrinkTag}`
+        : `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (45° self-supporting top flange & snap-fit pocket UP — ZERO supports). Smooth flanged idler rolls silently on the smooth fiberglass backing of the flipped GT2 belt. ${hasSnap ? `Snap-fit ${params.bearingName} past the ${kin.mainBearingSnapLip.toFixed(2)} mm retention lip until it clicks!` : ''}${absShrinkTag}`
     }));
   });
 

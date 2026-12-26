@@ -1355,11 +1355,15 @@ export function buildMotorMount(params, kin) {
       }));
     }
 
-    // 2b-iii. Flanged Smooth GT2 Backside Idler Pulley (12c_gt2_tensioner_idler.stl, houses 1× 624ZZ w/ Snap-Fit Lip!)
+    // 2b-iii. Flanged Smooth GT2 Backside Idler Pulley (12c_gt2_tensioner_idler.stl, houses 1× 624ZZ w/ Snap-Fit Lip
+    //         + widened 45° self-supporting backside 7 mm socket tool well for tightening the recessed M4 Nyloc nut!)
     {
       const mb = new ManifoldMeshBuilder();
       const pocketDepth = gt.pocketDepth;
       const snapLip = kin.miniBearingSnapLip;
+      const absShrinkNote = params.absBearingShrinkagePct > 0.01
+        ? ` Includes +${params.absBearingShrinkagePct.toFixed(1)}% ABS cooling shrinkage comp (Ø${(gt.bearingPocketR * 2).toFixed(2)} mm CAD pocket).`
+        : '';
       addGroovedPulley(mb, {
         outerR: gt.idlerFlangeR,
         grooveR: gt.idlerR,
@@ -1369,11 +1373,14 @@ export function buildMotorMount(params, kin) {
         topFlangeRim: gt.idlerTopRim,
         flatChamfer: 0.15,
         grooveType: 'flat',
-        boreR: 4.1, // Clears M4 Nyloc/washer while retaining 624ZZ outer race!
+        boreR: gt.boreR, // Ø11.70 mm bearing-stop bore (clears Ø11.0 mm 7 mm socket while retaining 624ZZ outer race!)
         bearingPocketR: gt.bearingPocketR,
         bearingPocketDepth: pocketDepth,
         bearingSnapLip: snapLip,
         doubleBearingPocket: false,
+        backCounterboreR: gt.backCounterboreR, // Ø13.00 mm backside tool well tapering at 45° to Ø11.70 mm stop bore!
+        backShelfThick: gt.backShelfThick,
+        backMouthChamfer: gt.backMouthChamfer,
         lipChamfer: 0.35,
         segments: 48
       });
@@ -1400,8 +1407,8 @@ export function buildMotorMount(params, kin) {
           speedMultiplier: +gt2IdlerSpinRatio // Local +z points -X, so + spins CW in (Y,Z) (opposite to CCW driven/motor!)
         },
         printOrientationNote: snapLip > 0.01
-          ? `ABS — Black (40101). Print flat on Z=0 (0.16 mm layers, 4 walls, 624ZZ snap-fit pocket UP — ZERO supports!). Press one 624ZZ (4×13×5 mm) bearing past the ${snapLip.toFixed(2)} mm snap lip until it clicks home so the roller cannot slide off.`
-          : 'ABS — Black (40101). Print flat on Z=0 (0.16 mm layers, 624ZZ bearing pocket UP — ZERO supports!). Press one on-hand 624ZZ (4×13×5 mm) bearing into the pocket.'
+          ? `ABS — Black (40101). Print flat on Z=0 (0.16 mm layers, 4 walls, 624ZZ snap-fit pocket UP — ZERO supports!). Widened Ø${(gt.backCounterboreR * 2).toFixed(1)}→Ø${(gt.boreR * 2).toFixed(1)} mm 45° backside tool well admits a 7 mm socket wrench right onto the recessed M4 Nyloc nut. Press one 624ZZ (4×13×5 mm) bearing past the ${snapLip.toFixed(2)} mm snap lip until it clicks home.${absShrinkNote}`
+          : `ABS — Black (40101). Print flat on Z=0 (0.16 mm layers, 624ZZ bearing pocket UP — ZERO supports!). Widened Ø${(gt.backCounterboreR * 2).toFixed(1)}→Ø${(gt.boreR * 2).toFixed(1)} mm 45° backside tool well admits a 7 mm socket wrench right onto the recessed M4 Nyloc nut.${absShrinkNote}`
       }));
     }
 

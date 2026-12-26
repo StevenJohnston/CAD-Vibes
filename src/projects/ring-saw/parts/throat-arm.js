@@ -1255,9 +1255,10 @@ export function buildThroatArm(params, kin) {
     const earIn0 = ptEar(b0, -padBack, -padIn);
     const earIn1 = ptEar(b1, +padFwd, -padIn);
 
-    // Full-stroke P5 roof crown (rounded top clearing P5 @ 36 mm lift & 05_tensioner_knob flare!)
-    const yP5L = pt.y - (kin.idlerBeltFlangeR + 4.0);
-    const yP5R = pt.y + (kin.idlerBeltFlangeR + 4.0);
+    // Full-stroke P5 roof crown (rounded top clearing P5 across full stroke & 05_tensioner_knob flare!)
+    const p5CrownFlangeR = kin.p5BeltFlangeR || kin.idlerBeltFlangeR;
+    const yP5L = pt.y - (p5CrownFlangeR + 4.0);
+    const yP5R = pt.y + (p5CrownFlangeR + 4.0);
     const zP5In = sh.p5InZ;
     const zP5Out = sh.p5OutZ;
 
@@ -1389,8 +1390,8 @@ export function buildThroatArm(params, kin) {
     const rVBoss = 13.0;
     const rBossIdler = Math.max(15.5, kin.idlerBeltPulleyR + 2.5, kin.idlerSocketR + 4.8);
     const yInnerSpine = Math.max(kin.tableMaxY + 4.0, kin.p3.y - rBossIdler);
-    const zG3Ceil = kin.g3.z - rVBoss;
-    const zG2Ceil = kin.g2.z - rVBoss;
+    const zG3Ceil = Math.min(kin.g3.z - rVBoss, kin.g3.rollerZ - kin.g3.rOut - 0.8);
+    const zG2Ceil = Math.min(kin.g2.z - rVBoss, kin.g2.rollerZ - kin.g2.rOut - 0.8);
     const dropClr = dropZ + 1.3;
     const linerT = 2.4;
 

@@ -322,7 +322,12 @@ export function addGroovedPulley(mb, opts) {
     bearingPocketR = 0,
     bearingPocketDepth = 0,
     bearingSnapLip = 0,
+    snapLipProfile = null,
+    minPocketFloor = null,
     doubleBearingPocket = false,
+    backCounterboreR = 0,
+    backShelfThick = 0.55,
+    backMouthChamfer = 0.25,
     lipChamfer = 0.5,
     flatChamfer = null,
     segments = 64
@@ -345,12 +350,31 @@ export function addGroovedPulley(mb, opts) {
   const z1 = zBase + width;
   const zMid = zBase + width * 0.5;
 
+  const floorGuard = minPocketFloor !== null ? Math.max(0.2, minPocketFloor) : (snapLipProfile ? 0.30 : 0.8);
+  const hasTopPocket = bearingPocketR > boreR + 0.2 && bearingPocketDepth > 0.2 && bearingPocketDepth < width - floorGuard;
+  const hasBotPocket = doubleBearingPocket && hasTopPocket && bearingPocketDepth * 2 < width - floorGuard;
+  const zPocketFloor = z1 - bearingPocketDepth;
+
+  // Optional 45° self-supporting stepped backside tool-access counterbore (widens z = z0 mouth for socket wrench!)
+  const maxSafeWellR = Math.min(grooveR - 1.0, outerR - ch - 0.8);
+  const wellR = Math.min(Number(backCounterboreR) || 0, maxSafeWellR);
+  const shelfT = Math.max(0.35, Number(backShelfThick) || 0.55);
+  const rawConeH = Math.max(0, wellR - boreR);
+  const hasBackCounterbore =
+    hasTopPocket &&
+    !hasBotPocket &&
+    wellR > boreR + 0.12 &&
+    (zPocketFloor - z0) > (shelfT + rawConeH + 0.35);
+  const mouthCh = hasBackCounterbore
+    ? Math.max(0, Math.min(Number(backMouthChamfer) || 0, outerR - ch - wellR - 0.8, (zPocketFloor - z0 - shelfT - rawConeH) * 0.45))
+    : 0;
+
   const prof = [];
 
   // 1. Bottom outer edge -> groove -> top outer edge
-  const botInnerStartR = (doubleBearingPocket && bearingPocketR > boreR && bearingPocketDepth > 0.2)
+  const botInnerStartR = hasBotPocket
     ? bearingPocketR
-    : boreR;
+    : (hasBackCounterbore ? (wellR + mouthCh) : boreR);
 
   prof.push({ r: botInnerStartR, z: z0 });
   if (ch > 1e-4) {
@@ -364,6 +388,13 @@ export function addGroovedPulley(mb, opts) {
   // Groove contour
   if (grooveType === 'V') {
     prof.push({ r: grooveR, z: zMid });
+    prof.push({ r: outerR, z: z1 - fl });
+  } else if (grooveType === 'V-angular') {
+    const halfFlat = Math.max(0.25, Math.min(grooveFlatWidth * 0.5, (width - flBot - fl) * 0.42));
+    const zG0 = zMid - halfFlat;
+    const zG1 = zMid + halfFlat;
+    prof.push({ r: grooveR, z: zG0 });
+    prof.push({ r: grooveR, z: zG1 });
     prof.push({ r: outerR, z: z1 - fl });
   } else if (grooveType === 'U') {
     const halfFlat = Math.max(0.3, Math.min(grooveFlatWidth * 0.5, (width - flBot - fl) * 0.42));
@@ -400,11 +431,8 @@ export function addGroovedPulley(mb, opts) {
   }
 
   // 2. Top inner bore / bearing pocket back down to z0
-  const hasTopPocket = bearingPocketR > boreR + 0.2 && bearingPocketDepth > 0.2 && bearingPocketDepth < width - 0.8;
-  const hasBotPocket = doubleBearingPocket && hasTopPocket && bearingPocketDepth * 2 < width - 0.8;
-
   if (hasTopPocket) {
-    const lipM = computeSnapLipMetrics(
+    const lipM = snapLipProfile || computeSnapLipMetrics(
       bearingSnapLip,
       bearingPocketR,
       outerR - ch - 0.35,
@@ -419,8 +447,8 @@ export function addGroovedPulley(mb, opts) {
     } else {
       prof.push({ r: bearingPocketR, z: z1 });
     }
-    prof.push({ r: bearingPocketR, z: z1 - bearingPocketDepth });
-    prof.push({ r: boreR, z: z1 - bearingPocketDepth });
+    prof.push({ r: bearingPocketR, z: zPocketFloor });
+    prof.push({ r: boreR, z: zPocketFloor });
   } else {
     prof.push({ r: boreR, z: z1 });
   }
@@ -428,6 +456,14 @@ export function addGroovedPulley(mb, opts) {
   if (hasBotPocket) {
     prof.push({ r: boreR, z: z0 + bearingPocketDepth });
     prof.push({ r: bearingPocketR, z: z0 + bearingPocketDepth });
+  } else if (hasBackCounterbore) {
+    const zConeTop = zPocketFloor - shelfT;
+    const zConeBot = zConeTop - rawConeH; // Exact 45.0° self-supporting internal cone!
+    prof.push({ r: boreR, z: zConeTop });
+    prof.push({ r: wellR, z: zConeBot });
+    if (mouthCh > 1e-4) {
+      prof.push({ r: wellR, z: z0 + mouthCh });
+    }
   } else {
     prof.push({ r: boreR, z: z0 });
   }

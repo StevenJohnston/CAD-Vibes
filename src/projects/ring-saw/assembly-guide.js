@@ -750,7 +750,7 @@ export function buildRingSawAssemblyGuide(assembly) {
     ],
     instructions: [
       { text: 'Press 1× 624ZZ bearing into 12c_gt2_tensioner_idler past the snap-fit retention lip until it clicks home.', partIds: ['ref_gt2_tensioner_bearing', 'gt2_tensioner_idler'] },
-      { text: 'Slide 12c onto the M4 stud against 12d’s Ø5.86 mm inner-race hub (zero shield rub!) and thread on the M4 Nyloc nut until snug while keeping 12a free-sliding vertically!', partIds: ['gt2_tensioner_idler', 'ref_gt2_tensioner_axle_nut'] }
+      { text: 'Slide 12c onto the M4 stud against 12d’s Ø5.86 mm inner-race hub (zero shield rub!) and tighten the M4 Nyloc nut with a 7 mm socket through 12c’s widened Ø13.0/Ø11.7 mm backside tool well until snug while keeping 12a free-sliding vertically!', partIds: ['gt2_tensioner_idler', 'ref_gt2_tensioner_axle_nut'] }
     ],
     verify: '12c spins effortlessly with zero drag and glides vertically when you turn yellow knob 12b (back 12b UP for belt installation).'
   });
@@ -1057,11 +1057,12 @@ export function buildRingSawAssemblyGuide(assembly) {
     verify: 'All 4 red TPU V-guides spin freely on their 624ZZ bearings with zero shield rub.'
   });
 
+  const railBoltLenMm = kin.beltGuideRails?.m4Recess?.boltLen || 20;
   pushStep({
     id: 'mount-main-belt-guide-rails',
     phaseId: 'c-loop',
-    title: 'Key Main Belt Guide Rails (19a, 19c) onto Spine Arc Keys',
-    summary: 'Insert the 5× M4 rail bolts from +X and press lower (19a) and upper (19c) L-channel belt guide rails onto 03’s curved arc keys.',
+    title: `Key Main Belt+Blade Arch Rails (19a, 19c) on 5× M4×${railBoltLenMm} Bolts`,
+    summary: `Insert 5× M4×${railBoltLenMm} Hex bolts from +X into 03’s captive hex pockets and press lower (19a) and upper (19c) L-channel arches onto 03’s curved arc keys.`,
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
     activeIds: [
@@ -1077,14 +1078,14 @@ export function buildRingSawAssemblyGuide(assembly) {
     cameraDir: [-1.15, 0.15, 0.55],
     cameraFocus: 'active',
     hardware: [
-      { qty: 5, label: `M4 × ${L.m4DoubleShearLenMm} mm Hex Head Bolts (L1–L3 lower, U1–U2 upper)` }
+      { qty: 5, label: `M4 × ${railBoltLenMm} mm Hex Head Bolts (L1–L3 lower, U1–U2 upper; M4×${L.m4DoubleShearLenMm} also fits)` }
     ],
     instructions: [
-      { text: `Insert 5× M4×${L.m4DoubleShearLenMm} Hex bolts from the +X captive hex pockets at L1–L3 (lower sump) and U1–U2 (upper arch).`, partIds: idRange('ref_rail_bolt_', 5) },
+      { text: `Insert 5× M4×${railBoltLenMm} Hex bolts from the +X captive hex pockets at L1–L3 (lower sump) and U1–U2 (upper arch).`, partIds: idRange('ref_rail_bolt_', 5) },
       { text: 'Press 19a_lower_belt_guide_rail (with 3 bottom slurry-escape flush windows!) over L1–L3 straight onto 03’s two lower curved arc registration keys.', partIds: ['belt_guide_rail_lower_main'] },
       { text: 'Press 19c_upper_belt_guide_rail over U1–U2 straight onto 03’s two upper curved arc registration keys.', partIds: ['belt_guide_rail_upper_main'] }
     ],
-    verify: 'Both curved L-channel rails sit dead-flush against 03 with zero rocking on the arc keys.'
+    verify: 'Both curved L-channel rails sit dead-flush against 03 with all 5 M4 studs protruding cleanly.'
   });
 
   pushStep({
@@ -1170,62 +1171,73 @@ export function buildRingSawAssemblyGuide(assembly) {
   pushStep({
     id: 'snap-belt-guide-rail-caps',
     phaseId: 'c-loop',
-    title: 'Snap On Left Belt Guide Rail Cheek Caps (19b, 19d)',
-    summary: 'Lock lower (19b) and upper (19d) removable left cheek caps onto the continuous curved step-lap joints of 19a & 19c.',
+    title: 'Bolt Arch Left Caps Shut (19b, 19d + 5× Recessed M4 Hex Nuts)',
+    summary: 'Drop 19b & 19d onto L1–L3 & U1–U2 and tighten 5× M4 standard hex nuts sub-flush inside their Ø12 mm socket pockets to lock the belt & blade BEFORE adding 03b!',
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
-    activeIds: ['belt_guide_rail_lower_cap', 'belt_guide_rail_upper_cap'],
+    activeIds: [
+      'belt_guide_rail_lower_cap',
+      'belt_guide_rail_upper_cap',
+      ...idRange('ref_rail_nut_', 5)
+    ],
     stages: [
-      { id: 'belt_guide_rail_lower_cap', from: [-48, 0, 0], weight: 0.95 },
-      { id: 'belt_guide_rail_upper_cap', from: [-48, 0, 0], weight: 0.95 }
+      { id: 'belt_guide_rail_lower_cap', from: [-48, 0, 0], weight: 0.9 },
+      { id: 'belt_guide_rail_upper_cap', from: [-48, 0, 0], weight: 0.9 },
+      { ids: idRange('ref_rail_nut_', 5), from: [-72, 0, 0], spin: { axis: 'z', turns: 2.0 }, stagger: 0.20 }
     ],
     cameraDir: [-1.12, 0.20, 0.68],
     cameraFocus: 'active',
+    callout: {
+      tone: 'tip',
+      title: 'Belt & Blade Locked In BEFORE Installing 03b!',
+      text: 'All 5× M4 standard hex nuts seat 0.60 mm sub-flush inside 19b/19d’s Ø12.0 mm socket pockets (easily driven with your Ø11 mm 7 mm socket!). Both arches stay bolted tightly shut while you lower frozen 03b_cframe_left_bridge onto the remaining 12 studs.'
+    },
     hardware: [
-      { qty: 0, label: 'Step-lap lock over L1–L3 & U1–U2 bolts', tool: true }
+      { qty: 5, label: 'M4 Standard Hex Nuts (3.0 mm thick, recessed sub-flush in 19b & 19d)' },
+      { qty: 1, label: '7 mm 6-point socket (Ø11 mm OD)', tool: true }
     ],
     instructions: [
-      { text: 'Drop 19b_lower_belt_guide_cap over bolts L1–L3 so its recessed curved rabbet locks cleanly onto 19a’s raised step-lap tongue.', partIds: ['belt_guide_rail_lower_cap'] },
-      { text: 'Drop 19d_upper_belt_guide_cap over bolts U1–U2 locking cleanly onto 19c, completely boxing in the primary C-belt with ~0.30 mm low-friction clearance!', partIds: ['belt_guide_rail_upper_cap'] }
+      { text: 'Drop 19b_lower_belt_guide_cap over bolts L1–L3 so its recessed curved rabbet locks cleanly onto 19a’s raised step-lap tongues.', partIds: ['belt_guide_rail_lower_cap'] },
+      { text: 'Drop 19d_upper_belt_guide_cap over bolts U1–U2 locking cleanly onto 19c, completely boxing in BOTH the primary C-belt and full diamond ring blade!', partIds: ['belt_guide_rail_upper_cap'] },
+      { text: 'Zip 5× M4 standard hex nuts onto L1–L3 & U1–U2 inside 19b/19d’s Ø12.0 mm socket pockets with your 7 mm socket until snug — confirm every nut sits 0.60 mm sub-flush!', partIds: idRange('ref_rail_nut_', 5) }
     ],
-    verify: 'Both caps seat flush on 19a & 19c with zero pinching on the C-belt or diamond blade.'
+    verify: 'Both arches are solidly bolted shut around the belt & blade with every M4 hex nut sub-flush and zero pinching on the blade.'
   });
 
   pushStep({
     id: 'close-left-axle-bridge',
     phaseId: 'c-loop',
-    title: 'Close Left Axle Bridge (03b) & Torque 17× M4 Nyloc Nuts',
-    summary: `Snap the outboard ${params.bearingName} into 03b, lower 03b over all 17 bolts & drive shaft, and zip all 17 M4 Nyloc nuts snug.`,
+    title: 'Close Left Axle Bridge (03b) & Torque 12× M4 Nyloc Nuts',
+    summary: `Snap the outboard ${params.bearingName} into 03b, lower 03b over the 12 double-shear bolts & drive shaft, and zip all 12 M4 Nyloc nuts snug.`,
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
     activeIds: [
       'ref_bearing_drive_left',
       'cframe_left_bridge',
       ...idRange('ref_idler_nut_', 8),
-      ...idRange('ref_vguide_nut_', 4),
-      ...idRange('ref_rail_nut_', 5)
+      ...idRange('ref_vguide_nut_', 4)
     ],
     stages: [
       { id: 'ref_bearing_drive_left', from: [-72, 0, 0], weight: 0.75 },
       { id: 'cframe_left_bridge', from: [-62, 0, 0], weight: 1.15 },
-      { ids: [...idRange('ref_idler_nut_', 8), ...idRange('ref_vguide_nut_', 4), ...idRange('ref_rail_nut_', 5)], from: [-84, 0, 0], spin: { axis: 'z', turns: 1.5 }, stagger: 0.08, itemWeight: 0.36 }
+      { ids: [...idRange('ref_idler_nut_', 8), ...idRange('ref_vguide_nut_', 4)], from: [-84, 0, 0], spin: { axis: 'z', turns: 1.5 }, stagger: 0.08, itemWeight: 0.36 }
     ],
     cameraDir: [-1.18, 0.38, 0.65],
     cameraFocus: 'all',
     callout: {
       tone: 'tip',
-      title: 'Dial In G1–G4 Gap & Wait to Lock P5 Final Torque',
-      text: 'Your Ø11 mm 7 mm socket fits cleanly inside all Ø14 mm recessed pockets. Snug G1–G4 with a ~0.35 mm guard gap inside the blade rim, and leave P5’s Nyloc slightly loose until Step 33’s tensioning!'
+      title: 'Seat G1–G4 Against Inner Slot Stops & Wait to Lock P5',
+      text: `Your Ø11 mm 7 mm socket fits cleanly inside all Ø14 mm recessed pockets. With both arches already bolted shut, only 12 studs pass through 03b! At the default Ø${(kin.vGuideRootR * 2).toFixed(1)} mm groove V-guides, seat G1–G4 against the inner end of their ±2 mm radial slots, and leave P5’s Nyloc slightly loose until Step 33’s tensioning!`
     },
     hardware: [
       { qty: 1, label: `${params.bearingName} Sealed Bearing (snaps into 03b outboard P_drive pocket)` },
-      { qty: 17, label: `M${L.idlerDia}/M4 Nyloc Lock Nuts (8× idlers + 4× V-guides + 5× guide rails)` },
+      { qty: 12, label: `M${L.idlerDia}/M4 Nyloc Lock Nuts (8× idlers + 4× V-guides)` },
       { qty: 1, label: '7 mm 6-point socket (Ø11 mm OD)', tool: true }
     ],
     instructions: [
       { text: `Press 1× ${params.bearingName} bearing into 03b_cframe_left_bridge’s outboard P_drive pocket past the snap-fit retention lip until it clicks home.`, partIds: ['ref_bearing_drive_left', 'cframe_left_bridge'] },
-      { text: 'Lower 03b_cframe_left_bridge straight down over all 17 protruding M4 studs and the left end of 08e_main_drive_shaft.', partIds: ['cframe_left_bridge'] },
-      { text: 'Zip all 17× M4 Nyloc nuts into the Ø14 mm pockets with a 7 mm socket (tightening P1–P4, P6–P8 & rails firmly; setting G1–G4 to ~0.35 mm from the inner blade rim; leaving P5 finger-snug for Step 33).', partIds: [...idRange('ref_idler_nut_', 8), ...idRange('ref_vguide_nut_', 4), ...idRange('ref_rail_nut_', 5)] }
+      { text: 'Lower 03b_cframe_left_bridge straight down over the 12 protruding double-shear studs (P1–P8 & G1–G4) and the left end of 08e_main_drive_shaft.', partIds: ['cframe_left_bridge'] },
+      { text: 'Zip all 12× M4 Nyloc nuts into the Ø14 mm pockets with a 7 mm socket (tightening P1–P4, P6–P8 & inner-seated G1–G4 firmly; leaving P5 finger-snug for Step 33).', partIds: [...idRange('ref_idler_nut_', 8), ...idRange('ref_vguide_nut_', 4)] }
     ],
     verify: 'Double-shear sandwich feels rock-solid and the left tip of 08e_main_drive_shaft protrudes cleanly from 03b’s outboard bearing.'
   });

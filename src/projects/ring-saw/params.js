@@ -399,6 +399,7 @@ export const DEFAULT_PARAMS = {
   // Verified 20T Metal GT2 Pulley: 15.8 mm total = 7.5 mm hub (Ø16.0) + 7.0 mm teeth (6.9 mm groove) + 1.3 mm outer flange (Ø16.0)!
   driveWheelOD: 32.0,         // Pitch diameter of exterior TOOTHED rear primary drive gear (P_drive, CCW ~226 deg / ~31T wrap!)
   idlerWheelOD: 28.0,         // Groove diameter of the 8× SMOOTH flanged interior C-belt idlers (P1–P8, rolling on smooth belt back!)
+  p5IdlerOD: 28.0,            // Independent groove diameter override for upper tensioner smooth idler P5 (09e; defaults to 28.0 mm, scales up to 52.0 mm without mutating printed frame/spacers!)
   motorPulleyTeeth: 20,       // Verified on-hand 20T metal GT2 pulley on Ø5 mm motor shaft
   motorPulleyTotalWidth: 15.8,// Verified total axial width: 7.5 mm hub + 7.0 mm toothed groove + 1.3 mm outer flange!
   motorPulleyHubWidth: 7.5,   // Verified Ø16.0 mm shaft-clamping set-screw hub (inner face acts as second flange!)
@@ -451,13 +452,15 @@ export const DEFAULT_PARAMS = {
   pwmWidth: 59.0,             // Verified RioRand PWM depth front-to-back (59 mm along X in side-facing right pod!)
   pwmHeight: 32.0,            // Verified RioRand PWM metal case height (32 mm bottom-to-top, PCB flat horizontal!)
 
-  // Lateral Blade-Centering & Stabilization (4x 624ZZ Pinch Bearings + 3x Plastic V-Groove Tires over 624ZZ)
+  // Lateral Blade-Centering & Stabilization (4x 624ZZ Pinch Bearings + 4x Narrow Angular V-Groove Tires over 624ZZ)
   stabilizerHeightMm: 12.5,   // Height of adjustable upper pinch stabilizer center above worktable (12.5 mm = ~5.2 mm fork / ~6.0 mm bearing above table for 4 mm glass; adjusts up to 15.1 mm for 7 mm glass!)
   bladeGuideClearance: 0.10,  // Per-side lateral pinch bearing clearance from diamond blade face (mm)
   vGuideRadialGap: 0.35,      // Nominal radial standoff clearance of plastic V-groove inner rollers (mm; guard-rail mode!)
+  vGuideGrooveOD: 21.0,       // Groove root diameter of 4× narrow angular arch V-guide rollers (17a–17d, 624ZZ); defaults to 21.0 mm (+4.0 mm over 17.0 mm baseline) so M4 axles bottom at the -2.0 mm inner stop of the frozen C-frame radial slots at nominal 0.35 mm blade tightness (03/03b untouched!)
 
   // 3D Printer Tolerances & Build Volume (Bambu Lab H2S default)
   bearingFitClearance: 0.04,  // Per-side radial clearance for bearing seats (+0.08 mm diameter; verified on Board 1)
+  absBearingShrinkagePct: 0.5,// Linear cooling shrinkage comp (%) for unfilled ABS Black bearing pockets (09a–09h, 12c; frozen ABS-GF 03/03b & TPU 17a–17d untouched!)
   shaftPinOffset: 0.01,       // Per-side radial offset for printed male drive shaft & idler bushings (+0.01 mm radial = +0.02 mm Ø press-fit, e.g. Ø8.02 mm for 608-2RS; verified on Board 4)
   bearingSnapLip: 0.10,       // Radial snap-fit retention undercut on rigid ABS gears/wheels (mm; scaled for 624ZZ, verified on Board 9)
   tpuSnapLip: 0.38,           // Radial snap-fit retention undercut on flexible TPU 95A V-guide tires (mm)
@@ -510,6 +513,8 @@ export function validateParams(raw = {}) {
   const maxPulleyOD = Math.min(44, p.bladeOD * 0.28);
   p.driveWheelOD = clamp(p.driveWheelOD, minDriveOD, maxPulleyOD, DEFAULT_PARAMS.driveWheelOD);
   p.idlerWheelOD = clamp(p.idlerWheelOD, minIdlerOD, Math.max(minIdlerOD, maxPulleyOD * 0.88), Math.max(minIdlerOD, DEFAULT_PARAMS.idlerWheelOD));
+  const rawHasP5 = raw && Object.prototype.hasOwnProperty.call(raw, 'p5IdlerOD') && Number.isFinite(Number(raw.p5IdlerOD));
+  p.p5IdlerOD = clamp(rawHasP5 ? p.p5IdlerOD : p.idlerWheelOD, minIdlerOD, 52.0, p.idlerWheelOD);
 
   p.motorPulleyTeeth = Math.round(clamp(p.motorPulleyTeeth, 16, 36, DEFAULT_PARAMS.motorPulleyTeeth));
   p.motorPulleyTotalWidth = clamp(p.motorPulleyTotalWidth, 12.0, 24.0, DEFAULT_PARAMS.motorPulleyTotalWidth);
@@ -566,8 +571,10 @@ export function validateParams(raw = {}) {
   p.stabilizerHeightMm = clamp(p.stabilizerHeightMm, 8.0, 32.0, DEFAULT_PARAMS.stabilizerHeightMm);
   p.bladeGuideClearance = clamp(p.bladeGuideClearance, 0.04, 0.30, DEFAULT_PARAMS.bladeGuideClearance);
   p.vGuideRadialGap = clamp(p.vGuideRadialGap, 0.0, 1.0, DEFAULT_PARAMS.vGuideRadialGap);
+  p.vGuideGrooveOD = clamp(p.vGuideGrooveOD, 17.0, 24.0, DEFAULT_PARAMS.vGuideGrooveOD);
 
   p.bearingFitClearance = clamp(p.bearingFitClearance, 0.02, 0.35, DEFAULT_PARAMS.bearingFitClearance);
+  p.absBearingShrinkagePct = clamp(p.absBearingShrinkagePct, 0.0, 1.5, DEFAULT_PARAMS.absBearingShrinkagePct);
   p.shaftPinOffset = clamp(p.shaftPinOffset, -0.25, 0.10, DEFAULT_PARAMS.shaftPinOffset);
   p.bearingSnapLip = clamp(p.bearingSnapLip, 0.00, 0.45, DEFAULT_PARAMS.bearingSnapLip);
   p.tpuSnapLip = clamp(p.tpuSnapLip, 0.00, 0.60, DEFAULT_PARAMS.tpuSnapLip);
@@ -604,6 +611,7 @@ export function applyPreset(currentParams, presetGroup, presetKey) {
   if (presetGroup === 'bearing') {
     next.bearingPreset = presetKey;
     next.idlerWheelOD = Math.max(20, Math.ceil((preset.bearingOD + 5.6) * 2) / 2);
+    next.p5IdlerOD = next.idlerWheelOD;
   }
   if (presetGroup === 'motor') next.motorPreset = presetKey;
   if (presetGroup === 'motorPulleyOrientation') next.motorPulleyOrientation = presetKey;

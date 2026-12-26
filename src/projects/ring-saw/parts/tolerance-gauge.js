@@ -1031,15 +1031,16 @@ function buildBoard8MockBlade(params) {
  * and optionally once in TPU 95A HF Red (51200) to dial in TPU V-Tire Snap Lip (preset 0.38 mm)!
  */
 function buildBoard9BearingSnapFit(params) {
+  const absScale = 1 / (1 - (params.absBearingShrinkagePct || 0) / 100);
   const mainOD = params.bearingOD;
   const mainW = params.bearingWidth;
-  const mainPocketR = mainOD * 0.5 + params.bearingFitClearance;
+  const mainPocketR = Number(((mainOD * 0.5 + params.bearingFitClearance) * absScale).toFixed(4));
   const mainCupOutR = mainPocketR + 3.0; // Matches real belt-idler rim thickness (~3 mm wall)
   const mainPushR = Math.max(3.2, mainOD * 0.5 - 2.8);
 
   const miniOD = 13.0; // 624ZZ
   const miniW = 5.0;
-  const miniPocketR = miniOD * 0.5 + params.bearingFitClearance;
+  const miniPocketR = Number(((miniOD * 0.5 + params.bearingFitClearance) * absScale).toFixed(4));
   const miniCupOutR = miniPocketR + 2.1; // Matches real 19b/12c/17a–c roller rim thickness (~2.1 mm wall)
   const miniPushR = 4.1;
 
@@ -1169,7 +1170,7 @@ function buildBoard9BearingSnapFit(params) {
     metalness: 0.12,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: `Print flat on Z=0 (0.16 mm layers, 4 walls, ZERO supports) in the SAME filament as your wheels! Engraved with exact printed snap-lip crest IDs (mm): Top row = 5 thin-rim ${params.bearingName} snap cups (0.10 / .16 / .22 / .28 / .36 mm radial lip; ABS Black preset = 0.10 mm). Bottom row = 5 thin-rim 624ZZ snap cups (0.10 / .16 / .24 / .36 / .48 mm radial lip; ABS preset = 0.07 mm, TPU 95A HF preset = 0.38 mm). Push bearings back out through the bottom relief holes to reuse.`,
+    printOrientationNote: `Print flat on Z=0 (0.16 mm layers, 4 walls, ZERO supports) in the SAME filament as your wheels! Includes active +${(params.absBearingShrinkagePct || 0).toFixed(1)}% ABS bearing shrinkage comp (set to 0.0% if testing TPU). Engraved with exact printed snap-lip crest IDs (mm): Top row = 5 thin-rim ${params.bearingName} snap cups (0.10 / .16 / .22 / .28 / .36 mm radial lip; ABS Black preset = 0.10 mm). Bottom row = 5 thin-rim 624ZZ snap cups (0.10 / .16 / .24 / .36 / .48 mm radial lip; ABS preset = 0.07 mm, TPU 95A HF preset = 0.38 mm). Push bearings back out through the bottom relief holes to reuse.`,
     meta: {
       boardNumber: 9,
       boardLabel: '9 · Snap-Fit',

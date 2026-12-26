@@ -279,7 +279,7 @@ function buildTestSection1DoubleShear(params, kin) {
       topFlangeRim: kin.idlerTopRim,
       grooveType: 'flat',
       boreR: kin.idlerPulleyBoreR,
-      bearingPocketR: kin.bearingPocketR,
+      bearingPocketR: kin.absBearingPocketR,
       bearingPocketDepth: pocketDepth,
       bearingSnapLip: kin.mainBearingSnapLip,
       doubleBearingPocket: false,
@@ -401,25 +401,26 @@ function buildTestSection1DoubleShear(params, kin) {
     }
   }
 
-  // 5. Support-Free Plastic V-Guide Roller (624ZZ) + Right & Left Spacers + Span Tie-Tube + Ref Bolts/Nuts!
+  // 5. Support-Free Narrow Angular V-Guide Roller (624ZZ) + Right & Left Spacers + Span Tie-Tube + Ref Bolts/Nuts!
   {
     const st = kin.g1;
     const pocketDepth = kin.vGuidePocketDepth;
-    const grooveFlatW = Math.min(kin.vGuideWidth - 3.2, kin.bladeThickness + 0.35);
+    const snapMetrics = kin.vGuideSnapMetrics;
     const rmb = new ManifoldMeshBuilder();
     addGroovedPulley(rmb, {
       outerR: st.rOut,
       grooveR: st.rRoot,
       width: st.width,
-      flangeThick: 1.5,
-      grooveType: 'U',
-      grooveFlatWidth: grooveFlatW,
+      flangeThick: kin.vGuideFlangeThick,
+      grooveType: 'V-angular',
+      grooveFlatWidth: kin.vGuideGrooveRootW,
       boreR: 4.1,
       bearingPocketR: kin.vGuideBearingPocketR,
       bearingPocketDepth: pocketDepth,
       bearingSnapLip: kin.vGuideSnapLip,
+      snapLipProfile: snapMetrics,
       doubleBearingPocket: false,
-      lipChamfer: 0.35,
+      lipChamfer: 0.25,
       segments: 44
     });
     rmb.ensureOutwardWinding();
@@ -428,13 +429,13 @@ function buildTestSection1DoubleShear(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't1_vguide_roller',
-      name: `Support-Free Plastic V-Groove Guide Roller (624ZZ${kin.vGuideSnapLip > 0.01 ? ', Snap-Fit' : ''})`,
+      name: `Narrow ${st.width.toFixed(1)} mm 45° Angular V-Guide Roller (Ø${(st.rRoot * 2).toFixed(1)} mm Groove, 624ZZ${snapMetrics?.active ? ', Snap-Fit' : ''})`,
       mesh: rmb,
       color: 0x34d399,
       assemblyTransform: { position: [-st.width * 0.5, vGuideY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
       explodedOffset: [0, 14, 0],
       animation: { axis: 'z', pivot: [0, 0, st.width * 0.5], speedMultiplier: 2.0 },
-      printOrientationNote: 'Support-free 624ZZ TPU V-guide roller; slides ±2 mm in the spine anti-rotation hex slot & Left Bridge Ø14 mm socket slot.'
+      printOrientationNote: 'Support-free narrow 5.8 mm 624ZZ TPU 45° angular V-guide roller; fits cleanly inside the extended arch U-channel.'
     }));
 
     const bRightX = st.width * 0.5 - kin.vGuideBearingRightOffset;
@@ -446,7 +447,7 @@ function buildTestSection1DoubleShear(params, kin) {
     const clearToRoller = Math.max(0.8, (kin.spineInnerX - 0.05) - st.width * 0.5 - 0.35);
     const flangeH = Math.min(1.4, clearToRoller * 0.52);
     const bevelH = Math.min(1.5, Math.max(0.4, clearToRoller - flangeH));
-    const rFlange = Math.min(5.4, rBarrel + bevelH);
+    const rFlange = Math.min(4.5, rBarrel + bevelH);
     const buildVGuideSleeve = () => {
       const m = new ManifoldMeshBuilder();
       if (rFlange > rBarrel + 0.35 && flangeH + bevelH < vSpLen - 0.5) {
@@ -1476,11 +1477,14 @@ function buildTestSection4MotorAndGt2(params, kin) {
       topFlangeRim: gt.idlerTopRim,
       flatChamfer: 0.15,
       grooveType: 'flat',
-      boreR: 4.1,
+      boreR: gt.boreR,
       bearingPocketR: gt.bearingPocketR,
       bearingPocketDepth: gt.pocketDepth,
       bearingSnapLip: kin.miniBearingSnapLip,
       doubleBearingPocket: false,
+      backCounterboreR: gt.backCounterboreR,
+      backShelfThick: gt.backShelfThick,
+      backMouthChamfer: gt.backMouthChamfer,
       lipChamfer: 0.35,
       segments: 44
     });

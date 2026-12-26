@@ -105,6 +105,8 @@ export const ringSawProject = {
         { key: 'primaryBeltThick', label: 'Primary GT2 Belt Thickness', min: 1.0, max: 4.2, step: 0.1, unit: 'mm', decimals: 1 },
         { key: 'driveWheelOD', label: 'Toothed C-Belt Drive Gear Ø', min: 26, max: 42, step: 1, unit: 'mm', decimals: 0 },
         { key: 'idlerWheelOD', label: 'Smooth C-Belt Idlers Ø (8×)', min: 20, max: 34, step: 0.5, unit: 'mm', decimals: 1 },
+        { key: 'p5IdlerOD', label: 'Upper Tensioner Idler Ø (P5)', min: 20, max: 52, step: 0.5, unit: 'mm', decimals: 1 },
+        { key: 'vGuideGrooveOD', label: 'Arch V-Guide Groove Ø (G1–G4)', min: 17.0, max: 24.0, step: 0.2, unit: 'mm', decimals: 1 },
         { key: 'drivenPulleyTeeth', label: 'Motor GT2 Driven Teeth', min: 40, max: 76, step: 2, unit: 'T', decimals: 0 },
         { key: 'motorPulleyTeeth', label: 'Motor GT2 Pinion Teeth', min: 16, max: 30, step: 2, unit: 'T', decimals: 0 },
         { key: 'primaryTensionerPosMm', label: 'Primary C-Belt Tensioner (P5, M5×30)', min: 0, max: 15, step: 0.5, unit: 'mm', decimals: 1 },
@@ -174,6 +176,7 @@ export const ringSawProject = {
       ],
       sliders: [
         { key: 'bearingFitClearance', label: 'Bearing Press-Fit (+radial)', min: 0.02, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
+        { key: 'absBearingShrinkagePct', label: 'ABS Bearing Shrinkage Comp.', min: 0.0, max: 1.5, step: 0.1, unit: '%', decimals: 1 },
         { key: 'shaftPinOffset', label: 'Shaft / Bushing Pin Offset (radial)', min: -0.22, max: 0.08, step: 0.01, unit: 'mm', decimals: 2 },
         { key: 'bearingSnapLip', label: 'Wheel Bearing Snap Lip (+radial)', min: 0.00, max: 0.45, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'tpuSnapLip', label: 'TPU V-Tire Snap Lip (+radial)', min: 0.00, max: 0.60, step: 0.02, unit: 'mm', decimals: 2 },
