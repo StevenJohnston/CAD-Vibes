@@ -10,6 +10,7 @@ A zero-build-step, browser-based **Parametric 3D CAD Studio** built with Three.j
 - **100mm Window Exhaust Duct** — Constant-area corner & sill-offset 100 mm (4") flex duct to 2×2 window seal adapter.
 - **100% Printable Angle-izer** — Max-diagonal flat-print multi-angle template tool with FDM coarse threads, flush T-bolts, star knobs, and 90° L-square.
 - **Copper Foil Applicator** — Parametric stained glass tabletop dispenser & centering foiler with liner peeler, swap-in foil guides, and centering roller.
+- **GT2 Belt Grooving Jig** — Zero-hardware Ring Saw companion fixture that threads directly onto a corded Mastercraft / Dremel rotary tool's removable nose shroud threads, enclosing a closed-loop 6 mm GT2 belt in a tight 4-sided anti-bow tunnel with 0.20 mm/flute printed depth barrel, tapered wedge lock pins, and a 4-in-1 nose thread finder gauge.
 - **Zip Bag Vacuum Valve Tag** — Screw-in PETG/TPU umbrella check valve and gasket system that turns any zip bag into a vacuum bag.
 - **Stained Glass Ring Saw** *(hidden by default in sidebar)* — Belt-driven parametric diamond ring saw with water sump, blade guides, and hardware-matched tolerances.
 

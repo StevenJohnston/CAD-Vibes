@@ -137,7 +137,28 @@ const PARAM_ALIAS_MAP = {
   includeCordGrommet: { file: 'grom', tag: 'GROM' },
   frontDripLipHeight: { file: 'lipH', tag: 'LIPH' },
   channelHeight: { file: 'chH', tag: 'CHH' },
-  includeTopRimRails: { file: 'topR', tag: 'TOPR' }
+  includeTopRimRails: { file: 'topR', tag: 'TOPR' },
+
+  // GT2 Belt Grooving Jig (Zero-Hardware Mastercraft/Dremel Ring Saw Companion)
+  noseThreadPreset: { file: 'nose', tag: 'NOSE' },
+  noseThreadDia: { file: 'nosD', tag: 'NOSD' },
+  noseThreadPitch: { file: 'nosP', tag: 'NOSP' },
+  noseThreadLen: { file: 'nosL', tag: 'NOSL' },
+  noseThreadClearance: { file: 'nosC', tag: 'NOSC' },
+  depthThreadClearance: { file: 'depC', tag: 'DEPC' },
+  beltWidth: { file: 'bltW', tag: 'BLTW' },
+  beltThickness: { file: 'bltT', tag: 'BLTT' },
+  beltToothHeight: { file: 'tthH', tag: 'TTHH' },
+  grooveClearance: { file: 'grvC', tag: 'GRVC' },
+  grooveDepth: { file: 'grvD', tag: 'GRVD' },
+  burrOD: { file: 'burD', tag: 'BURD' },
+  burrStickout: { file: 'burS', tag: 'BURS' },
+  depthOffsetMm: { file: 'zOff', tag: 'ZOFF' },
+  includeClampEar: { file: 'clmp', tag: 'CLMP' },
+  includeDepthGauge: { file: 'dgag', tag: 'DGAG' },
+  beltTrackClearance: { file: 'trkC', tag: 'TRKC' },
+  beltVerticalClearance: { file: 'vrtC', tag: 'VRTC' },
+  dovetailClearance: { file: 'dtClr', tag: 'DTCL' }
 };
 
 export function getProjectVersion(project) {
