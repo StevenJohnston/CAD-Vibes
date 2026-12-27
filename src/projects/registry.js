@@ -7,6 +7,7 @@
  *   3. Set `defaultHidden: true` on any project you want hidden until revealed via the sidebar footer icon.
  */
 
+import { capsuleFillerProject } from './capsule-filler/index.js';
 import { grinderSplashShieldProject } from './grinder-splash-shield/index.js';
 import { stainedGlassStandProject } from './stained-glass-stand/index.js';
 import { inlayTrayProject } from './inlay-tray/index.js';
@@ -29,6 +30,7 @@ try {
 
 export const PROJECTS = [
   ...localProjects,
+  capsuleFillerProject,
   grinderSplashShieldProject,
   stainedGlassStandProject,
   inlayTrayProject,

@@ -160,7 +160,28 @@ const PARAM_ALIAS_MAP = {
   includeDepthGauge: { file: 'dgag', tag: 'DGAG' },
   beltTrackClearance: { file: 'trkC', tag: 'TRKC' },
   beltVerticalClearance: { file: 'vrtC', tag: 'VRTC' },
-  dovetailClearance: { file: 'dtClr', tag: 'DTCL' }
+  dovetailClearance: { file: 'dtClr', tag: 'DTCL' },
+
+  // 10×10 Medical Capsule Filler
+  capsuleSize: { file: 'capSz', tag: 'CAPSZ' },
+  fastenerMode: { file: 'hw', tag: 'HWMOD' },
+  boltHeadType: { file: 'm4hd', tag: 'M4HD' },
+  bodyClearance: { file: 'bdyClr', tag: 'BDYC' },
+  capClearance: { file: 'capClr', tag: 'CAPC' },
+  bodyHeightTrim: { file: 'hTrim', tag: 'HTRM' },
+  slideClearance: { file: 'sldClr', tag: 'SLDC' },
+  springWallThick: { file: 'sprW', tag: 'SPRW' },
+  pressStrokePct: { file: 'press', tag: 'PRSS' },
+  gaugePreset: { file: 'gPre', tag: 'GPRE' },
+  gaugeTolMin: { file: 'gMin', tag: 'GMIN' },
+  gaugeTolStep: { file: 'gStp', tag: 'GSTP' },
+  gaugeStepCount: { file: 'gCnt', tag: 'GCNT' },
+  gaugeIncludeMiddleTest: { file: 'gMid', tag: 'GMID' },
+  includeAlignmentTray: { file: 'tray', tag: 'TRAY' },
+  includePowderGuard: { file: 'grd', tag: 'GRD' },
+  includeTamper: { file: 'tamp', tag: 'TAMP' },
+  includeSpreader: { file: 'sprd', tag: 'SPRD' },
+  includeTpuFeet: { file: 'feet', tag: 'FEET' }
 };
 
 export function getProjectVersion(project) {
