@@ -17,6 +17,7 @@ import { foilApplicatorProject } from './foil-applicator/index.js';
 import { ringSawProject } from './ring-saw/index.js';
 import { beltGroovingJigProject } from './belt-grooving-jig/index.js';
 import { vacuumValveProject } from './vacuum-valve/index.js';
+import { lightFixtureProject } from './light-fixture/index.js';
 
 let localProjects = [];
 try {
@@ -31,6 +32,7 @@ try {
 export const PROJECTS = [
   ...localProjects,
   capsuleFillerProject,
+  lightFixtureProject,
   grinderSplashShieldProject,
   stainedGlassStandProject,
   inlayTrayProject,
