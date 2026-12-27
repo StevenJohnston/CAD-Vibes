@@ -69,7 +69,7 @@ Parts listed here are **already physically 3D-printed**. Any fit, clearance, or 
 | :--- | :---: | :---: | :--- |
 | **`608-2RS`** | `8 × 22 × 7` | **`Ø11.75 mm`** (Verified) | **11× allocated (default main bearing):** 3× P_drive (2× spine + 1× left bridge), 8× C-belt idlers (`P1–P8`). All printed contact noses capped at `≤ Ø11.3 mm`. |
 | **`624ZZ`** | `4 × 13 × 5` | **`Ø6.10 mm`** (Verified) | **9× allocated (1× spare):** 2× Under-Table Pinch Bridge, 2× Upper Stabilizer Foot, 4× TPU V-Groove Guides (`G1–G4`), 1× Secondary GT2 Tensioner Idler (`12c`). All printed contact noses stepped to `≤ Ø5.9 mm`. |
-| **`623ZZ`** | `3 × 10 × 4` | Nominal | ~10× available |
+| **`623ZZ`** | `3 × 10 × 4` | `Ø5.00 mm` (Nominal) | **4× allocated (~6× spare):** 4× Arch Keeper Rollers (`K1–K4`, `17e–17h` inside `19a–19d`). Stepped M3 sleeves (`18i–18p`) capped at `Ø4.70 mm` contact nose. |
 | **`627ZZ`** | `7 × 22 × 7` | Nominal | ~10× available |
 | **`685ZZ`** | `5 × 11 × 5` | Nominal | ~10× available |
 | **`687ZZ`** | `7 × 14 × 5` | Nominal | ~10× available |

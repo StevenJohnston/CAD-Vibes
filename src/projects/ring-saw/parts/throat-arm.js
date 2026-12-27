@@ -1386,24 +1386,37 @@ export function buildThroatArm(params, kin) {
       ...[...fullInnerChain].reverse()
     ]);
 
-    // FULL INSIDE-C SPLASH LINER (spans w = wSide .. wSpineRight right along G3 -> G2 -> rising rear blade!)
+    // FULL INSIDE-C SPLASH LINER (spans w = wSide .. wSpineRight right along G3 -> G2 -> rising rear blade,
+    // strictly clearing K3, K4, and the P4 blade-keeper bridge even at full +6.0 mm bayonet lift!)
     const rVBoss = 13.0;
     const rBossIdler = Math.max(15.5, kin.idlerBeltPulleyR + 2.5, kin.idlerSocketR + 4.8);
     const yInnerSpine = Math.max(kin.tableMaxY + 4.0, kin.p3.y - rBossIdler);
-    const zG3Ceil = Math.min(kin.g3.z - rVBoss, kin.g3.rollerZ - kin.g3.rOut - 0.8);
+    const bk = kin.bladeKeepers;
+    const k3St = bk && bk.enabled ? bk.stations.find(s => s.id === 'k3') : null;
+    const k4St = bk && bk.enabled ? bk.stations.find(s => s.id === 'k4') : null;
+    const kLugMinZ = (st) => st
+      ? Math.min(st.z - bk.outR, (kin.bladeCenterZ + (st.rOrbit - bk.slotHalfTravel) * st.uz) - bk.lugR)
+      : 1e9;
+    const zG3Ceil = Math.min(kin.g3.z - rVBoss, kin.g3.rollerZ - kin.g3.rOut - 0.8, kLugMinZ(k4St) - 1.2);
     const zG2Ceil = Math.min(kin.g2.z - rVBoss, kin.g2.rollerZ - kin.g2.rOut - 0.8);
-    const dropClr = dropZ + 1.3;
-    const linerT = 2.4;
+    const dropClr = dropZ + 1.4;
+    const linerT = 2.2;
 
-    const yLinerRearOut = Math.min(yInnerSpine - 0.8, kin.bladeInnerR - 1.6);
-    const yLinerRearIn = Math.max(kin.tableMaxY + 0.6, yLinerRearOut - linerT);
+    const p4BridgeClearY = bk && bk.enabled
+      ? Math.sqrt(Math.max(100, bk.pBridgeInnerR * bk.pBridgeInnerR - Math.pow((kin.p4.z - kin.bladeCenterZ), 2))) - 1.4
+      : 1e9;
+    const yLinerRearOut = Math.min(yInnerSpine - 0.8, kin.bladeInnerR - 1.6, p4BridgeClearY);
+    const yLinerRearIn = Math.max(kin.tableMaxY - 1.8, yLinerRearOut - linerT);
     const zLinerBot = kin.tableTopZ + 1.5;
     const zLinerG2Out = zG2Ceil - dropClr;
     const zLinerG2In = zLinerG2Out - linerT;
     const zLinerG3Out = zG3Ceil - dropClr;
     const zLinerG3In = zLinerG3Out - linerT;
-    const zLinerCorner = Math.max(zLinerBot + 6.0, Math.min(zLinerG2Out - 12.0, kin.tableTopZ + 9.0));
-    const yLinerG2R = kin.g2.y + rVBoss - 4.0;
+    const zK3ClearOut = k3St ? (kLugMinZ(k3St) - dropClr - 0.8) : zLinerG2Out;
+    const zLinerCorner = Math.max(zLinerBot + 6.0, Math.min(zLinerG2Out - 12.0, zK3ClearOut - 3.0, kin.tableTopZ + 9.0));
+    const yLinerG2R = k3St
+      ? Math.min(kin.g2.y + rVBoss - 4.0, (k3St.rOrbit - bk.slotHalfTravel) * k3St.ux - bk.lugR - 1.6)
+      : (kin.g2.y + rVBoss - 4.0);
     const yLinerG2L = kin.g2.y - rVBoss;
     const yLinerG3R = kin.g3.y + rVBoss;
     const yLinerG3L = kin.g3.y - rVBoss;
@@ -1412,7 +1425,7 @@ export function buildThroatArm(params, kin) {
       { x: yLinerG3L,     y: zLinerG3Out },
       { x: yLinerG3R,     y: zLinerG3Out },
       { x: yLinerG2L,     y: zLinerG2Out },
-      { x: yLinerG2R,     y: zLinerG2Out },
+      { x: yLinerG2R,     y: Math.min(zLinerG2Out, zK3ClearOut) },
       { x: yLinerRearOut, y: zLinerCorner },
       { x: yLinerRearOut, y: zLinerBot }
     ];
@@ -1420,7 +1433,7 @@ export function buildThroatArm(params, kin) {
       { x: yLinerG3L,       y: zLinerG3In },
       { x: yLinerG3R - 0.6, y: zLinerG3In },
       { x: yLinerG2L - 0.6, y: zLinerG2In },
-      { x: yLinerG2R - 1.4, y: zLinerG2In },
+      { x: yLinerG2R - 1.4, y: Math.min(zLinerG2In, zK3ClearOut - linerT) },
       { x: yLinerRearIn,    y: zLinerCorner - 1.0 },
       { x: yLinerRearIn,    y: zLinerBot }
     ];

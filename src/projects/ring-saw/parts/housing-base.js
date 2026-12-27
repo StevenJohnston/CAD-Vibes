@@ -2502,7 +2502,7 @@ export function buildHousingBase(params, kin) {
     const frontTabChamf = 2.5; // 45° bottom-front lead-in bevel for effortless push-down seating!
     const fTabY0 = kin.sumpInnerMinY + 0.22;
     const fTabY1 = Math.min(kin.pinchLow.frontYAtTop - 2.4, fTabY0 + 5.2);
-    const fTabInX = Math.max(kin.pinchAxisX + kin.pinchBearingR + 1.4, 15.5);
+    const fTabInX = Math.max(kin.pinchAxisX + (kin.pinchOuterR || kin.pinchBearingR) + 1.4, 15.5);
     const fTabOutL = Math.max(kin.sumpInnerMinX + 4.2, -Math.min(34.0, Math.abs(kin.sumpInnerMinX) - 4.2));
     const fTabOutR = Math.min(kin.sumpInnerMaxX - 4.2, +Math.min(34.0, kin.sumpInnerMaxX - 4.2));
     const frontLockTabs = [];
@@ -2602,7 +2602,7 @@ export function buildHousingBase(params, kin) {
     const sumpSafeMaxX = Math.min(kin.sumpInnerMaxX, Math.abs(kin.sumpInnerMinX)) - 4.0;
     const sumpSafeMinY = Math.max(kin.sumpInnerMinY + 6.5, fTabY1 + 1.5);
     const sumpSafeMaxY = kin.sumpInnerMaxY - 4.5;
-    const pinchSafeX = kin.pinchAxisX + kin.pinchBearingR + 2.6;
+    const pinchSafeX = kin.pinchAxisX + (kin.pinchOuterR || kin.pinchBearingR) + 2.6;
     const pinchSafeY = kin.pinchLow.backYAtSaddle + 5.0;
     const pinchFrontSafeY = kin.pinchLow.frontYAtTop - 3.5; // Opens full-width forward splash grate directly ahead of blade & pinch bridge!
 

@@ -301,29 +301,29 @@ export const PRINTER_PRESETS = {
 
 export const BEARING_SNAP_PRESETS = {
   'abs-recommended': {
-    label: 'ABS Wheels + TPU V-Tires (Recommended — 0.10 / 0.38 mm)',
+    label: 'ABS Wheels + TPU V-Tires (Recommended — 0.10 / 0.42 mm)',
     bearingSnapLip: 0.10,
-    tpuSnapLip: 0.38
+    tpuSnapLip: 0.42
   },
   'petg-standard': {
-    label: 'PETG Basic / Matte Wheels (0.26 / 0.38 mm)',
+    label: 'PETG Basic / Matte Wheels (0.26 / 0.42 mm)',
     bearingSnapLip: 0.26,
-    tpuSnapLip: 0.38
+    tpuSnapLip: 0.42
   },
   'pla-tough': {
-    label: 'PLA Tough+ Wheels (0.18 / 0.38 mm)',
+    label: 'PLA Tough+ Wheels (0.18 / 0.42 mm)',
     bearingSnapLip: 0.18,
-    tpuSnapLip: 0.38
+    tpuSnapLip: 0.42
   },
   'cf-gf-rigid': {
-    label: 'ABS-GF / PETG-CF / PLA-CF (Gentle 0.12 / 0.38 mm)',
+    label: 'ABS-GF / PETG-CF / PLA-CF (Gentle 0.12 / 0.42 mm)',
     bearingSnapLip: 0.12,
-    tpuSnapLip: 0.38
+    tpuSnapLip: 0.42
   },
   'tpu-all': {
-    label: 'TPU 95A All Rollers (Deep 0.38 / 0.38 mm)',
-    bearingSnapLip: 0.38,
-    tpuSnapLip: 0.38
+    label: 'TPU 95A All Rollers (Deep 0.42 / 0.42 mm)',
+    bearingSnapLip: 0.42,
+    tpuSnapLip: 0.42
   },
   'none-pressfit': {
     label: 'Press-Fit Only — No Snap Lip (0.00 mm)',
@@ -452,18 +452,22 @@ export const DEFAULT_PARAMS = {
   pwmWidth: 59.0,             // Verified RioRand PWM depth front-to-back (59 mm along X in side-facing right pod!)
   pwmHeight: 32.0,            // Verified RioRand PWM metal case height (32 mm bottom-to-top, PCB flat horizontal!)
 
-  // Lateral Blade-Centering & Stabilization (4x 624ZZ Pinch Bearings + 4x Narrow Angular V-Groove Tires over 624ZZ)
-  stabilizerHeightMm: 12.5,   // Height of adjustable upper pinch stabilizer center above worktable (12.5 mm = ~5.2 mm fork / ~6.0 mm bearing above table for 4 mm glass; adjusts up to 15.1 mm for 7 mm glass!)
-  bladeGuideClearance: 0.10,  // Per-side lateral pinch bearing clearance from diamond blade face (mm)
-  vGuideRadialGap: 0.35,      // Nominal radial standoff clearance of plastic V-groove inner rollers (mm; guard-rail mode!)
-  vGuideGrooveOD: 21.0,       // Groove root diameter of 4× narrow angular arch V-guide rollers (17a–17d, 624ZZ); defaults to 21.0 mm (+4.0 mm over 17.0 mm baseline) so M4 axles bottom at the -2.0 mm inner stop of the frozen C-frame radial slots at nominal 0.35 mm blade tightness (03/03b untouched!)
+  // Lateral Blade-Centering & Stabilization (4x 624ZZ Pinch Bearings w/ Thin TPU Tires + 4x 624ZZ G1–G4 + 4x 623ZZ K1–K4 Inner Keepers + Stepped T-Slot Arches)
+  stabilizerHeightMm: 12.5,   // Height of adjustable upper pinch stabilizer center above worktable (12.5 mm = ~5.0 mm TPU-tire bottom above table for 3–4.5 mm glass; adjusts up to 15.1 mm for 7.5 mm glass!)
+  bladeGuideClearance: 0.10,  // Per-side lateral pinch guide clearance from diamond blade face (mm)
+  pinchTireWall: 1.00,        // Radial wall thickness of replaceable snap-on TPU 95A tire case encasing each 624ZZ lateral pinch bearing (1.00 mm -> Ø15.0 mm smooth diamond-safe OD; 0.00 = bare steel 624ZZ!)
+  vGuideRadialGap: 0.35,      // FROZEN baseline slot datum for 03/03b (DO NOT CHANGE — leaves frozen C-frame radial slot centers identical!)
+  vGuideGrooveOD: 21.6,       // Groove root diameter of 4× narrow angular arch V-guide rollers (17a–17d, 624ZZ); 21.6 mm seats M4 axles firmly at the -2.0 mm inner hard stop of frozen 03/03b with tight 0.05 mm blade kissing clearance & >=0.23 mm belt-tooth clearance!
+  keeperRollerGap: 0.05,      // Nominal radial blade clearance for the 4× adjustable 623ZZ inner-rim keeper rollers (K1–K4, 17e–17h) mounted directly inside 19a–19d (±1.5 mm radial M3 slots, zero C-frame mods!)
+  archBladeSlotClearance: 0.34, // Per-side lateral clearance of the stepped T-slot blade-keeper lips & P1/P4/P6 pulley-gap bridges inside 19a–19d (0.34 mm/side -> 2.51 mm narrow slot around 1.83 mm blade; geometrically prevents climbing out of the 0.75 mm belt groove!)
 
   // 3D Printer Tolerances & Build Volume (Bambu Lab H2S default)
-  bearingFitClearance: 0.04,  // Per-side radial clearance for bearing seats (+0.08 mm diameter; verified on Board 1)
-  absBearingShrinkagePct: 0.5,// Linear cooling shrinkage comp (%) for unfilled ABS Black bearing pockets (09a–09h, 12c; frozen ABS-GF 03/03b & TPU 17a–17d untouched!)
+  bearingFitClearance: 0.04,  // Per-side radial clearance for rigid ABS/ABS-GF bearing seats (+0.08 mm diameter; verified on Board 1)
+  absBearingShrinkagePct: 0.5,// Linear cooling shrinkage comp (%) for unfilled ABS Black bearing pockets (09a–09h, 12c; frozen ABS-GF 03/03b & TPU 17a–17h untouched!)
+  tpuBearingFitClearance: 0.00,// Per-side radial clearance exclusively for flexible TPU 95A bearing pockets (17a–17d G1–G4 & 17e–17h K1–K4; 0.00 mm = snug elastomeric zero-slop grip — leaves all ABS bearing fits 100% untouched!)
   shaftPinOffset: 0.01,       // Per-side radial offset for printed male drive shaft & idler bushings (+0.01 mm radial = +0.02 mm Ø press-fit, e.g. Ø8.02 mm for 608-2RS; verified on Board 4)
   bearingSnapLip: 0.10,       // Radial snap-fit retention undercut on rigid ABS gears/wheels (mm; scaled for 624ZZ, verified on Board 9)
-  tpuSnapLip: 0.38,           // Radial snap-fit retention undercut on flexible TPU 95A V-guide tires (mm)
+  tpuSnapLip: 0.42,           // Radial snap-fit retention undercut on flexible TPU 95A V-guide & keeper tires (mm; full-height raised collar gives crisp, tight snap retention!)
   boltClearance: 0.20,        // Per-side radial clearance for bolt holes (+0.40 mm diameter)
   slidingClearance: 0.25,     // Per-side clearance for sliding tensioner block & removable worktable
   mortiseClearance: 0.10,     // Per-side snug structural clearance for C-frame mortise sockets & sump floor cradle (+0.20 mm total; physically verified perfect 2026-12-23)
@@ -570,11 +574,15 @@ export function validateParams(raw = {}) {
   p.pwmHeight = clamp(p.pwmHeight, 26, 44, DEFAULT_PARAMS.pwmHeight);
   p.stabilizerHeightMm = clamp(p.stabilizerHeightMm, 8.0, 32.0, DEFAULT_PARAMS.stabilizerHeightMm);
   p.bladeGuideClearance = clamp(p.bladeGuideClearance, 0.04, 0.30, DEFAULT_PARAMS.bladeGuideClearance);
+  p.pinchTireWall = clamp(p.pinchTireWall, 0.00, 1.50, DEFAULT_PARAMS.pinchTireWall);
   p.vGuideRadialGap = clamp(p.vGuideRadialGap, 0.0, 1.0, DEFAULT_PARAMS.vGuideRadialGap);
   p.vGuideGrooveOD = clamp(p.vGuideGrooveOD, 17.0, 24.0, DEFAULT_PARAMS.vGuideGrooveOD);
+  p.keeperRollerGap = clamp(p.keeperRollerGap, 0.0, 0.50, DEFAULT_PARAMS.keeperRollerGap);
+  p.archBladeSlotClearance = clamp(p.archBladeSlotClearance, 0.18, 0.65, DEFAULT_PARAMS.archBladeSlotClearance);
 
   p.bearingFitClearance = clamp(p.bearingFitClearance, 0.02, 0.35, DEFAULT_PARAMS.bearingFitClearance);
   p.absBearingShrinkagePct = clamp(p.absBearingShrinkagePct, 0.0, 1.5, DEFAULT_PARAMS.absBearingShrinkagePct);
+  p.tpuBearingFitClearance = clamp(p.tpuBearingFitClearance, -0.08, 0.12, DEFAULT_PARAMS.tpuBearingFitClearance);
   p.shaftPinOffset = clamp(p.shaftPinOffset, -0.25, 0.10, DEFAULT_PARAMS.shaftPinOffset);
   p.bearingSnapLip = clamp(p.bearingSnapLip, 0.00, 0.45, DEFAULT_PARAMS.bearingSnapLip);
   p.tpuSnapLip = clamp(p.tpuSnapLip, 0.00, 0.60, DEFAULT_PARAMS.tpuSnapLip);

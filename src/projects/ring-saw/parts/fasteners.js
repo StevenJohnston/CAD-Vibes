@@ -430,6 +430,38 @@ export function buildFasteners(params, kin) {
         [-78, 0, expZ]
       ));
     });
+
+    // 4× Sub-Flush M3×12 Hex Bolts + 4× Standard M3 Hex Nuts clamping K1–K4 (623ZZ) Arch Keeper Rollers inside 19a–19d!
+    if (kin.bladeKeepers && kin.bladeKeepers.enabled && kin.bladeKeepers.stations.length > 0) {
+      const bk = kin.bladeKeepers;
+      const kNutMesh = buildNutMesh(3.0, { nyloc: false, hexRot: Math.PI / 6 });
+      const kExps = [
+        [28,   0, -30],
+        [28,  24,  -8],
+        [28,  24,  12],
+        [28, -18,  26]
+      ];
+      bk.stations.forEach((st, idx) => {
+        const exp = kExps[idx] || [28, 0, 0];
+        const kBoltMesh = buildHexBoltMesh(3.0, bk.m3BoltLen, { hexRot: Math.PI * 0.5 - st.theta });
+        parts.push(makeBoltPart(
+          `ref_keeper_bolt_${idx + 1}`,
+          `Sub-Flush Arch Keeper Axle Hex Bolt M3×${bk.m3BoltLen} (${st.id.toUpperCase()})`,
+          kBoltMesh,
+          [bk.m3HeadSeatX, st.y, st.z],
+          ROT_NEG_X,
+          [exp[0], exp[1], exp[2]]
+        ));
+        parts.push(makeNutPart(
+          `ref_keeper_nut_${idx + 1}`,
+          `Sub-Flush Arch Keeper Hex Nut M3 (${st.id.toUpperCase()})`,
+          kNutMesh,
+          [bk.m3NutSeatX, st.y, st.z],
+          ROT_NEG_X,
+          [-74, exp[1], exp[2]]
+        ));
+      });
+    }
   }
 
   // =========================================================================

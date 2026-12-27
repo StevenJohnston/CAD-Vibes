@@ -45,7 +45,13 @@ import {
 } from './housing-base.js';
 import { createPart } from '../../../cad/part-contract.js';
 import { buildMotorMount } from './motor-mount.js';
-import { buildPrintableDriveShaftMesh, buildDriveShaftLockCollarMesh } from './blade-and-rollers.js';
+import {
+  buildPrintableDriveShaftMesh,
+  buildDriveShaftLockCollarMesh,
+  buildSymmetricBeltIdlerMesh,
+  buildSymmetricIdlerRightFlangeMesh
+} from './blade-and-rollers.js';
+import { buildPinchTpuTireMesh } from './blade-guides.js';
 
 // Standard Three.js Euler XYZ transforms matching the main Ring Saw assembly
 const SIDE_PROFILE_POS = [Math.PI * 0.5, Math.PI * 0.5, 0];  // local (u, v, w) -> world (+w, +u, +v)
@@ -264,43 +270,69 @@ function buildTestSection1DoubleShear(params, kin) {
     }));
   }
 
-  // 3. Real Smooth Flanged Belt Idler Pulley + Ref Bearing (matches P1–P8, 45° self-supporting top flange!)
-  const pulleyRightX = kin.beltPulleyWidth - kin.idlerBeltCenterZ;
+  // 3. Real Smooth Flanged Belt Idler Pulley + Snap-On Right Flange + Ref Bearing (matches P1–P8!)
+  const si = kin.symIdler;
+  const useSym = Boolean(si && si.enabled);
+  const pulleyRightX = useSym ? si.pulleyRightX : (kin.beltPulleyWidth - kin.idlerBeltCenterZ);
+  const activeBeltCenterZ = useSym ? si.beltCenterZ : kin.idlerBeltCenterZ;
+  const activeBearRightOff = useSym ? si.bearingRightOffset : kin.idlerBearingRightOffset;
   {
-    const mb = new ManifoldMeshBuilder();
-    const w = kin.beltPulleyWidth;
-    const pocketDepth = kin.idlerPocketDepth;
-    addGroovedPulley(mb, {
-      outerR: kin.idlerBeltFlangeR,
-      grooveR: kin.idlerBeltPulleyR,
-      width: w,
-      bottomFlangeThick: kin.idlerFlangeBot,
-      topFlangeBevel: kin.idlerTopBevel,
-      topFlangeRim: kin.idlerTopRim,
-      grooveType: 'flat',
-      boreR: kin.idlerPulleyBoreR,
-      bearingPocketR: kin.absBearingPocketR,
-      bearingPocketDepth: pocketDepth,
-      bearingSnapLip: kin.mainBearingSnapLip,
-      doubleBearingPocket: false,
-      lipChamfer: 0.45,
-      flatChamfer: 0.15,
-      segments: 56
-    });
-    mb.ensureOutwardWinding();
-    mb.shiftToBedOrigin(true);
+    let mb;
+    if (useSym) {
+      mb = buildSymmetricBeltIdlerMesh(kin.p1, kin);
+    } else {
+      mb = new ManifoldMeshBuilder();
+      const w = kin.beltPulleyWidth;
+      const pocketDepth = kin.idlerPocketDepth;
+      addGroovedPulley(mb, {
+        outerR: kin.idlerBeltFlangeR,
+        grooveR: kin.idlerBeltPulleyR,
+        width: w,
+        bottomFlangeThick: kin.idlerFlangeBot,
+        topFlangeBevel: kin.idlerTopBevel,
+        topFlangeRim: kin.idlerTopRim,
+        grooveType: 'flat',
+        boreR: kin.idlerPulleyBoreR,
+        bearingPocketR: kin.absBearingPocketR,
+        bearingPocketDepth: pocketDepth,
+        bearingSnapLip: kin.mainBearingSnapLip,
+        doubleBearingPocket: false,
+        lipChamfer: 0.45,
+        flatChamfer: 0.15,
+        segments: 56
+      });
+      mb.ensureOutwardWinding();
+      mb.shiftToBedOrigin(true);
+    }
     items.push(mb);
 
     subParts.push(makeKitSubPart({
       id: 't1_smooth_idler',
-      name: `Smooth Flanged C-Belt Idler Pulley (Ø${(kin.idlerBeltPulleyR * 2).toFixed(0)} mm${kin.mainBearingSnapLip > 0.01 ? ', Snap-Fit' : ''})`,
+      name: `Smooth Flanged C-Belt Idler Pulley (Ø${(kin.idlerBeltPulleyR * 2).toFixed(0)} mm${useSym ? ', 90° Sym. Flange' : ''}${kin.mainBearingSnapLip > 0.01 ? ', Snap-Fit' : ''})`,
       mesh: mb,
       color: 0x06b6d4,
-      assemblyTransform: { position: [-kin.idlerBeltCenterZ, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+      assemblyTransform: { position: [-activeBeltCenterZ, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
       explodedOffset: [0, -14, 0],
-      animation: { axis: 'z', pivot: [0, 0, kin.idlerBeltCenterZ], speedMultiplier: -1.4 },
-      printOrientationNote: `45° self-supporting top flange (ZERO supports!). Press 1× ${params.bearingName} bearing into the +X pocket${kin.mainBearingSnapLip > 0.01 ? ` past the ${kin.mainBearingSnapLip.toFixed(2)} mm snap lip` : ''}.`
+      animation: { axis: 'z', pivot: [0, 0, activeBeltCenterZ], speedMultiplier: -1.4 },
+      printOrientationNote: useSym
+        ? `Symmetric 90° vertical-flange smooth idler (ZERO supports!). Press 1× ${params.bearingName} into the dead-centered pocket, then snap on the flat +X flange ring.`
+        : `45° self-supporting top flange (ZERO supports!). Press 1× ${params.bearingName} bearing into the +X pocket.`
     }));
+
+    if (useSym) {
+      const flMb = buildSymmetricIdlerRightFlangeMesh(kin.p1, kin);
+      items.push(flMb);
+      subParts.push(makeKitSubPart({
+        id: 't1_smooth_idler_right_flange',
+        name: 'Snap-On 90° Right Belt Flange Ring (09i)',
+        mesh: flMb,
+        color: 0x22d3ee,
+        assemblyTransform: { position: [si.beltTrackW * 0.5, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+        explodedOffset: [6, -14, 0],
+        animation: { axis: 'z', pivot: [0, 0, si.flangeT * 0.5], speedMultiplier: -1.4 },
+        printOrientationNote: 'Prints dead-flat on Z=0 (ZERO supports!). Snaps onto the +X spigot to create an exact 6.30 mm vertical belt track & hoop-lock the bearing.'
+      }));
+    }
 
     subParts.push(makeKitSubPart({
       id: 't1_ref_main_bearing',
@@ -308,14 +340,14 @@ function buildTestSection1DoubleShear(params, kin) {
       mesh: makeRefBearingMesh(params.bearingOD, params.bearingID, params.bearingWidth),
       printable: false,
       color: 0xcbd5e1,
-      assemblyTransform: { position: [pulleyRightX - kin.idlerBearingRightOffset - params.bearingWidth, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+      assemblyTransform: { position: [pulleyRightX - activeBearRightOff - params.bearingWidth, idlerY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
       explodedOffset: [8, -14, 0]
     }));
   }
 
   // 4. Real Idler Bushing + Left Spacer (or Right + Left Spacers)
   {
-    const bearingRightX = pulleyRightX - kin.idlerBearingRightOffset;
+    const bearingRightX = pulleyRightX - activeBearRightOff;
     const bearingLeftX = bearingRightX - params.bearingWidth;
     const xBridgeFace = kin.leftBridgeInnerX + 0.05;
     const capThick = Math.max(1.8, bearingLeftX - xBridgeFace);
@@ -419,6 +451,8 @@ function buildTestSection1DoubleShear(params, kin) {
       bearingPocketDepth: pocketDepth,
       bearingSnapLip: kin.vGuideSnapLip,
       snapLipProfile: snapMetrics,
+      snapCollarH: kin.vGuideSnapCollarH,
+      snapCollarR: kin.vGuideSnapCollarR,
       doubleBearingPocket: false,
       lipChamfer: 0.25,
       segments: 44
@@ -1659,7 +1693,7 @@ function buildTestSection5BladeGuides(params, kin) {
   const pl = kin.pinchLow;
   const ti = kin.throatInsert;
 
-  const innerSpanHalf = Math.max(24.0, kin.pinchAxisX + kin.pinchBearingR + 6.5);
+  const innerSpanHalf = Math.max(24.0, kin.pinchAxisX + (kin.pinchOuterR || kin.pinchBearingR) + 6.5);
   const wallW = Math.max(4.5, kin.wallT || params.wallThickness || 4.0);
   const outerSpanHalf = innerSpanHalf + wallW;
   const standH = Math.ceil((kin.tableBottomZ - pl.bottomZ) + 4.5);
@@ -2022,9 +2056,30 @@ function buildTestSection5BladeGuides(params, kin) {
     const boltZ = pl.originZ + headDist * pl.sin + dzShift;
     const nutY = pl.originY + nutDist * pl.cos + dyShift;
     const nutZ = pl.originZ + nutDist * pl.sin + dzShift;
+    const hasTpuTire = Boolean(kin.pinchTire?.enabled);
+    const tpuTireMesh = hasTpuTire ? buildPinchTpuTireMesh(kin) : null;
+    const tireRearDist = hasTpuTire ? (startDist + kin.pinchBearingW + kin.pinchTire.floorH) : 0;
+    const tireY = pl.originY + tireRearDist * pl.cos + dyShift;
+    const tireZ = pl.originZ + tireRearDist * pl.sin + dzShift;
+    const rotTire = [Math.PI * 0.5 + pl.tiltRad, 0, 0];
 
     [pl.xLeft, pl.xRight].forEach((bx, idx) => {
       const side = idx === 0 ? 'Left' : 'Right';
+      if (hasTpuTire) {
+        items.push(tpuTireMesh);
+        subParts.push(makeKitSubPart({
+          id: `t5_pinch_tpu_tire_${idx}`,
+          name: `${side} Thin TPU Pinch Tire (Ø${kin.pinchTire.od.toFixed(1)} mm over 624ZZ)`,
+          mesh: tpuTireMesh,
+          color: 0xe11d48,
+          assemblyTransform: {
+            position: [bx, tireY, tireZ],
+            rotation: rotTire
+          },
+          explodedOffset: [idx === 0 ? -12 : 12, 4, 18],
+          animation: { axis: 'z', pivot: [0, 0, kin.pinchTire.floorH + 2.5], speedMultiplier: idx === 0 ? -2.2 : 2.2 }
+        }));
+      }
       subParts.push(makeKitSubPart({
         id: `t5_ref_pinch_624_${idx}`,
         name: `Ref ${side} 624ZZ Pinch Bearing (${pl.tiltDeg.toFixed(1)}° radial)`,

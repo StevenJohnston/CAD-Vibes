@@ -171,12 +171,13 @@ export const ringSawProject = {
           paramKey: 'bearingSnapPreset',
           label: 'Bearing Snap-Fit Profile (Material-Specific)',
           options: BEARING_SNAP_PRESETS,
-          hint: 'Preset to ABS Black (0.10 mm lip) for wheels/idlers + TPU 95A HF (0.38 mm lip) for V-tires. Print Board 9 to verify!'
+          hint: 'Preset to ABS Black (0.10 mm lip) for wheels/idlers + TPU 95A HF (0.42 mm raised-collar snap lip) for V-tires. Print Board 9 to verify!'
         }
       ],
       sliders: [
         { key: 'bearingFitClearance', label: 'Bearing Press-Fit (+radial)', min: 0.02, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'absBearingShrinkagePct', label: 'ABS Bearing Shrinkage Comp.', min: 0.0, max: 1.5, step: 0.1, unit: '%', decimals: 1 },
+        { key: 'tpuBearingFitClearance', label: 'TPU Roller Bearing Fit (+radial)', min: -0.08, max: 0.12, step: 0.01, unit: 'mm', decimals: 2 },
         { key: 'shaftPinOffset', label: 'Shaft / Bushing Pin Offset (radial)', min: -0.22, max: 0.08, step: 0.01, unit: 'mm', decimals: 2 },
         { key: 'bearingSnapLip', label: 'Wheel Bearing Snap Lip (+radial)', min: 0.00, max: 0.45, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'tpuSnapLip', label: 'TPU V-Tire Snap Lip (+radial)', min: 0.00, max: 0.60, step: 0.02, unit: 'mm', decimals: 2 },
@@ -187,7 +188,10 @@ export const ringSawProject = {
         { key: 'gt2ToothClearance', label: 'GT2 Pulley Tooth Clearance', min: -0.04, max: 0.20, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'gt2ToothDepth', label: 'GT2 Pulley Tooth Depth', min: 0.75, max: 1.15, step: 0.05, unit: 'mm', decimals: 2 },
         { key: 'bladeGuideClearance', label: 'Pinch Guide Clearance (/side)', min: 0.04, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
-        { key: 'vGuideRadialGap', label: 'Plastic V-Guide Guard Gap', min: 0.00, max: 0.80, step: 0.05, unit: 'mm', decimals: 2 }
+        { key: 'pinchTireWall', label: 'Pinch Bearing TPU Tire Wall', min: 0.00, max: 1.50, step: 0.05, unit: 'mm', decimals: 2 },
+        { key: 'vGuideRadialGap', label: 'V-Guide Slot Datum (Frozen 03/03b)', min: 0.00, max: 0.80, step: 0.05, unit: 'mm', decimals: 2 },
+        { key: 'keeperRollerGap', label: 'Arch K1–K4 Keeper Gap (623ZZ)', min: 0.00, max: 0.40, step: 0.02, unit: 'mm', decimals: 2 },
+        { key: 'archBladeSlotClearance', label: 'Stepped Arch Blade Slot (/side)', min: 0.20, max: 0.60, step: 0.02, unit: 'mm', decimals: 2 }
       ]
     }
   ],

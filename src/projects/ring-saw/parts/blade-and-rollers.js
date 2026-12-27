@@ -289,6 +289,113 @@ export function buildDriveShaftLockCollarMesh(kin) {
   return colMb;
 }
 
+/**
+ * Builds a 100% support-free, 2-piece symmetric dead-vertical 90° flanged smooth C-belt idler main body:
+ *   - Bottom (-X) 90° vertical flange (z = 0..flangeT)
+ *   - Tight 6.30 mm (±0.15 mm/side) flat belt track (z = flangeT..flangeT+beltTrackW) — ZERO 45° ramp for the belt to climb!
+ *   - Top (+X) stepped centering spigot w/ 45° self-supporting snap retention bead accepting flat right flange ring (09i)!
+ *   - Dead-centered 608-2RS bearing pocket (X = -3.50..+3.50) w/ 45° snap-fit retention lip hoop-locked by 09i!
+ */
+export function buildSymmetricBeltIdlerMesh(st, kin) {
+  const si = kin.symIdler;
+  const mb = new ManifoldMeshBuilder();
+  const isP5 = st.role === 'tensioner';
+  const rGroove = st.r;
+  const flR = isP5 ? si.p5FlangeR : si.flangeR;
+  const rSpigot = isP5 ? si.p5SpigotR : si.spigotR;
+  const flT = si.flangeT;
+  const totalW = si.totalW;
+  const zSpigotBase = flT + si.beltTrackW;
+  const floorH = si.floorH;
+  const boreR = kin.idlerPulleyBoreR;
+  const pocketR = kin.absBearingPocketR;
+  const lipM = si.snapMetrics;
+  const ch = 0.35;
+  const snapLip = si.ringSnapLip;
+  const zBeadBot = Number((zSpigotBase + 0.55).toFixed(3));
+  const zBeadTop = Number((zBeadBot + snapLip + 0.25).toFixed(3));
+  const topCh = Math.min(0.25, Math.max(0.12, totalW - (zBeadTop + snapLip) - 0.08));
+
+  const prof = [
+    { r: boreR, z: 0 },
+    { r: flR - ch, z: 0 },
+    { r: flR, z: ch },
+    { r: flR, z: flT },
+    { r: rGroove + 0.12, z: flT },
+    { r: rGroove, z: flT + 0.12 },
+    { r: rGroove, z: zSpigotBase },
+    { r: rSpigot, z: zSpigotBase },
+    { r: rSpigot, z: zBeadBot },
+    { r: rSpigot + snapLip, z: zBeadBot + snapLip },
+    { r: rSpigot + snapLip, z: zBeadTop },
+    { r: rSpigot, z: zBeadTop + snapLip },
+    { r: rSpigot, z: totalW - topCh },
+    { r: rSpigot - topCh, z: totalW }
+  ];
+
+  if (lipM && lipM.active) {
+    prof.push(
+      { r: lipM.entryR, z: totalW },
+      { r: lipM.lipR, z: totalW - lipM.entryH },
+      { r: lipM.lipR, z: totalW - lipM.entryH - lipM.crestH },
+      { r: pocketR, z: totalW - lipM.totalH }
+    );
+  } else {
+    prof.push({ r: pocketR, z: totalW });
+  }
+  prof.push(
+    { r: pocketR, z: floorH },
+    { r: boreR, z: floorH }
+  );
+
+  addRevolveProfile(mb, prof, { segments: 56, closedLoop: true });
+  mb.ensureOutwardWinding();
+  mb.shiftToBedOrigin(true);
+  return mb;
+}
+
+/**
+ * Builds the matching flat-printed snap-on +X right belt-retention flange ring (09i) for symmetric smooth idlers:
+ *   - Prints dead-flat on Z=0 (1.50 mm thick, 0° overhangs > 45°, ZERO supports!)
+ *   - Forms a dead-vertical 90° +X belt flange matching the -X flange (exact 6.30 mm belt track, ZERO lateral belt drift!)
+ *   - Snaps positively onto 09a–09h's 45° spigot bead, hoop-locking both the flange and the 608-2RS bearing retention lip!
+ */
+export function buildSymmetricIdlerRightFlangeMesh(st, kin) {
+  const si = kin.symIdler;
+  const mb = new ManifoldMeshBuilder();
+  const isP5 = st.role === 'tensioner';
+  const flR = isP5 ? si.p5FlangeR : si.flangeR;
+  const rSpigot = isP5 ? si.p5SpigotR : si.spigotR;
+  const flT = si.flangeT;
+  const ch = 0.35;
+  const rBore = rSpigot + si.ringFitTol;
+  const snapLip = si.ringSnapLip;
+  const rRecess = rBore + snapLip + 0.03;
+  const zGrooveBot = 0.50;
+  const zGrooveTop = 1.00;
+  const rRamp = rRecess - rBore; // Exact 45.0° ramp height!
+
+  const prof = [
+    { r: rBore + 0.20, z: 0 },
+    { r: flR - 0.12, z: 0 },
+    { r: flR, z: 0.12 },
+    { r: flR, z: flT - ch },
+    { r: flR - ch, z: flT },
+    { r: rBore + 0.18, z: flT },
+    { r: rBore, z: flT - 0.18 },
+    { r: rBore, z: Math.min(flT - 0.20, zGrooveTop + rRamp) },
+    { r: rRecess, z: zGrooveTop },
+    { r: rRecess, z: zGrooveBot },
+    { r: rBore, z: Math.max(0.22, zGrooveBot - rRamp) },
+    { r: rBore, z: 0.20 }
+  ];
+
+  addRevolveProfile(mb, prof, { segments: 56, closedLoop: true });
+  mb.ensureOutwardWinding();
+  mb.shiftToBedOrigin(true);
+  return mb;
+}
+
 export function buildBladeAndRollers(params, kin) {
   const parts = [];
 
@@ -667,12 +774,19 @@ export function buildBladeAndRollers(params, kin) {
   }
 
   // =========================================================================
-  // 5. PRINTABLE: 8x Smooth Flanged Primary C-Belt Idler Pulleys (P1–P8)
-  //    Because the 1220 mm GT2 belt is flipped (toothed+slitted side OUTWARD),
-  //    ALL 8 interior C-loop idlers roll silently on the smooth fiberglass back!
-  //    Every pulley contacts the belt ONCE (zero double-riding!) and houses one snap-fit sealed bearing!
+  // 5. PRINTABLE: 8x Symmetric Dead-Vertical 90° Flanged Primary C-Belt Idler Pulleys (P1–P8)
+  //    + 8x Snap-On Flat Right Retention Flange Rings (09i_p1..p8)
+  //    Because the 1220 mm GT2 belt is flipped (toothed+slitted side OUTWARD), ALL 8 interior C-loop
+  //    idlers roll silently on the smooth fiberglass back inside an EXACT 6.30 mm (±0.15 mm/side!)
+  //    symmetric 90° vertical-flange groove with ZERO 45° ramp for the belt to climb off-center!
+  //    Every 608-2RS bearing sits dead-centered on X=0 and is hoop-locked by the snap-on 09i ring!
   // =========================================================================
+  const si = kin.symIdler;
+  const useSymIdler = Boolean(si && si.enabled);
   const buildBeltIdlerMesh = (st) => {
+    if (useSymIdler && !st.toothed) {
+      return buildSymmetricBeltIdlerMesh(st, kin);
+    }
     const mb = new ManifoldMeshBuilder();
     const w = kin.beltPulleyWidth;
     const pocketDepth = kin.idlerPocketDepth;
@@ -737,54 +851,90 @@ export function buildBladeAndRollers(params, kin) {
   ];
 
   const idlerMeshCache = new Map();
+  const flangeMeshCache = new Map();
   const absShrinkTag = params.absBearingShrinkagePct > 0.01
     ? ` Bearing pocket includes +${params.absBearingShrinkagePct.toFixed(1)}% ABS cooling shrinkage comp (Ø${(kin.absBearingPocketR * 2).toFixed(2)} mm CAD).`
     : '';
-  idlerStations.forEach(({ st, code, exp, alt }) => {
-    const cacheKey = `${st.toothed ? 'T' : 'S'}|${st.teeth || 0}|${st.r.toFixed(4)}|${st.rFlange.toFixed(4)}|${kin.absBearingPocketR.toFixed(4)}|${kin.mainBearingSnapLip.toFixed(3)}`;
+  const activeBeltCenterZ = useSymIdler ? si.beltCenterZ : kin.idlerBeltCenterZ;
+  idlerStations.forEach(({ st, code, pNum, exp, alt }) => {
+    const isP5 = st.role === 'tensioner';
+    const effFlangeR = useSymIdler ? (isP5 ? si.p5FlangeR : si.flangeR) : st.rFlange;
+    const cacheKey = `${useSymIdler ? 'SYM' : 'BEV'}|${st.toothed ? 'T' : 'S'}|${st.teeth || 0}|${st.r.toFixed(4)}|${effFlangeR.toFixed(4)}|${kin.absBearingPocketR.toFixed(4)}|${kin.mainBearingSnapLip.toFixed(3)}`;
     let mesh = idlerMeshCache.get(cacheKey);
     if (!mesh) {
       mesh = buildBeltIdlerMesh(st);
       idlerMeshCache.set(cacheKey, mesh);
     }
     const hasSnap = kin.mainBearingSnapLip > 0.01;
-    const isCustomP5 = st.role === 'tensioner' && Math.abs(st.r - kin.idlerBeltPulleyR) > 0.05;
+    const isCustomP5 = isP5 && Math.abs(st.r - kin.idlerBeltPulleyR) > 0.05;
     const diaTag = isCustomP5 ? `Ø${(st.r * 2).toFixed(1)} mm, ` : '';
     const stSpinRatio = kin.driveBeltPulleyR / (st.rp || kin.idlerBeltPitchR);
     parts.push(createPart({
       id: st.id,
-      name: `${st.name} (${diaTag}${params.bearingName}${hasSnap ? ', Snap-Fit' : ''})`,
+      name: `${st.name} (${diaTag}${useSymIdler ? '90° Sym. Flange, ' : ''}${params.bearingName}${hasSnap ? ', Snap-Fit' : ''})`,
       category: 'drive',
       filename: `${code}_${st.id}.stl`,
       mesh,
       printable: true,
       qty: 1,
-      ...partFilamentSpec('ABS_BLACK', 'Smooth fiber-free belt surface (zero C-belt abrasion), waterproof in wet sump, and ideal ~10–15% ductility for snap-fitting bearings without cracking the retention lip.', { alt }),
+      ...partFilamentSpec('ABS_BLACK', 'Smooth fiber-free belt surface (zero C-belt abrasion) with symmetric 90° vertical belt flanges (6.30 mm exact track — eliminates lateral belt walk!) and dead-centered bearing pocket hoop-locked by 09i.', { alt }),
       assemblyTransform: {
-        position: [-kin.idlerBeltCenterZ, st.y, st.z],
+        position: [-activeBeltCenterZ, st.y, st.z],
         rotation: [0, Math.PI * 0.5, 0]
       },
       explodedOffset: exp,
       animation: {
         axis: 'z',
-        pivot: [0, 0, kin.idlerBeltCenterZ],
+        pivot: [0, 0, activeBeltCenterZ],
         speedMultiplier: -stSpinRatio
       },
-      printOrientationNote: st.toothed
-        ? `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (45° self-supporting top flange & snap-fit pocket UP — ZERO supports). ${hasSnap ? `Press one ${params.bearingName} past the ${kin.mainBearingSnapLip.toFixed(2)} mm 45° snap-fit lip until it clicks home so the pulley cannot slide off!` : `Press one sealed ${params.bearingName} bearing in from the +X side.`}${absShrinkTag}`
-        : `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (45° self-supporting top flange & snap-fit pocket UP — ZERO supports). Smooth flanged idler rolls silently on the smooth fiberglass backing of the flipped GT2 belt. ${hasSnap ? `Snap-fit ${params.bearingName} past the ${kin.mainBearingSnapLip.toFixed(2)} mm retention lip until it clicks!` : ''}${absShrinkTag}`
+      printOrientationNote: useSymIdler
+        ? `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (ZERO supports!). Snap one ${params.bearingName} bearing into the dead-centered pocket, then press matching 09i_idler_right_flange_p${pNum}.stl flat onto the +X 45° snap spigot to form an exact ${si.beltTrackW.toFixed(1)} mm dead-vertical 90° belt track and hoop-lock the bearing!${absShrinkTag}`
+        : `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (45° self-supporting top flange & snap-fit pocket UP — ZERO supports). Smooth flanged idler rolls silently on the smooth fiberglass backing of the flipped GT2 belt.${absShrinkTag}`
     }));
+
+    // 5b. Matching Snap-On Flat +X Right Retention Flange Ring (09i_p1..p8)
+    if (useSymIdler && !st.toothed) {
+      const flKey = `FL|${st.r.toFixed(4)}|${effFlangeR.toFixed(4)}`;
+      let flMesh = flangeMeshCache.get(flKey);
+      if (!flMesh) {
+        flMesh = buildSymmetricIdlerRightFlangeMesh(st, kin);
+        flangeMeshCache.set(flKey, flMesh);
+      }
+      parts.push(createPart({
+        id: `idler_right_flange_p${pNum}`,
+        name: `Snap-On 90° Right Belt Flange Ring (P${pNum}${isCustomP5 ? `, Ø${(st.r * 2).toFixed(1)} mm` : ''})`,
+        category: 'drive',
+        filename: `09i_idler_right_flange_p${pNum}.stl`,
+        mesh: flMesh,
+        printable: true,
+        qty: 1,
+        ...partFilamentSpec('ABS_BLACK', 'Dead-vertical 90° +X flange eliminates the 45° belt-climb ramp on smooth idlers so the 6.0 mm GT2 belt stays locked within ±0.15 mm of centerline, while hoop-locking the bearing snap lip.', { alt: !alt }),
+        assemblyTransform: {
+          position: [si.beltTrackW * 0.5, st.y, st.z],
+          rotation: [0, Math.PI * 0.5, 0]
+        },
+        explodedOffset: [exp[0] * 0.65, exp[1], exp[2]],
+        animation: {
+          axis: 'z',
+          pivot: [0, 0, si.flangeT * 0.5],
+          speedMultiplier: -stSpinRatio
+        },
+        printOrientationNote: `ABS — Black (40101). Print DEAD-FLAT on Z=0 (0.16 mm layers, 100% walls, ZERO supports!). After snapping the ${params.bearingName} bearing into ${code}_${st.id}.stl, press this ring straight down onto the +X spigot until it clicks flush against the belt shoulder.${isCustomP5 ? '' : ' All standard P1–P8 right flange rings are 100% identical & interchangeable.'}`
+      }));
+    }
   });
 
   // =========================================================================
   // 6. PRINTABLE: Idler Bearing Inner-Race Standoffs OR Stepped Bearing->M4 Axle Bushings + Cap Washers
   //    P_drive integrates its inner-race standoff boss directly into 07_primary_belt_drive_pulley.stl.
-  //    Bearing seated position accounts automatically for the snap-fit retention lip inset (`kin.idlerBearingRightOffset`)!
+  //    Bearing seated position accounts automatically for the symmetric dead-centered bearing pocket (`si.bearingRightX`)!
   // =========================================================================
-  const pulleyRightX = kin.beltPulleyWidth - kin.idlerBeltCenterZ;
-  const pulleyLeftX = -kin.idlerBeltCenterZ;
+  const pulleyRightX = useSymIdler ? si.pulleyRightX : (kin.beltPulleyWidth - kin.idlerBeltCenterZ);
+  const pulleyLeftX = useSymIdler ? si.pulleyLeftX : (-kin.idlerBeltCenterZ);
+  const activeBearingRightOffset = useSymIdler ? si.bearingRightOffset : kin.idlerBearingRightOffset;
   if (kin.useIdlerBushing) {
-    const bearingRightX = pulleyRightX - kin.idlerBearingRightOffset;
+    const bearingRightX = pulleyRightX - activeBearingRightOffset;
     const bearingLeftX = bearingRightX - params.bearingWidth;
     const xBridgeFace = kin.leftBridgeInnerX + 0.05;
     const capThick = Math.max(1.8, bearingLeftX - xBridgeFace);
@@ -922,7 +1072,7 @@ export function buildBladeAndRollers(params, kin) {
       }));
     });
   } else {
-    const bearingRightX = pulleyRightX - kin.idlerBearingRightOffset;
+    const bearingRightX = pulleyRightX - activeBearingRightOffset;
     const bearingLeftX = bearingRightX - params.bearingWidth;
     const xBridgeFace = kin.leftBridgeInnerX + 0.05;
     const leftSpacerLen = Math.max(1.8, bearingLeftX - xBridgeFace);
@@ -1031,12 +1181,12 @@ export function buildBladeAndRollers(params, kin) {
     kin.spineOuterX - params.bearingWidth - 0.2, kin.pDrive.y, kin.pDrive.z, [36, 0, 0]
   ));
 
-  // 8x bearings inside belt idlers P1–P8 (seated behind snap-fit retention lip!)
+  // 8x bearings inside belt idlers P1–P8 (dead-centered behind snap-fit retention lip!)
   idlerStations.forEach(({ st, exp }, idx) => {
     parts.push(makeBearingRef(
       `ref_bearing_idler_${idx + 1}`,
       `Idler Bearing ${st.name} (${params.bearingName})`,
-      pulleyRightX - kin.idlerBearingRightOffset - params.bearingWidth, st.y, st.z,
+      pulleyRightX - activeBearingRightOffset - params.bearingWidth, st.y, st.z,
       [exp[0] * 0.75, exp[1], exp[2]]
     ));
   });

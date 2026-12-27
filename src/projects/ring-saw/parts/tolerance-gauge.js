@@ -1170,7 +1170,7 @@ function buildBoard9BearingSnapFit(params) {
     metalness: 0.12,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: `Print flat on Z=0 (0.16 mm layers, 4 walls, ZERO supports) in the SAME filament as your wheels! Includes active +${(params.absBearingShrinkagePct || 0).toFixed(1)}% ABS bearing shrinkage comp (set to 0.0% if testing TPU). Engraved with exact printed snap-lip crest IDs (mm): Top row = 5 thin-rim ${params.bearingName} snap cups (0.10 / .16 / .22 / .28 / .36 mm radial lip; ABS Black preset = 0.10 mm). Bottom row = 5 thin-rim 624ZZ snap cups (0.10 / .16 / .24 / .36 / .48 mm radial lip; ABS preset = 0.07 mm, TPU 95A HF preset = 0.38 mm). Push bearings back out through the bottom relief holes to reuse.`,
+    printOrientationNote: `Print flat on Z=0 (0.16 mm layers, 4 walls, ZERO supports) in the SAME filament as your wheels! Includes active +${(params.absBearingShrinkagePct || 0).toFixed(1)}% ABS bearing shrinkage comp (set to 0.0% if testing TPU). Engraved with exact printed snap-lip crest IDs (mm): Top row = 5 thin-rim ${params.bearingName} snap cups (0.10 / .16 / .22 / .28 / .36 mm radial lip; ABS Black preset = 0.10 mm). Bottom row = 5 thin-rim 624ZZ snap cups (0.10 / .16 / .24 / .36 / .48 mm radial lip; ABS preset = 0.07 mm, TPU 95A HF preset = 0.42 mm). Push bearings back out through the bottom relief holes to reuse.`,
     meta: {
       boardNumber: 9,
       boardLabel: '9 · Snap-Fit',
@@ -1179,7 +1179,7 @@ function buildBoard9BearingSnapFit(params) {
       relatedParts: [
         { id: 'belt_idler_p1', label: '09a–h · Smooth Belt Idler Pulleys', why: `${params.bearingName} snap-fit lip (ABS Black preset: 0.10 mm)` },
         { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: '624ZZ snap-fit lip (ABS Black preset: 0.07 mm)' },
-        { id: 'vguide_roller_1', label: '17a–d · TPU V-Groove Guides', why: '624ZZ deep TPU snap-fit lip (TPU 95A preset: 0.38 mm)' }
+        { id: 'vguide_roller_1', label: '17a–d · TPU V-Groove Guides', why: '624ZZ deep raised-collar TPU snap-fit lip (TPU 95A preset: 0.42 mm)' }
       ]
     }
   });

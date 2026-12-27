@@ -323,6 +323,8 @@ export function addGroovedPulley(mb, opts) {
     bearingPocketDepth = 0,
     bearingSnapLip = 0,
     snapLipProfile = null,
+    snapCollarH = 0,
+    snapCollarR = 0,
     minPocketFloor = null,
     doubleBearingPocket = false,
     backCounterboreR = 0,
@@ -349,11 +351,19 @@ export function addGroovedPulley(mb, opts) {
   const z0 = zBase;
   const z1 = zBase + width;
   const zMid = zBase + width * 0.5;
+  const hasCollar =
+    snapCollarH > 0.05 &&
+    snapCollarR > bearingPocketR + 0.5 &&
+    snapCollarR < outerR - chTop - 0.1;
+  const zTop = hasCollar ? (z1 + snapCollarH) : z1;
+  const collarCh = hasCollar
+    ? Math.max(0, Math.min(0.25, snapCollarH * 0.35, (snapCollarR - bearingPocketR) * 0.25))
+    : 0;
 
   const floorGuard = minPocketFloor !== null ? Math.max(0.2, minPocketFloor) : (snapLipProfile ? 0.30 : 0.8);
-  const hasTopPocket = bearingPocketR > boreR + 0.2 && bearingPocketDepth > 0.2 && bearingPocketDepth < width - floorGuard;
+  const hasTopPocket = bearingPocketR > boreR + 0.2 && bearingPocketDepth > 0.2 && bearingPocketDepth < (zTop - z0) - floorGuard;
   const hasBotPocket = doubleBearingPocket && hasTopPocket && bearingPocketDepth * 2 < width - floorGuard;
-  const zPocketFloor = z1 - bearingPocketDepth;
+  const zPocketFloor = zTop - bearingPocketDepth;
 
   // Optional 45° self-supporting stepped backside tool-access counterbore (widens z = z0 mouth for socket wrench!)
   const maxSafeWellR = Math.min(grooveR - 1.0, outerR - ch - 0.8);
@@ -430,27 +440,38 @@ export function addGroovedPulley(mb, opts) {
     prof.push({ r: outerR, z: z1 });
   }
 
+  // Optional 0°-overhang raised central bearing snap-fit retention collar (lets narrow rollers keep a full-height TPU snap lip!)
+  if (hasCollar) {
+    prof.push({ r: snapCollarR, z: z1 });
+    if (collarCh > 1e-4) {
+      prof.push({ r: snapCollarR, z: zTop - collarCh });
+      prof.push({ r: snapCollarR - collarCh, z: zTop });
+    } else {
+      prof.push({ r: snapCollarR, z: zTop });
+    }
+  }
+
   // 2. Top inner bore / bearing pocket back down to z0
   if (hasTopPocket) {
     const lipM = snapLipProfile || computeSnapLipMetrics(
       bearingSnapLip,
       bearingPocketR,
-      outerR - ch - 0.35,
+      (hasCollar ? snapCollarR - collarCh : outerR - ch) - 0.35,
       Math.max(0.45, bearingPocketDepth - 1.2),
       boreR
     );
     if (lipM.active) {
-      prof.push({ r: lipM.entryR, z: z1 });
-      prof.push({ r: lipM.lipR, z: z1 - lipM.entryH });
-      prof.push({ r: lipM.lipR, z: z1 - lipM.entryH - lipM.crestH });
-      prof.push({ r: bearingPocketR, z: z1 - lipM.totalH });
+      prof.push({ r: lipM.entryR, z: zTop });
+      prof.push({ r: lipM.lipR, z: zTop - lipM.entryH });
+      prof.push({ r: lipM.lipR, z: zTop - lipM.entryH - lipM.crestH });
+      prof.push({ r: bearingPocketR, z: zTop - lipM.totalH });
     } else {
-      prof.push({ r: bearingPocketR, z: z1 });
+      prof.push({ r: bearingPocketR, z: zTop });
     }
     prof.push({ r: bearingPocketR, z: zPocketFloor });
     prof.push({ r: boreR, z: zPocketFloor });
   } else {
-    prof.push({ r: boreR, z: z1 });
+    prof.push({ r: boreR, z: zTop });
   }
 
   if (hasBotPocket) {

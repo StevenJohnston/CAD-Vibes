@@ -500,7 +500,50 @@ export function computeSawKinematics(rawParams) {
   const pinchBearingR = pinchBearingOD * 0.5; // 6.5 mm
   const pinchBearingID = 4.0;
   const pinchBearingW = 5.0;
-  const pinchAxisX = bladeThickness * 0.5 + p.bladeGuideClearance + pinchBearingR;
+  // Thin snap-on TPU 95A bearing tire/case over all 624ZZ lateral pinch bearings (zero metal-on-diamond blade contact!)
+  // Uses decoupled `tpuBearingFitClearance` & `tpuSnapLip`; leaves frozen 03/03b/01/01b & all ABS fits 100% untouched!
+  const pinchTireWall = p.pinchTireWall >= 0.45 ? Number(p.pinchTireWall.toFixed(2)) : 0;
+  const hasPinchTpuTire = pinchTireWall > 0;
+  const pinchOuterR = Number((pinchBearingR + pinchTireWall).toFixed(3)); // 7.500 mm (Ø15.00 mm) @ 1.00 mm wall!
+  const pinchAxisX = bladeThickness * 0.5 + p.bladeGuideClearance + pinchOuterR;
+  const pinchTirePocketR = Number((pinchBearingOD * 0.5 + (p.tpuBearingFitClearance ?? 0.0)).toFixed(4));
+  const pinchTireFloorH = 0.48; // 3 exact 0.16 mm layers on rear (Nyloc) side -> shields bearing & clears worktable underside!
+  const pinchTireSeatClear = 0.04;
+  const pinchTireSnapLip = (hasPinchTpuTire && p.tpuSnapLip > 0.01)
+    ? Number(Math.min(p.tpuSnapLip, 0.42).toFixed(3))
+    : 0;
+  const pinchTireSnapRampH = pinchTireSnapLip > 0.01 ? Number(Math.max(0.46, pinchTireSnapLip * 1.12).toFixed(3)) : 0; // <= 41.8°!
+  const pinchTireSnapCrestH = pinchTireSnapLip > 0.01 ? 0.20 : 0;
+  const pinchTireSnapEntryH = pinchTireSnapLip > 0.01 ? Number(Math.max(0.36, pinchTireSnapLip * 0.90).toFixed(3)) : 0;
+  const pinchTireSnapTotalH = Number((pinchTireSnapRampH + pinchTireSnapCrestH + pinchTireSnapEntryH).toFixed(3));
+  const pinchTireWidth = Number((pinchTireFloorH + pinchBearingW + (pinchTireSnapLip > 0.01 ? (pinchTireSeatClear + pinchTireSnapTotalH) : 0.20)).toFixed(3)); // 6.55 mm @ 0.42 mm snap lip (+0.33 mm clear of 14/15b plate!)
+  const pinchTirePocketDepth = Number((pinchTireWidth - pinchTireFloorH).toFixed(3));
+  const pinchTireSnapMetrics = pinchTireSnapLip > 0.01
+    ? {
+        active: true,
+        lip: pinchTireSnapLip,
+        lipR: Number((pinchTirePocketR - pinchTireSnapLip).toFixed(4)),
+        entryR: Number(Math.min(pinchOuterR - 0.35, pinchTirePocketR + 0.05).toFixed(4)),
+        entryFlare: 0.05,
+        rampH: pinchTireSnapRampH,
+        crestH: pinchTireSnapCrestH,
+        entryH: pinchTireSnapEntryH,
+        totalH: pinchTireSnapTotalH
+      }
+    : { active: false, lip: 0, lipR: pinchTirePocketR, entryR: pinchTirePocketR, entryFlare: 0, rampH: 0, crestH: 0, entryH: 0, totalH: 0 };
+  const pinchTire = {
+    enabled: hasPinchTpuTire,
+    wall: pinchTireWall,
+    outerR: pinchOuterR,
+    od: Number((pinchOuterR * 2).toFixed(2)),
+    width: pinchTireWidth,
+    floorH: pinchTireFloorH,
+    boreR: 4.20, // Ø8.40 mm clears Ø5.86 mm front boss AND Ø7.86 mm rear M4 Nyloc nut corners!
+    bearingPocketR: pinchTirePocketR,
+    pocketDepth: pinchTirePocketDepth,
+    chamfer: Number(Math.min(0.25, Math.max(0.12, pinchTireWall * 0.26)).toFixed(2)),
+    snapMetrics: pinchTireSnapMetrics
+  };
   const m4HoleR = 2.0 + p.boltClearance;
   const m3HoleR = 1.5 + p.boltClearance;
   const m4HexAF = Math.max(fM4.hexAF, fM4.nutAF) + 0.35; // 7.35 mm fits both 6.9 mm M4 hex heads & 7.0 mm M4 hex nuts anti-rotation!
@@ -785,19 +828,22 @@ export function computeSawKinematics(rawParams) {
   const vGuideBearingOD = 13.0; // Standard 624ZZ (4 x 13 x 5 mm) from builder's bearing kit!
   const vGuideBearingID = 4.0;
   const vGuideBearingW = 5.0;
-  const vGuideBearingPocketR = vGuideBearingOD * 0.5 + p.bearingFitClearance;
+  // Decoupled TPU-only bearing pocket fit (0.00 mm radial default = Ø13.00 mm zero-slop elastomeric grip;
+  // leaves ALL rigid ABS/ABS-GF bearing fits 100% untouched!)
+  const vGuideBearingPocketR = Number((vGuideBearingOD * 0.5 + (p.tpuBearingFitClearance ?? 0.0)).toFixed(4));
   const vGuideBore = vGuideBearingID;
   const vGuideRadialGap = p.vGuideRadialGap;       // 0.35 mm default guard-rail standoff from bladeInnerR
   const vGuideSlotHalfTravel = 2.0;                // Frozen ±2.0 mm radial M4 slot half-travel on 03/03b!
   const frozenVGuideRootR = vGuideBearingOD * 0.5 + 2.0; // Frozen baseline root radius (8.50 mm -> Ø17.0 mm)
   const vOrbitR = bladeInnerR - (frozenVGuideRootR + vGuideRadialGap); // Frozen C-frame slot center (62.345 mm at defaults!)
 
-  // Independent V-guide groove root radius from `p.vGuideGrooveOD` (defaults to 21.0 mm -> rRoot = 10.50 mm so M4 axles
-  // bottom cleanly at the -2.0 mm inner hard stop of the frozen slots with exact nominal 0.35 mm blade tightness!)
+  // Independent V-guide groove root radius from `p.vGuideGrooveOD` (defaults to 21.6 mm -> rRoot = 10.80 mm so M4 axles
+  // bottom cleanly at the -2.0 mm inner hard stop of the frozen slots with tight 0.05 mm blade kissing clearance!)
   const vGuideRootR = Number((p.vGuideGrooveOD * 0.5).toFixed(3));
+  const vGuideTargetGap = Math.min(vGuideRadialGap, p.keeperRollerGap);
   const vRollerOrbitR = Number(Math.max(
     vOrbitR - vGuideSlotHalfTravel,
-    Math.min(vOrbitR + vGuideSlotHalfTravel, bladeInnerR - (vGuideRootR + vGuideRadialGap))
+    Math.min(vOrbitR + vGuideSlotHalfTravel, bladeInnerR - (vGuideRootR + vGuideTargetGap))
   ).toFixed(4));
   const vGuideSlotOffsetMm = Number((vRollerOrbitR - vOrbitR).toFixed(3));
   const vGuideActualGap = Number((bladeInnerR - vRollerOrbitR - vGuideRootR).toFixed(3));
@@ -805,53 +851,87 @@ export function computeSawKinematics(rawParams) {
 
   // Narrow roller width fits strictly INSIDE the curved arch U-channel (±railSlotHalfX = ±3.30 mm -> 6.60 mm channel)
   // with >= 0.40 mm/side air gap (5.80 mm default), keeping the 5.00 mm 624ZZ bearing dead-centered on X = 0.00 mm!
+  // On the +X bearing mouth, a 0°-overhang raised central TPU snap-fit collar (r = 8.35 mm, staying >=0.80 mm radially
+  // clear of 19a/19c's inner edge and >=1.1 mm clear of 18a–18d's flange bevel!) restores the FULL deep 45° TPU snap-fit
+  // lip (0.42 mm radial / Ø12.16 mm throat, ~8 layers tall) instead of crushing it into a 0.39 mm thin cheek!
   const vGuideArchSideClearance = 0.40;
   const vGuideWidth = Number(Math.max(
     vGuideBearingW + 0.64,
     Math.min(railSlotHalfX * 2 - 2 * vGuideArchSideClearance, 6.00)
   ).toFixed(2));
   const vGuideFloorH = Number(((vGuideWidth - vGuideBearingW - 0.02) * 0.5).toFixed(3)); // 0.390 mm @ 5.80 mm width
-  const vGuidePocketDepth = Number((vGuideWidth - vGuideFloorH).toFixed(3));              // 5.410 mm (5.02 mm seat for 5.00 mm 624ZZ!)
   const vGuideBearingRightOffset = Number(((vGuideWidth - vGuideBearingW) * 0.5).toFixed(3)); // Exact 0.400 mm -> 624ZZ centered on X = 0!
-  const vGuideCompactLip = vGuideSnapLip > 0.01
-    ? Math.min(vGuideSnapLip, Number((vGuideFloorH * 0.38).toFixed(3))) // 0.148 mm radial (~Ø0.30 mm) <= 43° self-supporting!
+  const vGuideMaxClearCollarR = (bladeInnerR - 1.70) - vRollerOrbitR - 0.55;
+  const vGuideUseRaisedCollar = vGuideSnapLip > 0.01 && vGuideMaxClearCollarR >= (vGuideBearingPocketR + 1.15);
+  const vGuideSnapCollarR = vGuideUseRaisedCollar
+    ? Number(Math.min(8.35, vGuideRootR - 0.45, vGuideMaxClearCollarR).toFixed(2))
     : 0;
-  const vGuideCompactRampH = vGuideCompactLip > 0.01 ? Number((vGuideFloorH * 0.41).toFixed(3)) : 0;
-  const vGuideCompactEntryH = vGuideCompactRampH;
-  const vGuideCompactCrestH = vGuideCompactLip > 0.01 ? Number(Math.max(0.05, vGuideFloorH - vGuideCompactRampH - vGuideCompactEntryH).toFixed(3)) : 0;
-  const vGuideSnapMetrics = vGuideCompactLip > 0.01
-    ? {
-        active: true,
-        lip: vGuideCompactLip,
-        lipR: Number((vGuideBearingPocketR - vGuideCompactLip).toFixed(4)),
-        entryR: vGuideBearingPocketR,
-        entryFlare: 0,
-        rampH: vGuideCompactRampH,
-        crestH: vGuideCompactCrestH,
-        entryH: vGuideCompactEntryH,
-        totalH: vGuideFloorH
-      }
-    : {
-        active: false,
-        lip: 0,
-        lipR: vGuideBearingPocketR,
-        entryR: vGuideBearingPocketR,
-        entryFlare: 0,
-        rampH: 0,
-        crestH: 0,
-        entryH: 0,
-        totalH: 0
-      };
+  let vGuideSnapCollarH = 0;
+  let vGuideSnapMetrics;
+  if (vGuideUseRaisedCollar) {
+    const lip = Number(Math.min(vGuideSnapLip, Math.max(0.20, vGuideBearingPocketR - 4.55)).toFixed(3)); // Full 0.42 mm default!
+    const rampH = Number(Math.max(0.50, lip * 1.12).toFixed(3)); // <= 41.8° self-supporting undercut (0° steep overhang!)
+    const crestH = 0.30; // 2 solid 0.16 mm layers of gripping TPU retention crest!
+    const entryH = Number(Math.max(0.46, lip * 1.08).toFixed(3)); // Smooth 45° self-centering entry funnel!
+    const totalH = Number((rampH + crestH + entryH).toFixed(3));
+    const seatClear = 0.08; // 5.08 mm axial seat for 5.00 mm 624ZZ (zero axial pinch, zero rattle!)
+    vGuideSnapCollarH = Number(Math.max(0, (vGuideFloorH + vGuideBearingW + seatClear + totalH) - vGuideWidth).toFixed(3));
+    vGuideSnapMetrics = {
+      active: true,
+      lip,
+      lipR: Number((vGuideBearingPocketR - lip).toFixed(4)),
+      entryR: Number(Math.min(vGuideSnapCollarR - 0.45, vGuideBearingPocketR + 0.06).toFixed(4)),
+      entryFlare: 0.06,
+      rampH,
+      crestH,
+      entryH,
+      totalH
+    };
+  } else {
+    const vGuideCompactLip = vGuideSnapLip > 0.01
+      ? Math.min(vGuideSnapLip, Number((vGuideFloorH * 0.38).toFixed(3)))
+      : 0;
+    const vGuideCompactRampH = vGuideCompactLip > 0.01 ? Number((vGuideFloorH * 0.41).toFixed(3)) : 0;
+    const vGuideCompactEntryH = vGuideCompactRampH;
+    const vGuideCompactCrestH = vGuideCompactLip > 0.01 ? Number(Math.max(0.05, vGuideFloorH - vGuideCompactRampH - vGuideCompactEntryH).toFixed(3)) : 0;
+    vGuideSnapMetrics = vGuideCompactLip > 0.01
+      ? {
+          active: true,
+          lip: vGuideCompactLip,
+          lipR: Number((vGuideBearingPocketR - vGuideCompactLip).toFixed(4)),
+          entryR: vGuideBearingPocketR,
+          entryFlare: 0,
+          rampH: vGuideCompactRampH,
+          crestH: vGuideCompactCrestH,
+          entryH: vGuideCompactEntryH,
+          totalH: vGuideFloorH
+        }
+      : {
+          active: false,
+          lip: 0,
+          lipR: vGuideBearingPocketR,
+          entryR: vGuideBearingPocketR,
+          entryFlare: 0,
+          rampH: 0,
+          crestH: 0,
+          entryH: 0,
+          totalH: 0
+        };
+  }
+  const vGuidePocketDepth = Number((vGuideWidth + vGuideSnapCollarH - vGuideFloorH).toFixed(3)); // Keeps zPocketFloor = vGuideFloorH (624ZZ dead-centered on X = 0!)
 
   // Crisp 45.0° straight angular V-groove profile (100% support-free, narrow root locks blade dead-center!)
+  // Strictly capped <= beltToothTipR - 0.23 mm so G1–G4 can tighten all the way to 0.00 mm blade contact
+  // without their outer rims ever touching or rubbing the spinning GT2 belt teeth!
   const vGuideRimOverlap = Math.min(1.15, Math.max(0.55, bladeRadialHeight - beltGrooveLipDepth - 0.25));
+  const vGuideBeltSafeDepth = Math.max(0.55, (bladeR - primaryBeltToothDepth - 0.23) - bladeInnerR);
   const vGuideGrooveRootW = p.bladeProfile === 'flat'
     ? Number(Math.max(0.85, bladeThickness + 0.18).toFixed(2))
     : Number(Math.max(0.80, Math.min(bladeThickness, bladeThickness * 0.52)).toFixed(2)); // 0.95 mm for Ø1.83 mm Taurus 3 round blade!
   const vGuideMinRimThick = 0.85;
   const vGuideMaxGrooveD = Math.max(0.65, (vGuideWidth - vGuideGrooveRootW) * 0.5 - vGuideMinRimThick);
-  const vGuideGrooveDepth = Number(Math.min(vGuideMaxGrooveD, Math.max(0.0, vGuideActualGap) + vGuideRimOverlap).toFixed(3));
-  const vGuideOutR = Number((vGuideRootR + vGuideGrooveDepth).toFixed(3)); // 11.68 mm @ Ø21.0 mm groove (clears belt teeth by +0.25 mm!)
+  const vGuideGrooveDepth = Number(Math.min(vGuideMaxGrooveD, vGuideBeltSafeDepth, Math.max(0.0, vGuideActualGap) + vGuideRimOverlap).toFixed(3));
+  const vGuideOutR = Number((vGuideRootR + vGuideGrooveDepth).toFixed(3)); // 11.65 mm @ Ø21.6 mm groove (clears belt teeth by +0.28 mm @ 0.05 mm gap and +0.23 mm @ 0.00 mm!)
   const vGuideOD = Number((vGuideOutR * 2).toFixed(2));
   const vGuideFlangeThick = Number(((vGuideWidth - vGuideGrooveRootW) * 0.5 - vGuideGrooveDepth).toFixed(3)); // Exact 45.0° angular V flanks!
 
@@ -996,6 +1076,221 @@ export function computeSawKinematics(rawParams) {
       bolts: upperM4Bolts
     }
   };
+  // 4b-iii. "LOCKED-TRACK" BLADE-ON-BELT RETENTION SYSTEM (100% Decoupled from Frozen 03, 03b, 01, 01b!)
+  //   Pillar 1: Symmetric Dead-Vertical 90° Flanged Smooth C-Belt Idlers (09a–09h + Snap-On Right Flanges 09i)
+  //             Eliminates the 2.64 mm +X 45° ramp where the belt could climb off-center, centers the 608-2RS
+  //             bearing dead on X=0, and holds the 6.0 mm belt to ±0.15 mm on ALL 8 pulleys!
+  //   Pillar 2: Stepped T-Slot Blade-Corralling Cheeks + P1/P4/P6 Pulley-Gap Bridges on 19a–19d (315° coverage!)
+  //             Narrows the blade corridor strictly inside the belt tooth tips to ±1.255 mm (0.34 mm/side),
+  //             making it geometrically impossible for the 1.83 mm blade to climb onto the 0.75 mm belt teeth!
+  //   Pillar 3: 4× Double-Shear Adjustable 623ZZ (3×10×4 mm) Inner-Rim TPU V-Groove Keeper Rollers (K1–K4)
+  //             Mounted directly inside 19a–19d on sub-flush ±1.5 mm radial M3 slots (ZERO holes in frozen 03/03b!),
+  //             bracketing P4 (+8°) tightly at -16° & +26° and splitting the lower sump (-90°) & upper-front (+134°)!
+  const symFlangeT = 1.50;
+  const symBeltTrackW = Number((primaryBeltW + 0.30).toFixed(2)); // 6.30 mm exact symmetric dead-vertical belt track (±0.15 mm/side!)
+  const symTotalW = Number(Math.max(symFlangeT * 2 + symBeltTrackW, p.bearingWidth + 2.30).toFixed(2)); // 9.30 mm @ 608-2RS!
+  const symBeltCenterZ = Number((symTotalW * 0.5).toFixed(3));    // 4.650 mm -> pulley X = [-4.65 .. +4.65]!
+  const symFloorH = Number(((symTotalW - p.bearingWidth) * 0.5).toFixed(3)); // 1.150 mm -> 608-2RS dead-centered at X = [-3.50 .. +3.50]!
+  const symBearingRightOffset = symFloorH;
+  const symSnapMetrics = computeSnapLipMetrics(
+    mainBearingSnapLip,
+    absBearingPocketR,
+    idlerBeltPulleyR - 0.85,
+    Math.max(0.55, symFloorH - 0.05),
+    idlerPulleyBoreR
+  );
+  const symPocketDepth = Number((symTotalW - symFloorH).toFixed(3)); // 8.150 mm (seats 7.00 mm bearing + 1.15 mm snap lip!)
+  const symFlangeR = Number((idlerBeltPulleyR + primaryBeltT + 0.40).toFixed(2));   // 15.90 mm -> +0.40 mm proud vertical wall past belt teeth (reaches R=71.875 at P1/P4/P6!)
+  const symP5FlangeR = Number((p5BeltPulleyR + primaryBeltT + 0.40).toFixed(2));
+  const symSpigotR = Number((idlerBeltPulleyR - 0.75).toFixed(2)); // 13.25 mm (2.15 mm solid radial wall outside Ø22.19 ABS pocket!)
+  const symP5SpigotR = Number((p5BeltPulleyR - 0.75).toFixed(2));
+  const symRingSnapLip = 0.10; // Crisp 45° self-supporting snap-fit retention bead locking 09i flat onto the z=7.80 shoulder!
+  const symIdlerEnabled = (symSpigotR >= absBearingPocketR + 1.10) && (symFloorH >= 0.90) && (idlerBeltPulleyR - symSpigotR >= 0.50);
+
+  const symIdler = {
+    enabled: symIdlerEnabled,
+    flangeT: symFlangeT,
+    beltTrackW: symBeltTrackW,
+    totalW: symIdlerEnabled ? symTotalW : beltPulleyWidth,
+    beltCenterZ: symIdlerEnabled ? symBeltCenterZ : idlerBeltCenterZ,
+    floorH: symFloorH,
+    pocketDepth: symIdlerEnabled ? symPocketDepth : idlerPocketDepth,
+    bearingRightOffset: symIdlerEnabled ? symBearingRightOffset : idlerBearingRightOffset,
+    snapMetrics: symIdlerEnabled ? symSnapMetrics : idlerSnapMetrics,
+    flangeR: symIdlerEnabled ? symFlangeR : idlerBeltFlangeR,
+    p5FlangeR: symIdlerEnabled ? symP5FlangeR : p5BeltFlangeR,
+    spigotR: symSpigotR,
+    p5SpigotR: symP5SpigotR,
+    ringSnapLip: symRingSnapLip,
+    ringFitTol: 0.04,
+    pulleyLeftX: symIdlerEnabled ? -symBeltCenterZ : -idlerBeltCenterZ,
+    pulleyRightX: symIdlerEnabled ? (symTotalW - symBeltCenterZ) : (beltPulleyWidth - idlerBeltCenterZ),
+    bearingRightX: symIdlerEnabled ? (symTotalW - symBeltCenterZ - symBearingRightOffset) : ((beltPulleyWidth - idlerBeltCenterZ) - idlerBearingRightOffset),
+    bearingLeftX: symIdlerEnabled ? (symTotalW - symBeltCenterZ - symBearingRightOffset - p.bearingWidth) : ((beltPulleyWidth - idlerBeltCenterZ) - idlerBearingRightOffset - p.bearingWidth)
+  };
+
+  // Pillar 2 & 3: Stepped T-Slot Blade-Keeper Arches + P1/P4/P6 Pulley-Gap Bridges + 4× 623ZZ (3×10×4) K1–K4 Rollers!
+  const beltToothTipR = bladeR - primaryBeltToothDepth;
+  const kBearingOD = 10.0; // On-hand 623ZZ (3 × 10 × 4 mm, ~10× in builder's bearing kit!)
+  const kBearingID = 3.0;
+  const kBearingW = 4.0;
+  const kBearingInnerRaceOD = 5.0;
+  const kSafeLandR = 2.35; // Ø4.70 mm <= Ø5.00 mm 623ZZ inner-race land (zero shield rub!)
+  // Decoupled TPU-only bearing pocket fit + compact +0.38 mm raised snap-fit collar (+0.27 mm clear of 19a/19c @ X=+3.25!)
+  const kBearingPocketR = Number((kBearingOD * 0.5 + (p.tpuBearingFitClearance ?? 0.0)).toFixed(4));
+  const kRootR = 6.75;     // Ø13.50 mm TPU groove root (1.75 mm solid radial TPU wall over 623ZZ!)
+  const kGrooveD = Number(Math.min(0.85, Math.max(0.55, (beltToothTipR - 0.23) - bladeInnerR)).toFixed(3));
+  const kOutR = Number((kRootR + kGrooveD).toFixed(3)); // 7.60 mm (Ø15.20 mm OD — clears belt teeth by +0.28 mm @ 0.05 mm gap!)
+  const kWidth = 5.20;     // Fits cleanly inside 6.50 mm arch channel with 0.65 mm/side air gap (4.00 mm 623ZZ centered on X=0!)
+  const kFloorH = Number(((kWidth - kBearingW - 0.02) * 0.5).toFixed(3)); // 0.590 mm
+  const kBearingRightOffset = Number(((kWidth - kBearingW) * 0.5).toFixed(3)); // 0.600 mm -> 623ZZ dead-centered on X = 0!
+  const kSnapCollarR = Number(Math.min(6.30, kRootR - 0.35).toFixed(2)); // 6.30 mm (1.30 mm TPU wall; clears 18i flange by +1.31 mm/side!)
+  const kLip = vGuideSnapLip > 0.01 ? Number(Math.min(vGuideSnapLip * 0.80, 0.34).toFixed(3)) : 0; // 0.336 mm radial (~7.2% strain, matching G1–G4!)
+  const kRampH = kLip > 0.01 ? Number(Math.max(0.32, kLip * 1.12).toFixed(3)) : 0; // <= 41.8° self-supporting!
+  const kCrestH = kLip > 0.01 ? 0.18 : 0;
+  const kEntryH = kLip > 0.01 ? Number(Math.max(0.30, kLip * 1.06).toFixed(3)) : 0;
+  const kSnapTotalH = Number((kRampH + kCrestH + kEntryH).toFixed(3));
+  const kSeatClear = 0.06;
+  const kSnapCollarH = kLip > 0.01
+    ? Number(Math.min(0.40, Math.max(0, (kFloorH + kBearingW + kSeatClear + kSnapTotalH) - kWidth)).toFixed(3))
+    : 0;
+  const kPocketDepth = Number((kWidth + kSnapCollarH - kFloorH).toFixed(3)); // Keeps 623ZZ dead-centered on X = 0 (18i–18p unchanged!)
+  const kSnapMetrics = kLip > 0.01
+    ? {
+        active: true,
+        lip: kLip,
+        lipR: Number((kBearingPocketR - kLip).toFixed(4)),
+        entryR: Number(Math.min(kSnapCollarR - 0.35, kBearingPocketR + 0.05).toFixed(4)),
+        entryFlare: 0.05,
+        rampH: kRampH,
+        crestH: kCrestH,
+        entryH: kEntryH,
+        totalH: kSnapTotalH
+      }
+    : { active: false, lip: 0, lipR: kBearingPocketR, entryR: kBearingPocketR, entryFlare: 0, rampH: 0, crestH: 0, entryH: 0, totalH: 0 };
+
+  const kGrooveRootW = vGuideGrooveRootW;
+  const kFlangeThick = Number(Math.max(0.85, (kWidth - kGrooveRootW) * 0.5 - kGrooveD).toFixed(3));
+  const kGap = p.keeperRollerGap;
+  const kOrbitR = Number((bladeInnerR - kRootR - kGap).toFixed(4)); // 64.395 mm @ Taurus 3!
+  const kSlotHalf = 1.50; // ±1.50 mm radial M3 adjustment slot (handles Ø143–149 mm blade tolerance & Mega/Slicer blades!)
+  const kLugR = 6.50;     // Encloses 9.4 mm wide sub-flush M3 wrench slot with 1.80 mm solid wall!
+
+  // Parametric K1–K4 station placement strictly inside Lower & Upper arches and strictly clear of worktable, G1–G4, & P1–P6!
+  const lowerStartDeg = (lowerRailStart * 180) / Math.PI;
+  const lowerEndDeg = (lowerRailEnd * 180) / Math.PI;
+  const k1Deg = -90.0; // Dead-bottom sump (splits 88° G1↔G4 gap into 44° + 44°!)
+  // K2 sits right below worktable underside (Z_top < tableBottomZ - 2.0 mm) to directly oppose the 0.985×T forward belt squeeze!
+  const maxK2Sin = Math.max(-0.55, Math.min(-0.18, ((tableBottomZ - 2.4) - kOutR - bladeCenterZ) / Math.max(20, kOrbitR)));
+  const k2Deg = Number(Math.min(lowerEndDeg - 6.0, Math.max(-30.0, (Math.asin(maxK2Sin) * 180) / Math.PI)).toFixed(1));
+  // K3 sits right above P4 & above glass cutting height (Z_bot > tableTopZ + 21 mm), bracketing P4 (+8°) with K2!
+  const k3Deg = Number(Math.max(upperRailStartDeg + 6.9, Math.min(34.0, 27.5)).toFixed(1));
+  // K4 sits right before P6 exit on low-throat / ultra-closed presets (skipped cleanly on tall-1140 where G3 is already 22° from P6!)
+  const hasK4 = (upperRailEndDeg - 106.0) >= 26.0;
+  const k4Deg = hasK4 ? Number(Math.min(upperRailEndDeg - 6.9, 132.5).toFixed(1)) : null;
+
+  const makeKeeperStation = (id, label, arch, deg) => {
+    const theta = (deg * Math.PI) / 180;
+    const ux = Math.cos(theta);
+    const uz = Math.sin(theta);
+    return {
+      id,
+      name: `${label} (${id.toUpperCase()}, 623ZZ)`,
+      arch,
+      deg,
+      theta,
+      rOrbit: kOrbitR,
+      slotHalfTravel: kSlotHalf,
+      actualGapMm: kGap,
+      rRoot: kRootR,
+      rOut: kOutR,
+      rContact: Number((bladeInnerR - kOrbitR).toFixed(3)),
+      width: kWidth,
+      ux,
+      uz,
+      y: ux * kOrbitR,
+      z: bladeCenterZ + uz * kOrbitR
+    };
+  };
+
+  const keeperStations = [
+    makeKeeperStation('k1', 'Bottom Sump Keeper Roller', 'lower', k1Deg),
+    makeKeeperStation('k2', 'Lower-Rear P4-Bracket Keeper Roller', 'lower', k2Deg),
+    makeKeeperStation('k3', 'Upper-Rear P4-Bracket Keeper Roller', 'upper', k3Deg),
+    ...(hasK4 ? [makeKeeperStation('k4', 'Upper-Front P6-Lead Keeper Roller', 'upper', k4Deg)] : [])
+  ];
+
+  // Stepped T-Slot Blade-Keeper Lip & P1/P4/P6 Pulley-Gap Bridge Geometry (0° overhangs on both 19a/19c & 19b/19d!)
+  const archBeltHalfX = Number((primaryBeltW * 0.5 + 0.25).toFixed(3)); // 3.250 mm (tighter 6.50 mm belt channel!)
+  const archBladeHalfX = Number(Math.min(archBeltHalfX - 0.70, bladeThickness * 0.5 + p.archBladeSlotClearance).toFixed(3)); // 1.255 mm (2.51 mm narrow blade slot!)
+  const archLipOuterR = Number(Math.min(beltToothTipR - 0.40, bladeInnerR + Math.max(0.45, bladeRadialHeight - primaryBeltToothDepth - 0.42)).toFixed(3)); // 71.850 mm
+  const archLipInnerR = Number((bladeInnerR - 1.70).toFixed(3)); // 69.495 mm
+  const pBridgeFlangeReachR = rOrbitIdler - symIdler.flangeR;     // 71.875 mm @ symFlangeR = 15.90 mm!
+  const pBridgeOuterR = Number(Math.min(archLipOuterR, pBridgeFlangeReachR - 0.375).toFixed(3)); // 71.500 mm -> +0.375 mm clear of P1/P4/P6 flange OD across ALL X!
+  const pBridgeInnerR = Number((bladeInnerR - 2.60).toFixed(3)); // 68.595 mm (2.90 mm radial bridge height — super stiff & clears worktable by +2.6 mm!)
+  const pBridgeCheekOuterR = Number(Math.min(pBridgeOuterR - 0.20, pBridgeFlangeReachR - 1.15).toFixed(3)); // 70.725 mm -> outer full-X cheek stays +1.15 mm clear of spinning pulley flanges!
+
+  // Angular spans of P1/P4/P6 pulley-gap blade-keeper bridges (strictly clearing pinchLow, pinchHigh & each other!)
+  const p1MaxZ = pinchLowBottomZ - 2.4;
+  const p1BridgeSin = Math.max(-0.55, Math.min(-0.34, (p1MaxZ - bladeCenterZ) / Math.max(20, pBridgeOuterR)));
+  const p1BridgeEndRad = Math.max(-Math.PI - Math.asin(p1BridgeSin), p1.theta - (8.0 * Math.PI) / 180); // ~-156.5° (clears 14 by +2.4 mm!)
+  const p4MidRad = p4.theta; // +8.0°
+  const p4LowerEndRad = p4MidRad - (0.6 * Math.PI) / 180; // +7.4°
+  const p4UpperStartRad = p4MidRad + (0.6 * Math.PI) / 180; // +8.6° (1.2° = ~1.5 mm clean parting gap right at P4!)
+  // p6BridgeEndRad is finalized below once stabMaxZ / hasUpperStabilizer are computed!
+  let p6BridgeEndRad = p6.theta + (6.5 * Math.PI) / 180;
+
+  const bladeKeepers = {
+    enabled: true,
+    bearingName: '623ZZ',
+    bearingOD: kBearingOD,
+    bearingID: kBearingID,
+    bearingW: kBearingW,
+    bearingInnerRaceOD: kBearingInnerRaceOD,
+    safeLandR: kSafeLandR,
+    bearingPocketR: kBearingPocketR,
+    rootR: kRootR,
+    grooveDepth: kGrooveD,
+    outR: kOutR,
+    width: kWidth,
+    floorH: kFloorH,
+    pocketDepth: kPocketDepth,
+    bearingRightOffset: kBearingRightOffset,
+    snapMetrics: kSnapMetrics,
+    snapCollarH: kSnapCollarH,
+    snapCollarR: kSnapCollarR,
+    grooveRootW: kGrooveRootW,
+    flangeThick: kFlangeThick,
+    gap: kGap,
+    orbitR: kOrbitR,
+    slotHalfTravel: kSlotHalf,
+    lugR: kLugR,
+    m3HexPocketW: m3HexAF,       // 5.85 mm traps verified 5.4 mm M3 hex head anti-rotation!
+    m3HexPocketD: 2.60,          // Seats 2.0 mm M3 hex head 0.60 mm sub-flush inside 19a/19c (+0.70 mm clear of frozen 03!)
+    m3WrenchPocketW: 9.40,       // Clears 5.5 mm socket (Ø8.5 mm) & nut driver cleanly across ±1.5 mm radial slot!
+    m3WrenchPocketD: 3.40,       // Seats 2.3 mm M3 hex nut 1.10 mm sub-flush inside 19b/19d (+1.20 mm clear of frozen 03b!)
+    m3BoltLen: 12,               // Caliper-verified on-hand M3×12 Hex Bolt!
+    m3HeadSeatX: 0,              // Populated below once spineInnerX/leftBridgeInnerX are known
+    m3NutSeatX: 0,
+    archBeltHalfX,
+    archBladeHalfX,
+    archLipOuterR,
+    archLipInnerR,
+    pBridgeOuterR,
+    pBridgeInnerR,
+    pBridgeCheekOuterR,
+    p1BridgeEndRad,
+    p4LowerEndRad,
+    p4UpperStartRad,
+    p6BridgeEndRad,
+    totalCoveredDeg: Number((((p6BridgeEndRad - p1BridgeEndRad) * 180) / Math.PI).toFixed(1)),
+    stations: keeperStations
+  };
+
+  // Update beltGuideRails.seatR slightly tighter (decoupled `archSeatR` for 19a–19d while leaving frozen `railSeatR`/`railOuterR` untouched!)
+  beltGuideRails.archSeatR = Number((rBeltIn + 0.22).toFixed(3)); // 73.995 mm (tight 0.22 mm behind smooth belt back!)
+  beltGuideRails.archBeltHalfX = archBeltHalfX;
+
   const beltGuideRailBolts = [...beltGuideRails.lower.bolts, ...beltGuideRails.upper.bolts];
 
   // 4c. Height-Adjustable Upper Blade Stabilizer Foot (2x 624ZZ pinch bearings right above glass,
@@ -1158,7 +1453,8 @@ export function computeSawKinematics(rawParams) {
   const axleHeadSeatX = spineInnerX + wCore0;
   const axleNutSeatX = leftBridgeInnerX - leftBridgeWall;
 
-  // Finalize exact axial X stack for recessed M4 hex nut clamping on existing L1–L3 & U1–U2 arch lugs!
+  // Finalize exact axial X stack for recessed M4 hex nut clamping on existing L1–L3 & U1–U2 arch lugs
+  // AND sub-flush M3×12 hex clamping + P6 bridge clearance for K1–K4 arch keeper rollers!
   {
     const xSpinePadRef = spineInnerX - 0.10;
     const xBridgePadRef = leftBridgeInnerX + 0.10;
@@ -1170,6 +1466,18 @@ export function computeSawKinematics(rawParams) {
     const minBoltNeed = (axleHeadSeatX - mr.nutSeatX) + (fM4.nutH || 3.0) + 0.3;
     const onHandM4Hex = fM4.lengthsHex || [12, 16, 20, 30];
     mr.boltLen = onHandM4Hex.find(L => L >= minBoltNeed) || Math.ceil(minBoltNeed / 5) * 5;
+
+    // Finalize P6 bridge tip clearance strictly above 15b upper stabilizer at max height
+    const p6MinZ = hasUpperStabilizer ? (stabMaxZ + 7.3 + 3.0) : (tableTopZ + 12.0);
+    const p6BridgeSin = Math.max(0.28, Math.min(0.68, (p6MinZ - bladeCenterZ) / Math.max(20, bladeKeepers.pBridgeOuterR)));
+    bladeKeepers.p6BridgeEndRad = Math.min(Math.PI - Math.asin(p6BridgeSin), p6.theta + (7.0 * Math.PI) / 180);
+    bladeKeepers.totalCoveredDeg = Number((((bladeKeepers.p6BridgeEndRad - bladeKeepers.p1BridgeEndRad) * 180) / Math.PI).toFixed(1));
+    bladeKeepers.m3HeadSeatX = Number((xSpinePadRef - bladeKeepers.m3HexPocketD).toFixed(3));
+    bladeKeepers.m3NutSeatX = Number((xBridgePadRef + bladeKeepers.m3WrenchPocketD).toFixed(3));
+    // Verify on-hand M3×12 Hex bolt fits cleanly sub-flush inside 19a–19d (100% nut engagement + >= 0.9 mm clear of frozen 03b!)
+    const m3SpanNeed = (bladeKeepers.m3HeadSeatX - bladeKeepers.m3NutSeatX) + (fM3.nutH || 2.3) + 0.1;
+    const onHandM3Hex = fM3.lengthsHex || [8, 12, 16, 20];
+    bladeKeepers.m3BoltLen = onHandM3Hex.find(L => L >= m3SpanNeed && (bladeKeepers.m3HeadSeatX - L) > (leftBridgeInnerX + 0.45)) || 12;
   }
 
   // 6. Secondary Dry GT2 Timing Belt Drive + Dedicated Push-Down Backside Idler Tensioner (P_gt2)
@@ -3019,14 +3327,15 @@ export function computeSawKinematics(rawParams) {
     frontCutY, rearCutY,
     p1, p2, p3, p4, pDrive, p5, p5Base, p6, p7, p8, beltPulleys, primaryBelt, primaryTensioner,
     primaryDriveEngagedTeeth, nominalPrimaryBeltMm, hasUpperStabilizer, visorStartAngle, visorEndAngle,
-    pinchBearingOD, pinchBearingR, pinchBearingID, pinchBearingW, pinchAxisX, m4HoleR, m3HoleR, m4HexAF, m4BoltHexAF, m5HexAF, m3HexAF, m4SocketDia, m4SocketR,
+    pinchBearingOD, pinchBearingR, pinchBearingID, pinchBearingW, pinchOuterR, pinchTire, pinchAxisX, m4HoleR, m3HoleR, m4HexAF, m4BoltHexAF, m5HexAF, m3HexAF, m4SocketDia, m4SocketR,
     mainBearingSafeLandR, miniBearingSafeLandR, fasteners: VERIFIED_FASTENERS,
     pinchLow, pinchHigh, throatInsert,
     vGuideBearingOD, vGuideBearingID, vGuideBearingW, vGuideBearingPocketR, vGuideRadialGap,
     vGuideOD, vGuideOutR, vGuideActualGap, vGuideSlotOffsetMm, vGuideSlotHalfTravel,
-    vGuideWidth, vGuideBore, vGuideGrooveDepth, vGuideGrooveRootW, vGuideFlangeThick, vGuideRootR, vGuideContactR, vOrbitR, vRollerOrbitR, vGuideSnapMetrics,
+    vGuideWidth, vGuideBore, vGuideGrooveDepth, vGuideGrooveRootW, vGuideFlangeThick, vGuideRootR, vGuideContactR, vOrbitR, vRollerOrbitR, vGuideSnapMetrics, vGuideSnapCollarH, vGuideSnapCollarR,
     g1, g2, g3, g4, vGuideStations,
     beltGuideRails, beltGuideRailBolts, railSpineKeys, railBladeCoverMm,
+    symIdler, bladeKeepers,
     spineInnerX, spineThick, spineOuterX, motorFlangeT, motorMountSpacerT, motorMountFaceX, zFlangeStart, bPocketD, driveCenterBoreR,
     wCore0, wCore1, wCoverNut, wDriveOuterPocket, leadCenterW, leadCenterX,
     leftBridgeInnerX, leftBridgeWall, leftBridgeThick, leftBridgeOuterX, leftBridgeDriveOuterX, leftBridgeDrivePocketD, leftBridgeDriveSnapMetrics,
@@ -3167,6 +3476,12 @@ function buildSawHardwareBom(params, kin, parts, validation) {
     { qty: 1, item: `GT2-${kin.motorBeltLengthMm}mm Closed-Loop Secondary Timing Belt (NOMINAL / not yet caliper-measured — ${params.beltWidth} mm wide; fits ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)} mm via 15 mm GT2 top knob + ±${kin.gt2Tensioner.motorSlotTravel} mm motor slots!)` },
     { qty: 11, item: `${params.bearingName} Bearings (8 × 22 × 7 mm, verified Ø${(params.bearingInnerRaceOD || 11.75).toFixed(2)} mm inner-race land — all printed hubs/spacers capped <= Ø${(kin.mainBearingSafeLandR * 2).toFixed(2)} mm for zero seal drag! 2× right spine + 1× left bridge + 6× dry idlers + 2× submerged P2/P3)` },
     { qty: total624Qty, item: `624ZZ Bearings (4 × 13 × 5 mm, verified Ø${(params.miniBearingInnerRaceOD || 6.10).toFixed(2)} mm inner-race land — all printed standoffs/sleeves capped <= Ø${(kin.miniBearingSafeLandR * 2).toFixed(2)} mm for zero shield rub! ${pinchQty}× front pinch + ${kin.vGuideStations.length}× V-guides G1–G4 + 1× GT2 idler)` },
+    ...(kin.bladeKeepers?.stations?.length
+      ? [
+          { qty: kin.bladeKeepers.stations.length, item: `623ZZ Bearings (3 × 10 × 4 mm, from ~10× on-hand kit! Press-fit inside TPU 95A 17e–17h inner-rim keeper rollers K1–K${kin.bladeKeepers.stations.length} mounted directly in 19a–19d's ±1.5 mm radial M3 slots — ZERO C-frame mods!)` },
+          { qty: kin.bladeKeepers.stations.length, item: `M3 × ${kin.bladeKeepers.m3BoltLen} mm Hex Bolts (on-hand) + ${kin.bladeKeepers.stations.length}× M3 Standard Hex Nuts (Sub-flush double-shear axles for K1–K${kin.bladeKeepers.stations.length} arch keeper rollers inside 19a–19d — adjust against real blade & tighten BEFORE adding frozen 03b!)` }
+        ]
+      : []),
     { qty: 2, item: `M3 × 8 mm Socket Head Cap Screws (SHCS, on-hand) + 2× M3 Hex Nuts (Positive radial D-flat locks in twin 08c/08d locking collars indexing straight into molded dimples on printed 08e_main_drive_shaft.stl)` },
     {
       qty: 8,
@@ -3303,7 +3618,7 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     'MACHINE SUMMARY:',
     `  Overall Envelope:         ${m.overallWidthMm.toFixed(0)} × ${m.overallDepthMm.toFixed(0)} × ${m.overallHeightMm.toFixed(0)} mm (W × D × H)`,
     `  Diamond Ring Blade:       Ø${params.bladeOD.toFixed(1)} × ${params.bladeThickness.toFixed(2)} mm (NOMINAL / unmeasured — 100% open interior!)`,
-    `  Lateral Blade Centering:  4-Layer Lock — ${pinchQty}× radially aligned 624ZZ pinch bearings (${kin.pinchLow.tiltDeg.toFixed(1)}° lower / ${Math.abs(kin.pinchHigh.tiltDeg).toFixed(1)}° upper tangent-tracking, ${m.unsupportedBladeSpanMm.toFixed(0)} mm free span) + ${kin.vGuideStations.length}× narrow ${kin.vGuideWidth.toFixed(1)} mm angular 45° V-groove rollers (Ø${(kin.vGuideRootR * 2).toFixed(1)} mm groove / Ø${kin.vGuideOD.toFixed(1)} mm OD, ${kin.vGuideActualGap.toFixed(2)} mm gap @ ${kin.vGuideSlotOffsetMm.toFixed(1)} mm slot) + dual full blade-covering U-channel arches (${Math.round(kin.beltGuideRails.lower.spanDeg + kin.beltGuideRails.upper.spanDeg)}°, +${kin.railBladeCoverMm.toFixed(1)} mm past blade inner rim) + zero-clearance insert`,
+    `  Lateral Blade Centering:  Locked-Track 4-Pillar Retention — ${pinchQty}× radially aligned 624ZZ pinch bearings (${m.unsupportedBladeSpanMm.toFixed(0)} mm free span) + ${kin.vGuideStations.length}× 624ZZ V-guides G1–G4 (Ø${(kin.vGuideRootR * 2).toFixed(1)} mm @ ${kin.vGuideActualGap.toFixed(2)} mm hard-stop gap) + ${kin.bladeKeepers.stations.length}× adjustable 623ZZ arch keeper rollers K1–K${kin.bladeKeepers.stations.length} (Ø${(kin.bladeKeepers.rootR * 2).toFixed(1)} mm @ ${kin.bladeKeepers.gap.toFixed(2)} mm gap, ±${kin.bladeKeepers.slotHalfTravel.toFixed(1)} mm M3 slots inside 19a–19d) + ${kin.bladeKeepers.totalCoveredDeg.toFixed(0)}° stepped T-slot blade-corralling arches (±${kin.bladeKeepers.archBladeHalfX.toFixed(2)} mm narrow blade corridor bridging across P1, P4 & P6!) + 8× symmetric 90° vertical-flange C-belt idlers (09a–09h + 09i)!`,
     `  Primary C-Drive Belt:     Flipped GT2-${kin.nominalPrimaryBeltMm}mm (NOMINAL / unmeasured, ${kin.primaryBeltPitch} mm pitch, blade slit on TOOTHED exterior!) — fits ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)} mm (now ${Math.round(m.primaryBeltLengthMm)} mm via ${kin.primaryTensioner.strokeMm.toFixed(0)} mm M5×${primaryLeadBoltLenMm} stroke); ${m.primaryDriveWrapDeg.toFixed(0)}° CCW wrap (~${m.primaryDriveEngagedTeeth}/${m.primaryDriveTeeth}T engaged on exterior P_drive!)`,
     `  Secondary Motor GT2:      ${params.motorPulleyTeeth}T (15.8 mm verified metal pulley) -> ${params.drivenPulleyTeeth}T (${kin.gearRatio.toFixed(2)}:1, ${kin.secondaryBelt.beltAngleDeg.toFixed(1)}° lowered drive), GT2-${kin.motorBeltLengthMm}mm nominal — fits ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)} mm (M5×${gt2LeadBoltLenMm} top knob + ±${kin.gt2Tensioner.motorSlotTravel} mm motor slots; ${m.gt2MotorWrapDeg.toFixed(0)}° pinion wrap)`,
     `  Motor Dry Elevation:      +${m.motorAboveWaterMm.toFixed(1)} mm motor-bottom ABOVE water level (recess Ø${(kin.motorRecessR * 2).toFixed(1)} mm clears Ø${(params.motorFluxRingOD || 44.5).toFixed(1)} mm flux ring!) + full 360° wet-zone splash containment`,
@@ -3345,19 +3660,21 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     '',
     'ASSEMBLY SEQUENCE:',
     '  0. BOND TWO-PIECE ANTI-TIP BASE: Dry-fit 01b_rear_chassis_base.stl straight DOWN (-Z) onto the twin 45° vertical dovetail glue tenons on the rear of monolithic waterproof 01_water_sump_base.stl until both halves sit dead-flush on Z=0. Apply PETG-safe 2-part epoxy, SCIGRIP 16, or medium CA glue across the twin dovetail cheeks and flat bulkhead seam, slide 01b straight down, and let cure (water bath stays 100% seamless & unbroken with ZERO glue touching water!).',
-    '  1. Press 2× 608-2RS into 03_cframe_drive_spine.stl and 1× outboard 608-2RS into 03b_cframe_left_bridge.stl (P_drive), 1× 608-2RS into each of the 8 smooth flanged belt idlers (09a..09h: P1–P8), 1× 624ZZ into each of the 4 TPU V-groove guard rollers (17a..17d), and 1× 624ZZ into 12c_gt2_tensioner_idler.stl.',
+    '  1. Press 2× 608-2RS into 03_cframe_drive_spine.stl and 1× outboard 608-2RS into 03b_cframe_left_bridge.stl (P_drive), 1× 608-2RS into each of the 8 symmetric smooth belt idlers (09a..09h: P1–P8) then click the 8× flat snap-on right flange rings (09i_idler_right_flange_p1..p8.stl) onto their +X spigots (dead-vertical 90° belt track + hoop-locked bearing!), 1× 624ZZ into each of the 4 TPU V-groove guard rollers (17a..17d), 1× 623ZZ into each of the 4 TPU arch keeper rollers (17e..17h: K1–K4), and 1× 624ZZ into 12c_gt2_tensioner_idler.stl.',
     '  2. Assemble BOTH M5×30 adjustable tensioners into 03_cframe_drive_spine.stl:',
     `       a) Primary C-Belt Tensioner (P5, ${kin.primaryTensioner.strokeMm.toFixed(0)} mm stroke): Drop an M5×${primaryLeadBoltLenMm} hex bolt head into the side T-pocket of 04_upper_tensioner_block.stl (stud UP), slide the block into the upper arch slot from +X, place an M5 flat washer (9.8×5.3×1.0 mm) flat on the spine top, press an M5 hex nut into the bottom hex pocket of ABS 05_tensioner_knob.stl, and spin CW directly steel-on-steel onto the washer!`,
     `       b) Secondary GT2 Belt Tensioner: Drop an M5 hex nut into the open nut pocket above the rear GT2 slot from -X, press an M5×${gt2LeadBoltLenMm} hex bolt head into yellow 12b_gt2_tensioner_knob.stl and thread it down from the top, slide 12a_gt2_tensioner_block.stl flush into the spine's 2.3 mm -X recessed pocket, and mount 12d_gt2_idler_spacer.stl + 12c_gt2_tensioner_idler.stl (624ZZ) on +X with an M4 hex bolt + Nyloc nut.`,
     `  3. Mount the 775 DC motor (with Ø${(params.motorFluxRingOD || 44.5).toFixed(1)} mm flux ring seated inside the Ø${(kin.motorRecessR * 2).toFixed(1)} mm spine recess!) + verified 15.8 mm 20T metal GT2 pulley onto 03_cframe_drive_spine.stl using 2× M4×12 SHCS through 2× printed ${kin.motorMountSpacerT.toFixed(1)} mm ABS standoff washers (11c_motor_mount_washer_top/bot.stl) for exact ${(params.motorSafeThreadDepth || 6.0).toFixed(0)} mm safe thread engagement! (Wire DC polarity so the front diamond blade cuts DOWNWARD into the worktable!)`,
     '  4. Slide horizontally-printed ABS-GF 08e_main_drive_shaft.stl through all 3 bearings, stacking 07_primary_belt_drive_pulley.stl + 07b_drive_pulley_left_spacer.stl on the blade side and 08b_driven_pulley_spacer.stl + 08_driven_gt2_pulley.stl on the dry right side. Lock BOTH ends with twin 08c/08d locking collars (M3 hex nut + M3×8 SHCS indexing directly into the molded D-flat lock dimples!). Slip the GT2 secondary belt over 20T -> 60T -> under 12c idler and tension with 12b.',
     kin.useIdlerBushing
-      ? `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X captive hex pockets of 03_cframe_drive_spine.stl and stack all 8 smooth idlers (P1–P8) with stepped Ø${params.bearingID}→M${Math.round(idlerDia)} bushings (10a_*) + left spacers (10b_*), 4× V-guide rollers (17a..d + 18a..h Ø5.86 mm land-safe sleeves), and the two main L-channel belt guide rails (19a, 19c) from -X.`
-      : `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X captive hex pockets of 03_cframe_drive_spine.stl and stack all 8 smooth idlers (P1–P8), 4× V-guide rollers (17a..d + 18a..h), and the two main L-channel belt guide rails (19a, 19c) from -X.`,
-    `  6. Back off 05_tensioner_knob.stl so P5 drops down, press 19a & 19c onto the spine's 4 curved arc keys over 5× M4×${kin.beltGuideRails.m4Recess.boltLen} Hex bolts (L1–L3, U1–U2), slip the FLIPPED GT2 primary belt (toothed+slitted face OUTWARD; smooth back INWARD on all 8 smooth idlers!) onto its single-pass path inside the guide rails, nest the diamond ring blade into the center slit, drop the two left cheek caps (19b, 19d) onto 19a/19c, and tighten 5× M4 standard hex nuts sub-flush inside their Ø12.0 mm socket pockets with your 7 mm socket BEFORE adding 03b!`,
+      ? `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X captive hex pockets of 03_cframe_drive_spine.stl and stack all 8 symmetric flanged idlers (P1–P8) with stepped Ø${params.bearingID}→M${Math.round(idlerDia)} bushings (10a_*) + left spacers (10b_*), 4× V-guide rollers (17a..d + 18a..h Ø5.86 mm land-safe sleeves), and the two stepped T-slot blade-corralling arch rails (19a, 19c) from -X.`
+      : `  5. Insert M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X captive hex pockets of 03_cframe_drive_spine.stl and stack all 8 symmetric flanged idlers (P1–P8), 4× V-guide rollers (17a..d + 18a..h), and the two stepped T-slot blade-corralling arch rails (19a, 19c) from -X.`,
+    `  6. Back off 05_tensioner_knob.stl so P5 drops down, press 19a & 19c onto the spine's 4 curved arc keys over 5× M4×${kin.beltGuideRails.m4Recess.boltLen} Hex bolts (L1–L3, U1–U2), slip the FLIPPED GT2 primary belt (toothed+slitted face OUTWARD; smooth back INWARD on all 8 symmetric idlers!) onto its single-pass path inside the arch belt channel, nest the diamond ring blade into the center slit (inside 19a/19c's ±${kin.bladeKeepers.archBladeHalfX.toFixed(2)} mm narrow blade-keeper corridor bridging across P1, P4 & P6!), drop ${kin.bladeKeepers.stations.length}× M3×${kin.bladeKeepers.m3BoltLen} Hex bolts into 19a/19c's +X anti-rotation slots, stack [18i..18p right stepped M3 sleeve + 17e..17h 623ZZ keeper roller + 18i..18p left stepped M3 sleeve] at K1–K${kin.bladeKeepers.stations.length}, drop the two left cheek caps (19b, 19d) onto 19a/19c, tighten the 5× M4 standard hex nuts sub-flush inside their Ø12.0 mm socket pockets, then slide all ${kin.bladeKeepers.stations.length}× K1–K${kin.bladeKeepers.stations.length} keeper rollers radially outward to ~${kin.bladeKeepers.gap.toFixed(2)} mm from the real blade inner rim and tighten their ${kin.bladeKeepers.stations.length}× M3 hex nuts sub-flush inside 19b/19d's wrench slots BEFORE adding 03b!`,
     `  7. Slide 03b_cframe_left_bridge.stl onto the remaining 12 protruding M4×30 bolts (P1–P8, G1–G4) and drive shaft from -X, zip those 12× M4 Nyloc nuts tight using your Ø11 mm 7 mm socket inside the Ø14 mm pockets, and tension the C-belt via 05_tensioner_knob.stl. Drop 3× M4 hex nuts into the top-drop nut slots in 01b_rear_chassis_base.stl, drop the C-frame straight DOWN into the 34 mm mortise slots, and lock with 1× M4×${crossLeftLenMm} SHCS from the LEFT flat wall (Left Bridge tenon) + 2× M4×${crossRightLenMm} SHCS from the RIGHT wall (Spine tenon)! Drop 11_motor_rear_cradle.stl onto the raised 45° V-rail, bolt with 2× M4×20 Hex + underside captive nuts, and clamp 11b_motor_clamp_strap.stl with 2× M4×20 Hex + side-load nuts.`,
-    '  8. Mount 2× 624ZZ pinch bearings onto 14_under_table_pinch_bridge.stl (Ø5.86 mm raised bosses clear 624ZZ shields!), drop into the sump saddle notches, and adjust the right slotted bearing to ~0.1 mm from the blade face.',
-    `  9. Attach 06_full_splash_shroud.stl tool-free onto all ${kin.splashGuardBolts.length} mushroom bayonet pins (+6 mm high, push +X, slide DOWN 6 mm!). Snap tapered 12_upper_belt_cover.stl onto the spine's 3 conical locating sockets and secure with 3× M4×${beltCoverBoltLenMm} SHCS into spine captive nuts at w=${kin.wCoverNut.toFixed(1)} mm; install the upper stabilizer (15a + 15b + press-on yellow 15c knob over M4×${Math.round(kin.stabLockBoltLen || 40)} SHCS + M4 flat washer).`,
+    kin.pinchTire?.enabled
+      ? `  8. Snap 2× thin TPU 95A pinch tire cases (14b/14c, Ø${kin.pinchTire.od.toFixed(1)} mm) onto 2× 624ZZ bearings, mount them onto 14_under_table_pinch_bridge.stl (snap-lip mouth toward 14's Ø5.86 mm bosses, closed 0.48 mm TPU shield toward rear M4 Nyloc nuts!), drop into the sump saddle notches, and adjust both slotted rollers to ~0.1 mm from the blade faces (zero metal-on-diamond contact!).`
+      : '  8. Mount 2× 624ZZ pinch bearings onto 14_under_table_pinch_bridge.stl (Ø5.86 mm raised bosses clear 624ZZ shields!), drop into the sump saddle notches, and adjust the right slotted bearing to ~0.1 mm from the blade face.',
+    `  9. Attach 06_full_splash_shroud.stl tool-free onto all ${kin.splashGuardBolts.length} mushroom bayonet pins (+6 mm high, push +X, slide DOWN 6 mm!). Snap tapered 12_upper_belt_cover.stl onto the spine's 3 conical locating sockets and secure with 3× M4×${beltCoverBoltLenMm} SHCS into spine captive nuts at w=${kin.wCoverNut.toFixed(1)} mm; install the upper stabilizer (15a + 15b w/ ${kin.pinchTire?.enabled ? '2× TPU-cased 624ZZ pinch rollers 15d/15e' : '2× 624ZZ pinch bearings'} + press-on yellow 15c knob over M4×${Math.round(kin.stabLockBoltLen || 40)} SHCS + M4 flat washer).`,
     ` 10. Push ${kin.frontLegSupport?.enabled ? '6×' : '4×'} snap-in TPU 20_anti_slip_foot.stl feet into the base underside sockets${kin.frontLegSupport?.enabled ? ' (2× sump, 2× rear chassis, 2× under 02b_worktable_front_legs.stl)' : ''}. Screw rigid yellow 13b_sump_drain_handle.stl clockwise into squat oversized TPU 13_sump_drain_plug.stl until the Ø12.0 mm shoulder seats flush against the TPU collar, then push firmly into the front-left Ø10 mm drain port (dual Ø10.70 mm ribs lock tight!).${kin.frontLegSupport?.enabled ? ' Press 2× TPU 20c_leg_tpu_cap.stl vibration-damping caps onto the tops of 02b_worktable_front_legs.stl and slide 02b straight DOWN (-Z) onto the front 45° dovetail of 01_water_sump_base.stl until dead-flush on the bench (universal flat-resting leg tops — swap worktable sizes anytime!).' : ''} Install 02_removable_worktable.stl (rear 45° tongues first, then lower the front straight down flat onto the sump rim${kin.frontLegSupport?.enabled ? ' & TPU leg cushion caps' : ''}), drop 16_worktable_throat_insert.stl into the 45° seat, fill to the interior fill ledge, spin by hand, and test at low RPM!`,
     ...(params.includeElectronicsBay
       ? [

@@ -980,12 +980,17 @@ export function buildRingSawAssemblyGuide(assembly) {
     verify: 'Every bushing sits flat against 03 (or 04 at P5) with slurry shields on P2/P3 and HEX flange on P5.'
   });
 
+  const useSymIdler = Boolean(kin.symIdler && kin.symIdler.enabled);
+  const rightFlangeIds = useSymIdler ? idRange('idler_right_flange_p', 8) : [];
   const idlerBearingAndWheelStages = [];
   for (let i = 1; i <= 8; i++) {
+    const pids = useSymIdler
+      ? [`ref_bearing_idler_${i}`, `idler_right_flange_p${i}`, `belt_idler_p${i}`]
+      : [`ref_bearing_idler_${i}`, `belt_idler_p${i}`];
     idlerBearingAndWheelStages.push({
-      parallelIds: [`ref_bearing_idler_${i}`, `belt_idler_p${i}`],
-      from: (pid) => pid.startsWith('ref_bearing') ? [-36, 0, 0] : [-56, 0, 0],
-      label: `Smooth Idler P${i} + ${params.bearingName}`,
+      parallelIds: pids,
+      from: (pid) => pid.startsWith('ref_bearing') ? [-36, 0, 0] : (pid.startsWith('idler_right_flange') ? [-46, 0, 0] : [-56, 0, 0]),
+      label: `Symmetric 90° Idler P${i} + ${params.bearingName}`,
       weight: 0.48,
       gap: 0.05,
       trailIds: [`belt_idler_p${i}`]
@@ -995,22 +1000,38 @@ export function buildRingSawAssemblyGuide(assembly) {
   pushStep({
     id: 'mount-smooth-idlers-p1-p8',
     phaseId: 'c-loop',
-    title: 'Snap Bearings & Mount All 8× Smooth Idlers (09a–09h)',
-    summary: `Snap one ${params.bearingName} past the retention lip of each flanged idler (P1–P8) and drop them sequentially onto the 8 bushings.`,
+    title: useSymIdler
+      ? 'Assemble Symmetric 90° Idlers (09a–h + 09i Flanges) & Mount'
+      : 'Snap Bearings & Mount All 8× Smooth Idlers (09a–09h)',
+    summary: useSymIdler
+      ? `Snap one ${params.bearingName} into each smooth idler (09a–09h), click on the flat 09i +X right flange ring (exact 6.30 mm vertical belt track!), and mount P1–P8.`
+      : `Snap one ${params.bearingName} past the retention lip of each flanged idler (P1–P8) and drop them sequentially onto the 8 bushings.`,
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
-    activeIds: [...idRange('ref_bearing_idler_', 8), ...idRange('belt_idler_p', 8)],
+    activeIds: [...idRange('ref_bearing_idler_', 8), ...rightFlangeIds, ...idRange('belt_idler_p', 8)],
     stages: idlerBearingAndWheelStages,
     cameraDir: [-1.15, 0.35, 0.62],
     cameraFocus: 'all',
+    ...(useSymIdler
+      ? {
+          callout: {
+            tone: 'tip',
+            title: 'Zero Belt Wander: Dead-Vertical 90° Flanges on BOTH Sides!',
+            text: 'Snapping flat ring 09i onto the +X spigot after seating the 608-2RS eliminates the 45° belt-climb ramp, locks the 6.0 mm belt within ±0.15 mm of centerline, AND hoop-locks the bearing retention lip!'
+          }
+        }
+      : {}),
     hardware: [
-      { qty: 8, label: `${params.bearingName} Sealed Bearings (8×22×7 mm, snap-fit into 09a–09h)` }
+      { qty: 8, label: `${params.bearingName} Sealed Bearings (8×22×7 mm, dead-centered snap-fit into 09a–09h)` }
     ],
     instructions: [
       { text: `Press 1× ${params.bearingName} squarely into each of the 8 ABS Black smooth idlers (09a–09h) past the 45° snap-fit retention lip until each clicks home!`, partIds: idRange('ref_bearing_idler_', 8) },
-      { text: 'Drop all 8 pre-loaded idlers (09a–09h) onto stations P1 through P8 with the bearing snap-fit pocket facing INWARD (+X toward the spine bushings)!', partIds: idRange('belt_idler_p', 8) }
+      ...(useSymIdler
+        ? [{ text: 'Press each flat snap-on right flange ring (09i_p1–p8) straight down onto the +X spigot until it clicks flush against the belt shoulder, creating symmetric 90° vertical flanges on BOTH sides!', partIds: rightFlangeIds }]
+        : []),
+      { text: 'Drop all 8 pre-assembled idlers (09a–09h) onto stations P1 through P8 with the snap-on 09i right flange facing INWARD (+X toward the spine bushings)!', partIds: idRange('belt_idler_p', 8) }
     ],
-    verify: 'Every single idler (P1–P8) spins freely with clear flange gap off the spine wall.'
+    verify: 'Every single idler (P1–P8) spins freely with symmetric dead-vertical 90° flanges and zero rub against the spine wall.'
   });
 
   const vGuideStages = [
@@ -1058,35 +1079,94 @@ export function buildRingSawAssemblyGuide(assembly) {
   });
 
   const railBoltLenMm = kin.beltGuideRails?.m4Recess?.boltLen || 20;
+  const kCount = kin.bladeKeepers?.stations?.length || 0;
+  const kBoltLenMm = kin.bladeKeepers?.m3BoltLen || 12;
+  const keeperBoltIds = kCount > 0 ? idRange('ref_keeper_bolt_', kCount) : [];
+  const keeperBearingIds = kCount > 0 ? idRange('ref_keeper_bearing_', kCount) : [];
+  const keeperRollerIds = kCount > 0 ? idRange('keeper_roller_', kCount) : [];
+  const keeperRightSleeveIds = kCount > 0 ? idRange('keeper_spacer_right_', kCount) : [];
+  const keeperLeftSleeveIds = kCount > 0 ? idRange('keeper_spacer_left_', kCount) : [];
+  const keeperNutIds = kCount > 0 ? idRange('ref_keeper_nut_', kCount) : [];
+
   pushStep({
     id: 'mount-main-belt-guide-rails',
     phaseId: 'c-loop',
-    title: `Key Main Belt+Blade Arch Rails (19a, 19c) on 5× M4×${railBoltLenMm} Bolts`,
-    summary: `Insert 5× M4×${railBoltLenMm} Hex bolts from +X into 03’s captive hex pockets and press lower (19a) and upper (19c) L-channel arches onto 03’s curved arc keys.`,
+    title: `Pre-Load M3 Bolts & Key Stepped Arches (19a, 19c) on 5× M4×${railBoltLenMm}`,
+    summary: `Pre-load ${kCount}× M3×${kBoltLenMm} Hex bolts into 19a/19c’s sub-flush +X slots, seat 5× M4×${railBoltLenMm} bolts in 03, and press stepped arches 19a & 19c onto 03’s curved arc keys.`,
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
     activeIds: [
       ...idRange('ref_rail_bolt_', 5),
+      ...keeperBoltIds,
       'belt_guide_rail_lower_main',
       'belt_guide_rail_upper_main'
     ],
     stages: [
       { ids: idRange('ref_rail_bolt_', 5), from: [40, 0, 0], stagger: 0.18 },
+      ...(kCount > 0 ? [{ ids: keeperBoltIds, from: [-34, 0, 0], stagger: 0.18 }] : []),
       { id: 'belt_guide_rail_lower_main', from: [-46, 0, 0], weight: 0.95 },
       { id: 'belt_guide_rail_upper_main', from: [-46, 0, 0], weight: 0.95 }
     ],
     cameraDir: [-1.15, 0.15, 0.55],
     cameraFocus: 'active',
+    callout: {
+      tone: 'tip',
+      title: 'Pre-Load K1–K4 M3×12 Bolts BEFORE Pressing Arches onto 03!',
+      text: `Drop ${kCount}× M3×${kBoltLenMm} Hex bolts into the recessed +X anti-rotation slots on the back of 19a & 19c first (a tiny strip of tape keeps them seated). All heads sit 0.60 mm sub-flush against frozen 03!`
+    },
     hardware: [
-      { qty: 5, label: `M4 × ${railBoltLenMm} mm Hex Head Bolts (L1–L3 lower, U1–U2 upper; M4×${L.m4DoubleShearLenMm} also fits)` }
+      { qty: 5, label: `M4 × ${railBoltLenMm} mm Hex Head Bolts (L1–L3 lower, U1–U2 upper; M4×${L.m4DoubleShearLenMm} also fits)` },
+      ...(kCount > 0 ? [{ qty: kCount, label: `M3 × ${kBoltLenMm} mm Hex Head Bolts (pre-loaded sub-flush into 19a/19c K1–K${kCount} radial slots!)` }] : [])
     ],
     instructions: [
       { text: `Insert 5× M4×${railBoltLenMm} Hex bolts from the +X captive hex pockets at L1–L3 (lower sump) and U1–U2 (upper arch).`, partIds: idRange('ref_rail_bolt_', 5) },
-      { text: 'Press 19a_lower_belt_guide_rail (with 3 bottom slurry-escape flush windows!) over L1–L3 straight onto 03’s two lower curved arc registration keys.', partIds: ['belt_guide_rail_lower_main'] },
-      { text: 'Press 19c_upper_belt_guide_rail over U1–U2 straight onto 03’s two upper curved arc registration keys.', partIds: ['belt_guide_rail_upper_main'] }
+      ...(kCount > 0 ? [{ text: `Drop ${kCount}× M3×${kBoltLenMm} Hex bolts into the recessed +X anti-rotation slots on the back of 19a (K1, K2) and 19c (K3${kCount > 3 ? ', K4' : ''}) with shanks pointing -X, pushed to the inner end of each slot.`, partIds: keeperBoltIds }] : []),
+      { text: 'Press 19a_lower_belt_guide_rail (stepped blade-keeper lips + P1/P4 bridges UP!) over L1–L3 straight onto 03’s two lower curved arc keys.', partIds: ['belt_guide_rail_lower_main'] },
+      { text: 'Press 19c_upper_belt_guide_rail (stepped blade-keeper lips + P4/P6 bridges UP!) over U1–U2 straight onto 03’s two upper curved arc keys.', partIds: ['belt_guide_rail_upper_main'] }
     ],
-    verify: 'Both curved L-channel rails sit dead-flush against 03 with all 5 M4 studs protruding cleanly.'
+    verify: 'Both stepped arches sit dead-flush against 03 with all 5 M4 studs and all M3 K-roller studs protruding cleanly.'
   });
+
+  if (kCount > 0) {
+    const kStages = [
+      { ids: keeperRightSleeveIds, from: [-34, 0, 0], stagger: 0.18 }
+    ];
+    for (let i = 1; i <= kCount; i++) {
+      kStages.push({
+        parallelIds: [`ref_keeper_bearing_${i}`, `keeper_roller_${i}`, `keeper_spacer_left_${i}`],
+        from: (pid) => pid.startsWith('ref_keeper_bearing') ? [-40, 0, 0] : (pid.startsWith('keeper_spacer_left') ? [-64, 0, 0] : [-52, 0, 0]),
+        label: `623ZZ Keeper K${i} + Sleeves`,
+        weight: 0.56,
+        gap: 0.06,
+        trailIds: [`keeper_roller_${i}`]
+      });
+    }
+    pushStep({
+      id: 'mount-arch-keeper-rollers',
+      phaseId: 'c-loop',
+      title: `Mount ${kCount}× 623ZZ Arch Keeper Rollers (17e–17${String.fromCharCode(100 + kCount)}) & Stepped Sleeves (18i–18${String.fromCharCode(104 + kCount * 2)})`,
+      summary: `Drop 4× wide-flange M3 sleeves onto 19a/19c’s studs, snap ${kCount}× on-hand 623ZZ bearings into TPU tires 17e–17${String.fromCharCode(100 + kCount)}, and top with 4× left sleeves.`,
+      subassemblyLabel: 'C-Frame Bench Sub-Assembly',
+      scope: 'cframe',
+      activeIds: [...keeperRightSleeveIds, ...keeperBearingIds, ...keeperRollerIds, ...keeperLeftSleeveIds],
+      stages: kStages,
+      cameraDir: [-1.12, 0.22, 0.65],
+      cameraFocus: 'active',
+      callout: {
+        tone: 'tip',
+        title: 'All 8 M3 Sleeves (18i–18p) Are 100% Identical & Slide Smoothly!',
+        text: 'Each stepped sleeve spans squarely across the 3.4 mm M3 slot with its wide Ø6.7 mm base while clamping ONLY the Ø5.0 mm 623ZZ inner race across the full ±1.5 mm adjustment stroke!'
+      },
+      hardware: [
+        { qty: kCount, label: '623ZZ Bearings (3×10×4 mm, from on-hand kit — thumb-snap into TPU 17e–17h)' }
+      ],
+      instructions: [
+        { text: `Drop ${kCount}× stepped M3 sleeves (wide flange against 19a/19c!) onto the M3×${kBoltLenMm} studs at K1–K${kCount}.`, partIds: keeperRightSleeveIds },
+        { text: `Thumb-snap 1× 623ZZ (3×10×4 mm) bearing into each compact red TPU V-guide tire (17e–17${String.fromCharCode(100 + kCount)}), drop onto the M3 studs, and stack the remaining ${kCount}× M3 sleeves (stepped nose INWARD against the 623ZZ inner race!), slid inward so the blade drops in easily!`, partIds: [...keeperBearingIds, ...keeperRollerIds, ...keeperLeftSleeveIds] }
+      ],
+      verify: 'All 4 compact TPU keeper rollers spin freely on their 623ZZ bearings with zero drag against the arch walls.'
+    });
+  }
 
   pushStep({
     id: 'route-flipped-primary-c-belt',
@@ -1171,37 +1251,41 @@ export function buildRingSawAssemblyGuide(assembly) {
   pushStep({
     id: 'snap-belt-guide-rail-caps',
     phaseId: 'c-loop',
-    title: 'Bolt Arch Left Caps Shut (19b, 19d + 5× Recessed M4 Hex Nuts)',
-    summary: 'Drop 19b & 19d onto L1–L3 & U1–U2 and tighten 5× M4 standard hex nuts sub-flush inside their Ø12 mm socket pockets to lock the belt & blade BEFORE adding 03b!',
+    title: `Bolt Stepped Arch Caps Shut (19b, 19d + 5× M4 & ${kCount}× M3 Sub-Flush Nuts)`,
+    summary: `Drop 19b & 19d onto 19a & 19c, lock the 5× recessed M4 nuts, then slide K1–K${kCount} gently against the real blade and lock their ${kCount}× sub-flush M3 nuts BEFORE adding 03b!`,
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
     activeIds: [
       'belt_guide_rail_lower_cap',
       'belt_guide_rail_upper_cap',
-      ...idRange('ref_rail_nut_', 5)
+      ...idRange('ref_rail_nut_', 5),
+      ...keeperNutIds
     ],
     stages: [
       { id: 'belt_guide_rail_lower_cap', from: [-48, 0, 0], weight: 0.9 },
       { id: 'belt_guide_rail_upper_cap', from: [-48, 0, 0], weight: 0.9 },
-      { ids: idRange('ref_rail_nut_', 5), from: [-72, 0, 0], spin: { axis: 'z', turns: 2.0 }, stagger: 0.20 }
+      { ids: idRange('ref_rail_nut_', 5), from: [-72, 0, 0], spin: { axis: 'z', turns: 2.0 }, stagger: 0.20 },
+      ...(kCount > 0 ? [{ ids: keeperNutIds, from: [-70, 0, 0], spin: { axis: 'z', turns: 2.0 }, stagger: 0.20 }] : [])
     ],
     cameraDir: [-1.12, 0.20, 0.68],
     cameraFocus: 'active',
     callout: {
       tone: 'tip',
-      title: 'Belt & Blade Locked In BEFORE Installing 03b!',
-      text: 'All 5× M4 standard hex nuts seat 0.60 mm sub-flush inside 19b/19d’s Ø12.0 mm socket pockets (easily driven with your Ø11 mm 7 mm socket!). Both arches stay bolted tightly shut while you lower frozen 03b_cframe_left_bridge onto the remaining 12 studs.'
+      title: '316° Stepped Corridor + 8× Rollers Locked BEFORE Installing 03b!',
+      text: `All 5× M4 hex nuts (0.60 mm sub-flush) and ${kCount}× M3 hex nuts (1.10 mm sub-flush) sit completely inside 19b/19d’s recessed pockets! Slide K1–K${kCount} radially outward until each TPU V-roller lightly kisses the real blade snug into the belt groove, then tighten all M3 nuts before lowering frozen 03b.`
     },
     hardware: [
       { qty: 5, label: 'M4 Standard Hex Nuts (3.0 mm thick, recessed sub-flush in 19b & 19d)' },
-      { qty: 1, label: '7 mm 6-point socket (Ø11 mm OD)', tool: true }
+      ...(kCount > 0 ? [{ qty: kCount, label: `M3 Standard Hex Nuts (2.3 mm thick, recessed sub-flush in 19b/19d K1–K${kCount} slots)` }] : []),
+      { qty: 1, label: '7 mm 6-point socket & 5.5 mm nut driver / socket', tool: true }
     ],
     instructions: [
-      { text: 'Drop 19b_lower_belt_guide_cap over bolts L1–L3 so its recessed curved rabbet locks cleanly onto 19a’s raised step-lap tongues.', partIds: ['belt_guide_rail_lower_cap'] },
-      { text: 'Drop 19d_upper_belt_guide_cap over bolts U1–U2 locking cleanly onto 19c, completely boxing in BOTH the primary C-belt and full diamond ring blade!', partIds: ['belt_guide_rail_upper_cap'] },
-      { text: 'Zip 5× M4 standard hex nuts onto L1–L3 & U1–U2 inside 19b/19d’s Ø12.0 mm socket pockets with your 7 mm socket until snug — confirm every nut sits 0.60 mm sub-flush!', partIds: idRange('ref_rail_nut_', 5) }
+      { text: 'Drop 19b_lower_belt_guide_cap over bolts L1–L3 & K1–K2 so its recessed rabbet locks onto 19a’s step-lap tongues and its stepped ±1.255 mm blade-keeper lip closes cleanly across P1 & P4.', partIds: ['belt_guide_rail_lower_cap'] },
+      { text: 'Drop 19d_upper_belt_guide_cap over bolts U1–U2 & K3–K4 locking onto 19c, sealing the continuous 316° stepped blade corridor across P4 & P6!', partIds: ['belt_guide_rail_upper_cap'] },
+      { text: 'Zip 5× M4 standard hex nuts onto L1–L3 & U1–U2 inside 19b/19d’s Ø12.0 mm socket pockets with your 7 mm socket until snug (0.60 mm sub-flush).', partIds: idRange('ref_rail_nut_', 5) },
+      ...(kCount > 0 ? [{ text: `Slide each K1–K${kCount} 623ZZ keeper roller radially outward in its ±1.5 mm slot until its TPU V-groove lightly kisses the diamond blade snug into the belt groove, then tighten the ${kCount}× M3 hex nuts sub-flush (5.5 mm socket)!`, partIds: keeperNutIds }] : [])
     ],
-    verify: 'Both arches are solidly bolted shut around the belt & blade with every M4 hex nut sub-flush and zero pinching on the blade.'
+    verify: 'Both arches are bolted shut with all 5 M4 and 4 M3 nuts sub-flush; the blade rotates freely by hand while staying 100% locked in the belt groove.'
   });
 
   pushStep({
@@ -1493,69 +1577,87 @@ export function buildRingSawAssemblyGuide(assembly) {
   pushStep({
     id: 'under-table-pinch-bridge',
     phaseId: 'guides',
-    title: 'Assemble & Drop In Under-Table Pinch Bridge (14)',
-    summary: 'Mount 2× 624ZZ bearings onto 14, seat it straight into 01’s angled front saddle notches, and dial in ~0.10 mm blade clearance.',
+    title: kin.pinchTire?.enabled
+      ? 'Assemble & Drop In Under-Table Pinch Bridge (14 + TPU Tires)'
+      : 'Assemble & Drop In Under-Table Pinch Bridge (14)',
+    summary: kin.pinchTire?.enabled
+      ? 'Snap 2× thin TPU 95A tire cases (14b/14c) onto 2× 624ZZ bearings, mount onto 14, seat in 01’s front notches, and dial ~0.10 mm blade clearance.'
+      : 'Mount 2× 624ZZ bearings onto 14, seat it straight into 01’s angled front saddle notches, and dial in ~0.10 mm blade clearance.',
     subassemblyLabel: 'Main Machine Assembly',
     scope: 'full',
     activeIds: [
       'under_table_pinch_bridge',
       'ref_pinch_bolt_low_l', 'ref_pinch_bolt_low_r',
       'ref_pinch_bearing_low_l', 'ref_pinch_bearing_low_r',
+      ...(kin.pinchTire?.enabled ? ['pinch_tpu_tire_low_l', 'pinch_tpu_tire_low_r'] : []),
       'ref_pinch_nut_low_l', 'ref_pinch_nut_low_r'
     ],
     stages: [
       { id: 'under_table_pinch_bridge', from: [0, -22, 44], weight: 1.0 },
       { ids: ['ref_pinch_bolt_low_l', 'ref_pinch_bolt_low_r'], from: [0, -44, 16], stagger: 0.25 },
       { ids: ['ref_pinch_bearing_low_l', 'ref_pinch_bearing_low_r'], from: [0, 20, 0], stagger: 0.25 },
-      { ids: ['ref_pinch_nut_low_l', 'ref_pinch_nut_low_r'], from: [0, 36, 0], spin: { axis: 'z', turns: 1.8 }, stagger: 0.25 }
+      ...(kin.pinchTire?.enabled ? [{ ids: ['pinch_tpu_tire_low_l', 'pinch_tpu_tire_low_r'], from: [0, 32, 0], stagger: 0.25 }] : []),
+      { ids: ['ref_pinch_nut_low_l', 'ref_pinch_nut_low_r'], from: [0, 44, 0], spin: { axis: 'z', turns: 1.8 }, stagger: 0.25 }
     ],
     cameraDir: [-0.68, 0.48, 1.15],
     cameraFocus: 'active',
     hardware: [
-      { qty: 2, label: '624ZZ Bearings (4×13×5 mm, lateral front blade pinch)' },
+      { qty: 2, label: `624ZZ Bearings (4×13×5 mm${kin.pinchTire?.enabled ? ' inside 14b/14c thin TPU 95A tire cases' : ', lateral front blade pinch'})` },
       { qty: 2, label: `M4 × ${L.pinchBoltLenMm} mm Hex Head Bolts + 2× M4 Nyloc Nuts` },
       { qty: 1, label: '7 mm wrench / socket', tool: true }
     ],
     instructions: [
-      { text: `Drop 2× M4×${L.pinchBoltLenMm} Hex bolts into 14’s front anti-rotation slot channels, slip 2× 624ZZ bearings onto the rear Ø5.86 mm raised bosses, and start 2× M4 Nyloc nuts finger-tight.`, partIds: ['under_table_pinch_bridge', 'ref_pinch_bolt_low_l', 'ref_pinch_bolt_low_r', 'ref_pinch_bearing_low_l', 'ref_pinch_bearing_low_r', 'ref_pinch_nut_low_l', 'ref_pinch_nut_low_r'] },
-      { text: 'Drop 14_under_table_pinch_bridge straight DOWN into 01’s angled front top-rim saddle notches so both 624ZZ bearings straddle the diamond blade.', partIds: ['under_table_pinch_bridge'] },
-      { text: 'Slide both bearings inward in their ±1.5 mm slots until ~0.10 mm (one sheet of paper) from each blade face, then tighten both M4 Nyloc nuts firmly.' }
+      ...(kin.pinchTire?.enabled
+        ? [{ text: 'Thumb-snap 2× 624ZZ bearings into the thin TPU 95A tire cases (14b/14c) until seated past the snap lip so ZERO bare metal contacts the diamond blade.', partIds: ['pinch_tpu_tire_low_l', 'pinch_tpu_tire_low_r', 'ref_pinch_bearing_low_l', 'ref_pinch_bearing_low_r'] }]
+        : []),
+      { text: `Drop 2× M4×${L.pinchBoltLenMm} Hex bolts into 14’s front anti-rotation slot channels, slip the 2× ${kin.pinchTire?.enabled ? 'TPU-cased 624ZZ rollers (open snap-lip mouth facing 14’s Ø5.86 mm raised bosses!)' : '624ZZ bearings onto the rear Ø5.86 mm raised bosses'}, and start 2× M4 Nyloc nuts finger-tight.`, partIds: ['under_table_pinch_bridge', 'ref_pinch_bolt_low_l', 'ref_pinch_bolt_low_r', 'ref_pinch_bearing_low_l', 'ref_pinch_bearing_low_r', ...(kin.pinchTire?.enabled ? ['pinch_tpu_tire_low_l', 'pinch_tpu_tire_low_r'] : []), 'ref_pinch_nut_low_l', 'ref_pinch_nut_low_r'] },
+      { text: 'Drop 14_under_table_pinch_bridge straight DOWN into 01’s angled front top-rim saddle notches so both rollers straddle the diamond blade.', partIds: ['under_table_pinch_bridge'] },
+      { text: 'Slide both rollers inward in their ±1.5 mm slots until ~0.10 mm (one sheet of paper) from each blade face, then tighten both M4 Nyloc nuts firmly.' }
     ],
-    verify: 'Blade passes cleanly between the two lower 624ZZ bearings with zero side flutter or drag.'
+    verify: 'Blade passes cleanly between the two lower TPU-cased 624ZZ rollers with zero side flutter or metal-on-diamond contact.'
   });
 
   if (kin.hasUpperStabilizer) {
     pushStep({
       id: 'assemble-upper-stabilizer-foot',
       phaseId: 'guides',
-      title: 'Assemble Upper Stabilizer Foot (15b) & 2× 624ZZ',
-      summary: 'Mount 2× 624ZZ pinch bearings onto 15b_upper_stabilizer_foot and align its L-arm against the front blade.',
+      title: kin.pinchTire?.enabled
+        ? 'Assemble Upper Stabilizer Foot (15b) & 2× TPU-Cased 624ZZ'
+        : 'Assemble Upper Stabilizer Foot (15b) & 2× 624ZZ',
+      summary: kin.pinchTire?.enabled
+        ? 'Snap 2× thin TPU 95A tire cases (15d/15e) onto 2× 624ZZ bearings, mount onto 15b_upper_stabilizer_foot, and align against the front blade.'
+        : 'Mount 2× 624ZZ pinch bearings onto 15b_upper_stabilizer_foot and align its L-arm against the front blade.',
       subassemblyLabel: 'Main Machine Assembly',
       scope: 'full',
       activeIds: [
         'upper_stabilizer_foot',
         'ref_pinch_bolt_high_l', 'ref_pinch_bolt_high_r',
         'ref_pinch_bearing_high_l', 'ref_pinch_bearing_high_r',
+        ...(kin.pinchTire?.enabled ? ['pinch_tpu_tire_high_l', 'pinch_tpu_tire_high_r'] : []),
         'ref_pinch_nut_high_l', 'ref_pinch_nut_high_r'
       ],
       stages: [
         { id: 'upper_stabilizer_foot', from: [0, -52, 0], weight: 1.0 },
         { ids: ['ref_pinch_bolt_high_l', 'ref_pinch_bolt_high_r'], from: [0, -68, 0], stagger: 0.25 },
         { ids: ['ref_pinch_bearing_high_l', 'ref_pinch_bearing_high_r'], from: [0, -32, 0], stagger: 0.25 },
-        { ids: ['ref_pinch_nut_high_l', 'ref_pinch_nut_high_r'], from: [0, -18, 0], spin: { axis: 'z', turns: 1.8 }, stagger: 0.25 }
+        ...(kin.pinchTire?.enabled ? [{ ids: ['pinch_tpu_tire_high_l', 'pinch_tpu_tire_high_r'], from: [0, -22, 0], stagger: 0.25 }] : []),
+        { ids: ['ref_pinch_nut_high_l', 'ref_pinch_nut_high_r'], from: [0, -12, 0], spin: { axis: 'z', turns: 1.8 }, stagger: 0.25 }
       ],
       cameraDir: [-0.55, 0.38, 1.18],
       cameraFocus: 'active',
       hardware: [
-        { qty: 2, label: '624ZZ Bearings (4×13×5 mm, upper blade pinch)' },
+        { qty: 2, label: `624ZZ Bearings (4×13×5 mm${kin.pinchTire?.enabled ? ' inside 15d/15e thin TPU 95A tire cases' : ', upper blade pinch'})` },
         { qty: 2, label: `M4 × ${L.pinchBoltLenMm} mm Hex Head Bolts + 2× M4 Nyloc Nuts` },
         { qty: 1, label: '7 mm wrench / socket', tool: true }
       ],
       instructions: [
-        { text: `Insert 2× M4×${L.pinchBoltLenMm} Hex bolts into 15b’s front slot channels, mount 2× 624ZZ bearings onto the rear Ø5.86 mm bosses, and snug 2× M4 Nyloc nuts for ~0.10 mm gap on each side of the diamond blade.`, partIds: ['upper_stabilizer_foot', 'ref_pinch_bolt_high_l', 'ref_pinch_bolt_high_r', 'ref_pinch_bearing_high_l', 'ref_pinch_bearing_high_r', 'ref_pinch_nut_high_l', 'ref_pinch_nut_high_r'] },
+        ...(kin.pinchTire?.enabled
+          ? [{ text: 'Thumb-snap 2× 624ZZ bearings into the thin TPU 95A tire cases (15d/15e) until seated past the snap lip so soft Shore 95A TPU cushions the upper blade cut zone.', partIds: ['pinch_tpu_tire_high_l', 'pinch_tpu_tire_high_r', 'ref_pinch_bearing_high_l', 'ref_pinch_bearing_high_r'] }]
+          : []),
+        { text: `Insert 2× M4×${L.pinchBoltLenMm} Hex bolts into 15b’s front slot channels, mount the 2× ${kin.pinchTire?.enabled ? 'TPU-cased 624ZZ rollers (open snap-lip mouth facing 15b’s Ø5.86 mm bosses!)' : '624ZZ bearings onto the rear Ø5.86 mm bosses'}, and snug 2× M4 Nyloc nuts for ~0.10 mm gap on each side of the diamond blade.`, partIds: ['upper_stabilizer_foot', 'ref_pinch_bolt_high_l', 'ref_pinch_bolt_high_r', 'ref_pinch_bearing_high_l', 'ref_pinch_bearing_high_r', ...(kin.pinchTire?.enabled ? ['pinch_tpu_tire_high_l', 'pinch_tpu_tire_high_r'] : []), 'ref_pinch_nut_high_l', 'ref_pinch_nut_high_r'] },
         { text: 'Hold 15b’s top T-head against the +X side of 03’s front upper nose ready for clamp 15a in the next step.', partIds: ['upper_stabilizer_foot'] }
       ],
-      verify: 'Upper 624ZZ pair straddles the diamond blade cleanly with pure-tangent alignment.'
+      verify: 'Upper TPU-cased 624ZZ pair straddles the diamond blade cleanly with pure-tangent alignment and zero bare-metal contact.'
     });
 
     pushStep({
