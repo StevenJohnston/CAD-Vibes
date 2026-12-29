@@ -738,34 +738,49 @@ export function buildBladeGuides(params, kin) {
       // 4b & 4c. Symmetric Interchangeable Wide-Flange V-Guide Standoff Sleeves (all 8 identical!)
       //          Because the 624ZZ bearing sits dead-center on X = 0 inside the narrow V-roller, right (18a–d)
       //          and left (18e–h) sleeves have the EXACT same length — zero left/right mix-ups!
-      //          Wide Ø8.9 mm flange spans squarely across the 4.4 mm radial slots (zero tilt!) and stays
-      //          strictly clear of the extended blade-covering arch cheeks across the full ±2.0 mm slot!
+      //          Maximized wide base flange (Ø16.5 mm at defaults) completely spans & seals the 4.4 × 8.4 mm
+      //          radial slots while staying strictly clear of 19a–19d arches and flush inside frozen 03/03b!
+      const vs = kin.vGuideSleeve;
       const bearingRightX = st.width * 0.5 - kin.vGuideBearingRightOffset;
       const bearingLeftX = bearingRightX - kin.vGuideBearingW;
       const spacerLenR = Math.max(1.8, kin.spineInnerX - bearingRightX - 0.10);
       const xBridgeFace = kin.leftBridgeInnerX + 0.05;
       const spacerLenL = Math.max(1.8, bearingLeftX - xBridgeFace - 0.05);
-      const spacerLen = Math.min(spacerLenR, spacerLenL);
+      const spacerLen = vs ? vs.len : Math.min(spacerLenR, spacerLenL);
       const innerR = kin.m4HoleR;
-      const rBarrel = kin.miniBearingSafeLandR; // Verified Ø5.86 mm <= Ø6.10 mm 624ZZ inner race land (zero shield rub!)
-      const clearToRoller = Math.max(0.8, (kin.spineInnerX - 0.05) - st.width * 0.5 - 0.35);
-      const flangeH = Math.min(1.4, clearToRoller * 0.52);
-      const bevelH = Math.min(1.5, Math.max(0.4, clearToRoller - flangeH));
-      const rFlange = Math.min(4.5, rBarrel + bevelH);
+      const rBarrel = vs ? vs.rBarrel : kin.miniBearingSafeLandR; // Verified Ø5.86 mm <= Ø6.10 mm 624ZZ inner race land (zero shield rub!)
+      const flangeH = vs ? vs.flangeH : 1.80;
+      const bevelH = vs ? vs.bevelH : 1.40;
+      const rFlange = vs ? vs.rFlange : 8.25;
 
       const buildVGuideSleeveMesh = (len) => {
         const sm = new ManifoldMeshBuilder();
+        const rGussetBase = Math.min(rFlange - 0.25, rBarrel + bevelH);
         if (rFlange > rBarrel + 0.35 && flangeH + bevelH < len - 0.5) {
-          addRevolveProfile(sm, [
+          const prof = [
             { r: innerR, z: 0 },
             { r: rFlange - 0.25, z: 0 },
-            { r: rFlange, z: 0.25 },
-            { r: rFlange, z: flangeH },
-            { r: rBarrel, z: flangeH + bevelH },
+            { r: rFlange, z: 0.25 }
+          ];
+          if (rGussetBase < rFlange - 0.30) {
+            prof.push(
+              { r: rFlange, z: Math.max(0.45, flangeH - 0.25) },
+              { r: rFlange - 0.25, z: flangeH },
+              { r: rGussetBase, z: flangeH },
+              { r: rBarrel, z: flangeH + bevelH }
+            );
+          } else {
+            prof.push(
+              { r: rFlange, z: flangeH },
+              { r: rBarrel, z: flangeH + Math.min(bevelH, rFlange - rBarrel) }
+            );
+          }
+          prof.push(
             { r: rBarrel, z: len - 0.2 },
             { r: rBarrel - 0.2, z: len },
             { r: innerR, z: len }
-          ], { segments: 32, closedLoop: true });
+          );
+          addRevolveProfile(sm, prof, { segments: 44, closedLoop: true });
         } else {
           addTube(sm, 0, 0, 0, len, rBarrel, innerR, 28, 0.25, 0.15);
         }

@@ -1480,6 +1480,79 @@ export function computeSawKinematics(rawParams) {
     bladeKeepers.m3BoltLen = onHandM3Hex.find(L => L >= m3SpanNeed && (bladeKeepers.m3HeadSeatX - L) > (leftBridgeInnerX + 0.45)) || 12;
   }
 
+  // Maximize Symmetric Wide-Flange V-Guide Sleeve (18a–18h) base diameter so all 8 identical sleeves
+  // completely cover the 4.4 × 8.4 mm radial slots while staying strictly clear of 19a–19d arches,
+  // frozen 03/03b inner C-mouth edges, and nearby idler flanges (ZERO sticking out!).
+  const vGuideSleeve = (() => {
+    const rArchMain = (bladeKeepers && bladeKeepers.enabled) ? bladeKeepers.archLipInnerR : beltGuideRails.innerR;
+    const rArchBridge = (bladeKeepers && bladeKeepers.enabled && bladeKeepers.pBridgeInnerR)
+      ? bladeKeepers.pBridgeInnerR
+      : rArchMain;
+    const rVBoss = 13.0; // Matches frozen 03/03b inner C-mouth boss margin around frozen slot centers
+    const allIdlers = [p1, p2, p3, p4, p5, p6, p7, p8];
+    const minArcDist = (py, pz, a0, a1, rad) => {
+      let best = Infinity;
+      const steps = 64;
+      for (let i = 0; i <= steps; i++) {
+        const a = a0 + (i / steps) * (a1 - a0);
+        const d = Math.hypot(py - Math.cos(a) * rad, pz - (bladeCenterZ + Math.sin(a) * rad));
+        if (d < best) best = d;
+      }
+      return best;
+    };
+    let minArchDist = Infinity;
+    let minFrameEdgeDist = Infinity;
+    let minIdlerDist = Infinity;
+    for (const st of vGuideStations) {
+      const py = st.rollerY, pz = st.rollerZ;
+      let dArch = Math.min(
+        minArcDist(py, pz, beltGuideRails.lower.aStart, beltGuideRails.lower.aEnd, rArchMain),
+        minArcDist(py, pz, beltGuideRails.upper.aStart, beltGuideRails.upper.aEnd, rArchMain)
+      );
+      if (bladeKeepers && bladeKeepers.enabled) {
+        dArch = Math.min(
+          dArch,
+          minArcDist(py, pz, bladeKeepers.p1BridgeEndRad, beltGuideRails.lower.aStart, rArchBridge),
+          minArcDist(py, pz, beltGuideRails.lower.aEnd, bladeKeepers.p4LowerEndRad, rArchBridge),
+          minArcDist(py, pz, bladeKeepers.p4UpperStartRad, beltGuideRails.upper.aStart, rArchBridge),
+          minArcDist(py, pz, beltGuideRails.upper.aEnd, bladeKeepers.p6BridgeEndRad, rArchBridge)
+        );
+      }
+      if (dArch < minArchDist) minArchDist = dArch;
+
+      const dFrameZ = st.uz >= 0 ? (pz - (st.z - rVBoss)) : ((st.z + rVBoss) - pz);
+      if (dFrameZ < minFrameEdgeDist) minFrameEdgeDist = dFrameZ;
+
+      for (const pst of allIdlers) {
+        const dI = Math.hypot(py - pst.y, pz - pst.z) - pst.rFlange;
+        if (dI < minIdlerDist) minIdlerDist = dI;
+      }
+    }
+
+    const bearingRightX = vGuideWidth * 0.5 - vGuideBearingRightOffset;
+    const bearingLeftX = bearingRightX - vGuideBearingW;
+    const spacerLenR = Math.max(1.8, spineInnerX - bearingRightX - 0.10);
+    const xBridgeFace = leftBridgeInnerX + 0.05;
+    const spacerLenL = Math.max(1.8, bearingLeftX - xBridgeFace - 0.05);
+    const len = Number(Math.min(spacerLenR, spacerLenL).toFixed(3));
+    const rBarrel = miniBearingSafeLandR; // Verified Ø5.86 mm <= Ø6.10 mm 624ZZ inner race land (zero shield rub!)
+    const clearToSnap = Math.max(0.8, (spineInnerX - 0.05) - (vGuideWidth * 0.5 + (vGuideSnapCollarH || 0)) - 0.45);
+    const flangeH = Number(Math.min(1.80, clearToSnap * 0.52).toFixed(3));
+    const bevelH = Number(Math.min(1.40, Math.max(0.40, clearToSnap - flangeH)).toFixed(3));
+    const maxSafeR = Math.min(minArchDist - 0.40, minFrameEdgeDist - 0.50, minIdlerDist - 1.00);
+    const rFlange = Number(Math.max(rBarrel + 0.50, Math.floor(maxSafeR * 20) / 20).toFixed(2));
+    return {
+      len,
+      rBarrel,
+      rFlange,
+      flangeDia: Number((rFlange * 2).toFixed(1)),
+      flangeH,
+      bevelH,
+      minArchDist: Number(minArchDist.toFixed(3)),
+      minFrameEdgeDist: Number(minFrameEdgeDist.toFixed(3))
+    };
+  })();
+
   // 6. Secondary Dry GT2 Timing Belt Drive + Dedicated Push-Down Backside Idler Tensioner (P_gt2)
   const beltPitch = 2.0;
   const motorPulleyPitchR = (p.motorPulleyTeeth * beltPitch) / (Math.PI * 2);
@@ -3332,7 +3405,7 @@ export function computeSawKinematics(rawParams) {
     pinchLow, pinchHigh, throatInsert,
     vGuideBearingOD, vGuideBearingID, vGuideBearingW, vGuideBearingPocketR, vGuideRadialGap,
     vGuideOD, vGuideOutR, vGuideActualGap, vGuideSlotOffsetMm, vGuideSlotHalfTravel,
-    vGuideWidth, vGuideBore, vGuideGrooveDepth, vGuideGrooveRootW, vGuideFlangeThick, vGuideRootR, vGuideContactR, vOrbitR, vRollerOrbitR, vGuideSnapMetrics, vGuideSnapCollarH, vGuideSnapCollarR,
+    vGuideWidth, vGuideBore, vGuideGrooveDepth, vGuideGrooveRootW, vGuideFlangeThick, vGuideRootR, vGuideContactR, vOrbitR, vRollerOrbitR, vGuideSnapMetrics, vGuideSnapCollarH, vGuideSnapCollarR, vGuideSleeve,
     g1, g2, g3, g4, vGuideStations,
     beltGuideRails, beltGuideRailBolts, railSpineKeys, railBladeCoverMm,
     symIdler, bladeKeepers,

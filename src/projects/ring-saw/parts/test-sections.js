@@ -472,24 +472,37 @@ function buildTestSection1DoubleShear(params, kin) {
       printOrientationNote: 'Support-free narrow 5.8 mm 624ZZ TPU 45° angular V-guide roller; fits cleanly inside the extended arch U-channel.'
     }));
 
+    const vs = kin.vGuideSleeve;
     const bRightX = st.width * 0.5 - kin.vGuideBearingRightOffset;
     const bLeftX = bRightX - kin.vGuideBearingW;
     const vSpR = Math.max(1.8, kin.spineInnerX - bRightX - 0.10);
     const vSpL = Math.max(1.8, bLeftX - (kin.leftBridgeInnerX + 0.05) - 0.05);
-    const vSpLen = Math.min(vSpR, vSpL);
-    const rBarrel = kin.miniBearingSafeLandR;
-    const clearToRoller = Math.max(0.8, (kin.spineInnerX - 0.05) - st.width * 0.5 - 0.35);
-    const flangeH = Math.min(1.4, clearToRoller * 0.52);
-    const bevelH = Math.min(1.5, Math.max(0.4, clearToRoller - flangeH));
-    const rFlange = Math.min(4.5, rBarrel + bevelH);
+    const vSpLen = vs ? vs.len : Math.min(vSpR, vSpL);
+    const rBarrel = vs ? vs.rBarrel : kin.miniBearingSafeLandR;
+    const flangeH = vs ? vs.flangeH : 1.80;
+    const bevelH = vs ? vs.bevelH : 1.40;
+    const rFlange = vs ? vs.rFlange : 8.25;
     const buildVGuideSleeve = () => {
       const m = new ManifoldMeshBuilder();
+      const rGussetBase = Math.min(rFlange - 0.25, rBarrel + bevelH);
       if (rFlange > rBarrel + 0.35 && flangeH + bevelH < vSpLen - 0.5) {
-        addRevolveProfile(m, [
-          { r: kin.m4HoleR, z: 0 }, { r: rFlange - 0.25, z: 0 }, { r: rFlange, z: 0.25 },
-          { r: rFlange, z: flangeH }, { r: rBarrel, z: flangeH + bevelH },
+        const prof = [
+          { r: kin.m4HoleR, z: 0 }, { r: rFlange - 0.25, z: 0 }, { r: rFlange, z: 0.25 }
+        ];
+        if (rGussetBase < rFlange - 0.30) {
+          prof.push(
+            { r: rFlange, z: Math.max(0.45, flangeH - 0.25) }, { r: rFlange - 0.25, z: flangeH },
+            { r: rGussetBase, z: flangeH }, { r: rBarrel, z: flangeH + bevelH }
+          );
+        } else {
+          prof.push(
+            { r: rFlange, z: flangeH }, { r: rBarrel, z: flangeH + Math.min(bevelH, rFlange - rBarrel) }
+          );
+        }
+        prof.push(
           { r: rBarrel, z: vSpLen - 0.2 }, { r: rBarrel - 0.2, z: vSpLen }, { r: kin.m4HoleR, z: vSpLen }
-        ], { segments: 28, closedLoop: true });
+        );
+        addRevolveProfile(m, prof, { segments: 44, closedLoop: true });
       } else {
         addTube(m, 0, 0, 0, vSpLen, rBarrel, kin.m4HoleR, 24, 0.2, 0.15);
       }

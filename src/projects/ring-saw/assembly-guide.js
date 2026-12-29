@@ -1072,7 +1072,7 @@ export function buildRingSawAssemblyGuide(assembly) {
       { qty: 4, label: '624ZZ Bearings (4×13×5 mm, thumb-snap into TPU 17a–17d)' }
     ],
     instructions: [
-      { text: 'Drop 4× wide-flange sleeves (18a–18d) onto bolts G1–G4 with the wide Ø9.8 mm flange seated flat against 03 spanning each radial slot.', partIds: idRange('vguide_spacer_', 4) },
+      { text: `Drop 4× wide-flange sleeves (18a–18d) onto bolts G1–G4 with the wide Ø${(kin.vGuideSleeve?.flangeDia || 16.5).toFixed(1)} mm flange seated flat against 03 spanning each radial slot.`, partIds: idRange('vguide_spacer_', 4) },
       { text: 'Thumb-snap 1× 624ZZ bearing into each red TPU V-guide tire (17a–17d) past the deep elastomeric retention lip until clicked home, then drop G1–G4 onto the sleeves.', partIds: [...idRange('ref_vguide_bearing_', 4), ...idRange('vguide_roller_', 4)] }
     ],
     verify: 'All 4 red TPU V-guides spin freely on their 624ZZ bearings with zero shield rub.'
