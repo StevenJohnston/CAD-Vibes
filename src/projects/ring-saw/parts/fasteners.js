@@ -311,7 +311,7 @@ export function buildFasteners(params, kin) {
   const ROT_NEG_Y = [Math.PI * 0.5, 0, 0];
 
   // =========================================================================
-  // 1. 8x Double-Shear Smooth Belt Idler Axle Hex Bolts + 8x Nyloc Nuts (P1–P8)
+  // 1. 8×/9× Double-Shear Smooth Belt Idler Axle Hex Bolts + Nyloc Nuts (P1–P8, + P9 if active)
   //    All bolt heads seat in right spine at axleHeadSeatX (+11.7 mm), spanning through
   //    pulleys & Left Axle Bridge to M4 Nyloc nuts at axleNutSeatX (-10.5 mm) -> exact M4×30!
   // =========================================================================
@@ -326,7 +326,8 @@ export function buildFasteners(params, kin) {
       { st: kin.p5, exp: [-30, 8, 36] },
       { st: kin.p6, exp: [-30, -22, 26] },
       { st: kin.p7, exp: [-30, 24, 24] },
-      { st: kin.p8, exp: [-30, 24, -6] }
+      { st: kin.p8, exp: [-30, 24, -6] },
+      ...(kin.p9 ? [{ st: kin.p9, exp: [-30, 24, 38] }] : [])
     ];
 
     const nutMesh = buildNutMesh(idlerDia, { nyloc: true, hexRot: Math.PI / 6 });
@@ -360,62 +361,31 @@ export function buildFasteners(params, kin) {
   }
 
   // =========================================================================
-  // 2. 4x Double-Shear Plastic V-Guide Roller M4×30 Hex Bolts + 4x M4 Nyloc Nuts (G1–G4)
-  //    + 5x Pre-Assembly Curved Belt Guide Rail M4×20 Hex Bolts + 5x Recessed Standard M4 Hex Nuts (L1–L3, U1–U2)
+  // 2. INDEPENDENT TWO-STAGE ARCH BOLTING (5× Main-to-Spine + 5× Embedded Cap-Studs!)
+  //    Stage 1 (L1–L3, U1–U2): M4×12 Hex Bolts enter from +X in 03 -> M4 hex nuts in 19a/19c upward Ø12 mm pockets!
+  //    Stage 2 (LC1–LC3, UC1–UC2): M4×12 Hex Bolts pre-loaded outward (-X) in 19a/19c +X back hex pockets
+  //                                (trapped flush by 03!) -> M4 hex nuts sub-flush in 19b/19d BEFORE adding 03b!
   // =========================================================================
   {
-    const spec = getMetricSpec(4.0);
-    const vExps = [
-      [-20, -16, -22],
-      [-20,  14,  24],
-      [-20,  -8,  34],
-      [-20,  16, -22]
-    ];
-    const xHeadSeat = kin.axleHeadSeatX;
-    const xNutSeat = kin.axleNutSeatX;
-    const shankLen = Math.ceil(((xHeadSeat - xNutSeat) + spec.nylocH + 1.5) / 5) * 5;
-    const boltMesh = buildHexBoltMesh(4.0, shankLen, { hexRot: Math.PI / 6 });
-    const nutMesh = buildNutMesh(4.0, { nyloc: true, hexRot: Math.PI / 6 });
-
-    kin.vGuideStations.forEach((st, idx) => {
-      const exp = vExps[idx] || [-20, 0, 0];
-      // Align M4 hex bolt flats parallel to the radial slot (ROT_NEG_X maps local X->+Z, Y->+Y, so flat angle = PI/2 - theta!)
-      const slotBoltMesh = buildHexBoltMesh(4.0, shankLen, { hexRot: Math.PI * 0.5 - st.theta });
-      parts.push(makeBoltPart(
-        `ref_vguide_bolt_${idx + 1}`,
-        `Double-Shear V-Guide Axle Hex Bolt M4×${shankLen} (G${idx + 1})`,
-        slotBoltMesh,
-        [xHeadSeat, st.rollerY, st.rollerZ],
-        ROT_NEG_X,
-        [54, exp[1], exp[2]]
-      ));
-
-      parts.push(makeNutPart(
-        `ref_vguide_nut_${idx + 1}`,
-        `Double-Shear V-Guide Axle Nyloc Nut M4 (G${idx + 1})`,
-        nutMesh,
-        [xNutSeat, st.rollerY, st.rollerZ],
-        ROT_NEG_X,
-        [-98, exp[1], exp[2]]
-      ));
-    });
-
-    // 5× Existing M4 Arch Bolts (L1–L3, U1–U2) now use on-hand M4×20 Hex Bolts + Recessed Standard M4 Hex Nuts
-    // inside 19b/19d's Ø12.0 mm socket pockets so both belt+blade arches bolt shut BEFORE adding frozen 03b!
-    // (Using M4×30 Hex bolts + outer Nyloc nuts on 03b ALSO fits with zero geometry changes!)
     const mr = kin.beltGuideRails.m4Recess;
-    const railBoltLen = mr ? mr.boltLen : shankLen;
-    const railNutSeatX = mr ? mr.nutSeatX : xNutSeat;
-    const railBoltMesh = buildHexBoltMesh(4.0, railBoltLen, { hexRot: Math.PI / 6 });
-    const railRecessedNutMesh = buildNutMesh(4.0, { nyloc: false, hexRot: Math.PI / 6 });
+    const xHeadSeat = kin.axleHeadSeatX;
+    const spineBoltLen = mr.spineBoltLen || 12;
+    const capBoltLen = mr.capBoltLen || 12;
+    const spineNutSeatX = mr.spineNutSeatX;
+    const capHeadSeatX = mr.capHeadSeatX;
+    const capNutSeatX = mr.nutSeatX;
 
+    const spineBoltMesh = buildHexBoltMesh(4.0, spineBoltLen, { hexRot: Math.PI / 6 });
+    const railNutMesh = buildNutMesh(4.0, { nyloc: false, hexRot: Math.PI / 6 });
+
+    // Stage 1: 5× Main-to-Spine M4×12 Hex Bolts + M4 Standard Hex Nuts (bolt 19a & 19c solidly to 03 FIRST!)
     kin.beltGuideRailBolts.forEach((b, idx) => {
       const isUpper = idx >= kin.beltGuideRails.lower.bolts.length;
       const expZ = isUpper ? 28 : -28;
       parts.push(makeBoltPart(
         `ref_rail_bolt_${idx + 1}`,
-        `Pre-Assembly Arch Clamp Hex Bolt M4×${railBoltLen} (${b.name})`,
-        railBoltMesh,
+        `Main-to-Spine Arch Hex Bolt M4×${spineBoltLen} (${b.name})`,
+        spineBoltMesh,
         [xHeadSeat, b.y, b.z],
         ROT_NEG_X,
         [54, 0, expZ]
@@ -423,64 +393,74 @@ export function buildFasteners(params, kin) {
 
       parts.push(makeNutPart(
         `ref_rail_nut_${idx + 1}`,
-        `Recessed Arch Cap Hex Nut M4 (${b.name}, sub-flush before 03b)`,
-        railRecessedNutMesh,
-        [railNutSeatX, b.y, b.z],
+        `Main-to-Spine Arch Hex Nut M4 (${b.name}, inside ${isUpper ? '19c' : '19a'})`,
+        railNutMesh,
+        [spineNutSeatX, b.y, b.z],
+        ROT_NEG_X,
+        [-22, 0, expZ]
+      ));
+    });
+
+    // Stage 2: 5× Embedded Outward (-X) Cap-Stud M4×12 Hex Bolts + Recessed Cap M4 Standard Hex Nuts!
+    (kin.beltGuideRailCapBolts || []).forEach((b, idx) => {
+      const isUpper = idx >= kin.beltGuideRails.lower.capBolts.length;
+      const expZ = isUpper ? 28 : -28;
+      // Under ROT_NEG_X = [0, -PI/2, 0], local angle alpha maps to world (Y, Z) angle = PI/2 - alpha -> align hex flat with pocket!
+      const capBoltMesh = buildHexBoltMesh(4.0, capBoltLen, { hexRot: Math.PI * 0.5 - b.theta });
+      parts.push(makeBoltPart(
+        `ref_rail_cap_bolt_${idx + 1}`,
+        `Embedded Outward Cap-Stud Hex Bolt M4×${capBoltLen} (${b.name})`,
+        capBoltMesh,
+        [capHeadSeatX, b.y, b.z],
+        ROT_NEG_X,
+        [24, 0, expZ]
+      ));
+
+      parts.push(makeNutPart(
+        `ref_rail_cap_nut_${idx + 1}`,
+        `Arch Left Cap Hex Nut M4 (${b.name}, sub-flush in ${isUpper ? '19d' : '19b'})`,
+        railNutMesh,
+        [capNutSeatX, b.y, b.z],
         ROT_NEG_X,
         [-78, 0, expZ]
       ));
     });
-
-    // 4× Sub-Flush M3×12 Hex Bolts + 4× Standard M3 Hex Nuts clamping K1–K4 (623ZZ) Arch Keeper Rollers inside 19a–19d!
-    if (kin.bladeKeepers && kin.bladeKeepers.enabled && kin.bladeKeepers.stations.length > 0) {
-      const bk = kin.bladeKeepers;
-      const kNutMesh = buildNutMesh(3.0, { nyloc: false, hexRot: Math.PI / 6 });
-      const kExps = [
-        [28,   0, -30],
-        [28,  24,  -8],
-        [28,  24,  12],
-        [28, -18,  26]
-      ];
-      bk.stations.forEach((st, idx) => {
-        const exp = kExps[idx] || [28, 0, 0];
-        const kBoltMesh = buildHexBoltMesh(3.0, bk.m3BoltLen, { hexRot: Math.PI * 0.5 - st.theta });
-        parts.push(makeBoltPart(
-          `ref_keeper_bolt_${idx + 1}`,
-          `Sub-Flush Arch Keeper Axle Hex Bolt M3×${bk.m3BoltLen} (${st.id.toUpperCase()})`,
-          kBoltMesh,
-          [bk.m3HeadSeatX, st.y, st.z],
-          ROT_NEG_X,
-          [exp[0], exp[1], exp[2]]
-        ));
-        parts.push(makeNutPart(
-          `ref_keeper_nut_${idx + 1}`,
-          `Sub-Flush Arch Keeper Hex Nut M3 (${st.id.toUpperCase()})`,
-          kNutMesh,
-          [bk.m3NutSeatX, st.y, st.z],
-          ROT_NEG_X,
-          [-74, exp[1], exp[2]]
-        ));
-      });
-    }
   }
 
   // =========================================================================
-  // 3. Under-Table & Upper Stabilizer Radially Aligned Pinch-Bearing M4 Bolts + Nyloc Nuts
+  // 3. Under-Table & Rear-Reaching Upper Stabilizer Radially Aligned Pinch-Bearing M4 Bolts + Nyloc Nuts
   // =========================================================================
   {
     const spec = getMetricSpec(4.0);
     const nutMesh = buildNutMesh(4.0, { nyloc: true, hexRot: 0 });
 
     const addPinchFastenerPair = (prefix, label, cfg, expBase) => {
-      const headDist = 3.6; // Seated on front hex/slot recess floor (hexD = 3.6 mm for verified 3.0 mm M4 hex head!)
-      const nutDist = cfg.axisToFront + kin.pinchBearingW * 0.5;
-      const shankLen = Math.ceil(((nutDist + spec.nylocH + 1.2) - headDist) / 5) * 5; // Exact on-hand M4×20 Hex!
-      const boltMesh = buildHexBoltMesh(4.0, shankLen, { hexRot: 0 });
       const rot = [-Math.PI * 0.5 + cfg.tiltRad, 0, 0];
-      const yHeadSeat = cfg.originY + headDist * cfg.cos;
-      const zHeadSeat = cfg.originZ + headDist * cfg.sin;
-      const yNutSeat = cfg.originY + nutDist * cfg.cos;
-      const zNutSeat = cfg.originZ + nutDist * cfg.sin;
+      let shankLen, yHeadSeat, zHeadSeat, yNutSeat, zNutSeat;
+
+      if (cfg.rearReaching) {
+        // Rear-reaching 15b: on-hand M4×16 Hex Bolt enters from FRONT against 1.0 mm 15f/15g front washer,
+        // passes rearward (+radial) through 624ZZ + 1.5 mm standoff + 3.5 mm wall into captive M4 Nyloc (0.3 mm sub-flush)!
+        const headFromOrigin = cfg.axisToRear + kin.pinchBearingW * 0.5 + (cfg.frontWasherT || 1.0);
+        const nutFromOrigin = cfg.nylocRecessD || 5.2;
+        const rawGrip = (headFromOrigin - nutFromOrigin) + spec.nylocH;
+        const onHandHex = VERIFIED_FASTENERS[4].lengthsHex || [12, 16, 20, 30];
+        shankLen = onHandHex.find(L => L >= rawGrip) || Math.ceil(rawGrip / 5) * 5;
+        yHeadSeat = cfg.originY - headFromOrigin * cfg.cos;
+        zHeadSeat = cfg.originZ - headFromOrigin * cfg.sin;
+        yNutSeat = cfg.originY - nutFromOrigin * cfg.cos;
+        zNutSeat = cfg.originZ - nutFromOrigin * cfg.sin;
+      } else {
+        const headDist = 3.6; // Seated on front hex/slot recess floor (hexD = 3.6 mm for verified 3.0 mm M4 hex head!)
+        const nutDist = cfg.axisToFront + kin.pinchBearingW * 0.5;
+        shankLen = Math.ceil(((nutDist + spec.nylocH + 1.2) - headDist) / 5) * 5; // Exact on-hand M4×20 Hex!
+        yHeadSeat = cfg.originY + headDist * cfg.cos;
+        zHeadSeat = cfg.originZ + headDist * cfg.sin;
+        yNutSeat = cfg.originY + nutDist * cfg.cos;
+        zNutSeat = cfg.originZ + nutDist * cfg.sin;
+      }
+
+      const boltMesh = buildHexBoltMesh(4.0, shankLen, { hexRot: 0 });
 
       [
         { side: 'l', tag: 'Left',  x: cfg.xLeft,  expX: -12 },
@@ -488,7 +468,7 @@ export function buildFasteners(params, kin) {
       ].forEach(({ side, tag, x, expX }) => {
         parts.push(makeBoltPart(
           `ref_pinch_bolt_${prefix}_${side}`,
-          `${label} ${tag} Pinch Hex Bolt (M4×20)`,
+          `${label} ${tag} Pinch Hex Bolt (M4×${shankLen})`,
           boltMesh,
           [x, yHeadSeat, zHeadSeat],
           rot,
@@ -497,7 +477,7 @@ export function buildFasteners(params, kin) {
 
         parts.push(makeNutPart(
           `ref_pinch_nut_${prefix}_${side}`,
-          `${label} ${tag} Pinch Nyloc Nut (M4)`,
+          `${label} ${tag} Pinch Nyloc Nut (M4${cfg.rearReaching ? ', Captive Rear' : ''})`,
           nutMesh,
           [x, yNutSeat, zNutSeat],
           rot,
@@ -524,15 +504,16 @@ export function buildFasteners(params, kin) {
         [-42, -74, 24]
       );
 
-      // On-hand M4×40 SHCS (head pressed into scalloped 15c_stabilizer_lock_knob over 0.8 mm steel M4 flat washer!)
-      // + Captive M4 Hex Nut recessed flush inside the spine's tilted -X anti-rotation nut channel (w = 0..wCore0)
+      // On-hand M4×30 SHCS (head pressed into scalloped 15c_stabilizer_lock_knob flush against 03 +X over 0.8 mm M4 washer!)
+      // + Captive M4 Hex Nut recessed 1.15 mm sub-flush inside the one-piece 15_upper_stabilizer carriage (-X side)!
       const clampOuterX = kin.stabClampOuterX;
       const washerH = spec.washerH || 0.8;
-      const lockShankLen = kin.stabLockBoltLen || 40.0;
+      const lockShankLen = kin.stabLockBoltLen || 30.0;
       const xHeadSeat = kin.stabBoltSeatX;
-      const xNutSeat = kin.spineInnerX + kin.wCore0;
+      const xNutSeat = kin.stabNutSeatX;
       const lockBoltMesh = buildSocketHeadBoltMesh(4.0, lockShankLen);
       const lockWasherMesh = buildWasherMesh(spec.washerOD || 8.8, spec.washerID || 4.5, washerH);
+      // Match the carriage's local hex orientation (vertices along ±T_hat -> alpha = -ph.tiltRad under ROT_NEG_X!)
       const lockNutMesh = buildNutMesh(4.0, { nyloc: false, hexRot: -ph.tiltRad });
 
       parts.push(makeBoltPart(
@@ -541,7 +522,7 @@ export function buildFasteners(params, kin) {
         lockBoltMesh,
         [xHeadSeat, ph.clampY, ph.clampZ],
         ROT_NEG_X,
-        [104, -22, 22]
+        [82, -22, 22]
       ));
 
       parts.push(makeWasherPart(
@@ -550,16 +531,16 @@ export function buildFasteners(params, kin) {
         lockWasherMesh,
         [clampOuterX + washerH, ph.clampY, ph.clampZ],
         ROT_NEG_X,
-        [82, -22, 22]
+        [52, -22, 22]
       ));
 
       parts.push(makeNutPart(
         'ref_stabilizer_lock_nut',
-        'Upper Stabilizer Flush Captive Hex Nut (M4)',
+        'Upper Stabilizer Captive Carriage Hex Nut (M4)',
         lockNutMesh,
         [xNutSeat, ph.clampY, ph.clampZ],
         ROT_NEG_X,
-        [8, -22, 22]
+        [-28, -22, 22]
       ));
     }
   }
@@ -792,8 +773,8 @@ export function buildFasteners(params, kin) {
   }
 
   // =========================================================================
-  // 8. (ZERO Fasteners for 06_full_splash_shroud.stl — 100% tool-free slot-in
-  //    & slide-down 45° mushroom bayonet lock!)
+  // 8. (ZERO Fasteners for 06_full_splash_shroud.stl — 100% tool-free straight-on
+  //    +X click-on twin-jaw XY-plane snap-latch mount!)
   // =========================================================================
 
   // =========================================================================

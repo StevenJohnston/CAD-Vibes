@@ -559,18 +559,16 @@ export function buildRingSawAssemblyGuide(assembly) {
     id: 'preload-spine-captive-nuts',
     phaseId: 'spine-prep',
     title: 'Pre-Load All -X Captive Hex Nuts into Spine (03)',
-    summary: 'Load the GT2 M5 bridge nut, belt-cover M4 nuts, and upper-stabilizer M4 track nut from the -X face while completely unobstructed.',
+    summary: 'Load the GT2 M5 bridge nut and 3× belt-cover M4 nuts from the -X face while completely unobstructed.',
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
     activeIds: [
       'ref_gt2_tensioner_nut',
-      'ref_belt_cover_nut_1', 'ref_belt_cover_nut_2', 'ref_belt_cover_nut_3',
-      'ref_stabilizer_lock_nut'
+      'ref_belt_cover_nut_1', 'ref_belt_cover_nut_2', 'ref_belt_cover_nut_3'
     ],
     stages: [
       { id: 'ref_gt2_tensioner_nut', from: [-34, 0, 0], weight: 0.85 },
-      { ids: ['ref_belt_cover_nut_1', 'ref_belt_cover_nut_2', 'ref_belt_cover_nut_3'], from: [-34, 0, 0], stagger: 0.35 },
-      { id: 'ref_stabilizer_lock_nut', from: [-34, 0, 0], weight: 0.85 }
+      { ids: ['ref_belt_cover_nut_1', 'ref_belt_cover_nut_2', 'ref_belt_cover_nut_3'], from: [-34, 0, 0], stagger: 0.35 }
     ],
     cameraDir: [-1.15, 0.35, 0.45],
     cameraFocus: 'all',
@@ -582,16 +580,12 @@ export function buildRingSawAssemblyGuide(assembly) {
     hardware: [
       { qty: 1, label: 'M5 Standard Hex Nut (secondary GT2 top bridge pocket)' },
       ...(params.includeBeltCover ? [{ qty: 3, label: `M${L.boltSize} Standard Hex Nuts (belt safety cover pockets)` }] : []),
-      ...(kin.hasUpperStabilizer ? [{ qty: 1, label: 'M4 Standard Hex Nut (upper stabilizer -X nut track)' }] : []),
       { qty: 1, label: 'Masking / painter’s tape (optional)', tool: true }
     ],
     instructions: [
       { text: 'Press 1× M5 standard hex nut from -X into the open captive nut pocket right above the rear secondary GT2 tensioner slot.', partIds: ['ref_gt2_tensioner_nut'] },
       ...(params.includeBeltCover
         ? [{ text: `Press 3× M${L.boltSize} hex nuts from -X into the three deep belt-cover captive hex pockets (two along rear edge, one in upper C-arch).`, partIds: ['ref_belt_cover_nut_1', 'ref_belt_cover_nut_2', 'ref_belt_cover_nut_3'] }]
-        : []),
-      ...(kin.hasUpperStabilizer
-        ? [{ text: 'Slide 1× M4 hex nut into the front-upper angled -X captive nut track for the adjustable upper stabilizer.', partIds: ['ref_stabilizer_lock_nut'] }]
         : [])
     ],
     verify: 'Every captive nut sits fully recessed inside its hex pocket on the -X face of 03.'
@@ -907,90 +901,91 @@ export function buildRingSawAssemblyGuide(assembly) {
   });
 
   // =========================================================================
-  // PHASE 4 · PRIMARY C-BELT, IDLERS, RAILS & BLADE SANDWICH (Steps 23–33)
+  // PHASE 4 · PRIMARY C-BELT, IDLERS, FLAT-WALL ARCHES & BLADE SANDWICH
   // =========================================================================
+  const idlerCount = kin.p9 ? 9 : 8;
+  const idlerRangeLabel = kin.p9 ? 'P1–P9' : 'P1–P8';
+  const idlerFileRange = kin.p9 ? '09a–09j' : '09a–09h';
   const rightIdlerSpacerIds = kin.useIdlerBushing
-    ? idRange('idler_bushing_', 8)
-    : idRange('idler_spacer_', 8);
+    ? idRange('idler_bushing_', idlerCount)
+    : idRange('idler_spacer_', idlerCount);
   const leftIdlerSpacerIds = kin.useIdlerBushing
-    ? idRange('idler_cap_washer_', 8)
-    : idRange('idler_left_spacer_', 8);
+    ? idRange('idler_cap_washer_', idlerCount)
+    : idRange('idler_left_spacer_', idlerCount);
 
   pushStep({
-    id: 'insert-idler-and-vguide-bolts',
+    id: 'insert-idler-bolts',
     phaseId: 'c-loop',
-    title: 'Insert All 12× Idler & V-Guide Axle Bolts from +X',
-    summary: 'Seat all 8× P1–P8 idler bolts and 4× G1–G4 V-guide bolts into 03’s +X captive hex pockets (tape across back, then lay 03 flat!).',
+    title: `Insert All ${idlerCount}× Idler Axle Bolts (${idlerRangeLabel}) from +X`,
+    summary: `Seat all ${idlerCount}× ${idlerRangeLabel} idler bolts into 03’s +X captive hex pockets (tape across back, then lay 03 flat!).`,
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
-    activeIds: [...idRange('ref_idler_bolt_', 8), ...idRange('ref_vguide_bolt_', 4)],
+    activeIds: idRange('ref_idler_bolt_', idlerCount),
     stages: [
-      { ids: idRange('ref_idler_bolt_', 8), from: [46, 0, 0], stagger: 0.18 },
-      { ids: idRange('ref_vguide_bolt_', 4), from: [46, 0, 0], stagger: 0.22 }
+      { ids: idRange('ref_idler_bolt_', idlerCount), from: [46, 0, 0], stagger: 0.18 }
     ],
     cameraDir: [1.15, 0.30, 0.55],
     cameraFocus: 'all',
     callout: {
       tone: 'tip',
       title: 'Pro Builder Trick: Painter’s Tape + Gravity Layup!',
-      text: 'After dropping all 12 hex heads into 03’s +X anti-rotation pockets, press a couple strips of masking tape over the +X face and lay 03 flat (+X down, -X UP) on the bench so gravity holds every bushing, roller, belt, and rail in place!'
+      text: `After dropping all ${idlerCount} hex heads into 03’s +X anti-rotation pockets, press a couple strips of masking tape over the +X face and lay 03 flat (+X down, -X UP) on the bench so gravity holds every bushing, roller, belt, and arch in place!`
     },
     hardware: [
-      { qty: 8, label: `M${L.idlerDia} × ${L.idlerBoltLenMm} mm Hex Head Bolts (P1–P8 smooth idlers, incl. through 04 at P5)` },
-      { qty: 4, label: `M4 × ${L.m4DoubleShearLenMm} mm Hex Head Bolts (G1–G4 radial V-guide slots)` },
+      { qty: idlerCount, label: `M${L.idlerDia} × ${L.idlerBoltLenMm} mm Hex Head Bolts (${idlerRangeLabel} smooth idlers, incl. through 04 at P5)` },
       { qty: 1, label: 'Masking / painter’s tape strips', tool: true }
     ],
     instructions: [
-      { text: `Insert 8× M${L.idlerDia}×${L.idlerBoltLenMm} Hex bolts from the +X captive hex pockets at stations P1–P8 (inserting P5’s bolt through 04_upper_tensioner_block).`, partIds: idRange('ref_idler_bolt_', 8) },
-      { text: `Insert 4× M4×${L.m4DoubleShearLenMm} Hex bolts from the +X radial hex slots at V-guide stations G1–G4, tape across the +X heads, and lay 03 flat with all 12 studs pointing straight UP!`, partIds: idRange('ref_vguide_bolt_', 4) }
+      { text: `Insert ${idlerCount}× M${L.idlerDia}×${L.idlerBoltLenMm} Hex bolts from the +X captive hex pockets at stations ${idlerRangeLabel} (inserting P5’s bolt through 04_upper_tensioner_block), tape across the +X heads, and lay 03 flat with all ${idlerCount} studs pointing straight UP!`, partIds: idRange('ref_idler_bolt_', idlerCount) }
     ],
-    verify: 'All 12 hex bolt heads sit fully seated anti-rotation in 03’s +X pockets with studs pointing evenly toward -X.'
+    verify: `All ${idlerCount} hex bolt heads sit fully seated anti-rotation in 03’s +X pockets with studs pointing evenly toward -X.`
   });
 
   pushStep({
     id: 'stack-right-idler-bushings',
     phaseId: 'c-loop',
     title: kin.useIdlerBushing
-      ? 'Stack All 8× Right Stepped Idler Bushings (10a · P1–P8)'
-      : 'Stack All 8× Right Idler Inner-Race Standoffs (10 · P1–P8)',
-    summary: 'Drop each right idler bushing onto its matching P1–P8 bolt — placing slurry shields on P2/P3 and the HEX flange on P5!',
+      ? `Stack All ${idlerCount}× Right Idler Bushings & P6 Sleeve (10a · ${idlerRangeLabel})`
+      : `Stack All ${idlerCount}× Right Idler Inner-Race Standoffs (10 · ${idlerRangeLabel})`,
+    summary: `Drop each right bushing onto its matching ${idlerRangeLabel} bolt — slurry shields on P2/P3, HEX flange on P5, and compact 624ZZ sleeve on P6!`,
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
     activeIds: rightIdlerSpacerIds,
     stages: [
-      { ids: rightIdlerSpacerIds, from: [-42, 0, 0], stagger: 0.24 }
+      { ids: rightIdlerSpacerIds, from: [-42, 0, 0], stagger: 0.22 }
     ],
     cameraDir: [-1.18, 0.25, 0.45],
     cameraFocus: 'all',
     callout: {
       tone: 'warning',
-      title: 'Match the 3 Special Stations Before Stacking!',
+      title: 'Match the Special Stations Before Stacking!',
       text: kin.useIdlerBushing
-        ? '10a_p2 & 10a_p3 have wide labyrinth slurry shields for the submerged bottom sump (P2, P3); 10a_p5 has an unmistakable 6-sided HEX flange (0.35 mm shorter so P5 tensioner 04 glides freely!).'
+        ? '10a_p2 & 10a_p3 have wide labyrinth slurry shields for submerged P2/P3; 10a_p5 has a 6-sided HEX flange (0.35 mm shorter so P5 glides freely!); 10a_p6 is the slender Ø5.86 mm nose M4 sleeve for compact 624ZZ P6!'
         : '10_p5 has a 6-sided HEX base (0.35 mm shorter) so 04_upper_tensioner_block slides cleanly without binding.'
     },
     hardware: [
-      { qty: 0, label: 'Slip-fit onto P1–P8 axle studs', tool: true }
+      { qty: 0, label: `Slip-fit onto ${idlerRangeLabel} axle studs`, tool: true }
     ],
     instructions: [
-      { text: 'Drop the 5 standard round-flange bushings (P1, P4, P6, P7, P8) onto their bolts with the wide flange seated against 03’s -X face.', partIds: [rightIdlerSpacerIds[0], rightIdlerSpacerIds[3], rightIdlerSpacerIds[5], rightIdlerSpacerIds[6], rightIdlerSpacerIds[7]] },
+      { text: `Drop the standard round-flange 608-2RS bushings (P1, P4, P7, P8${kin.p9 ? ', P9' : ''}) onto their bolts with the wide flange seated against 03’s -X face.`, partIds: [rightIdlerSpacerIds[0], rightIdlerSpacerIds[3], rightIdlerSpacerIds[6], rightIdlerSpacerIds[7], ...(kin.p9 ? [rightIdlerSpacerIds[8]] : [])] },
       { text: 'Drop the 2 wide slurry-shield bushings onto bottom wet-sump stations P2 & P3 (shield flange against 03).', partIds: [rightIdlerSpacerIds[1], rightIdlerSpacerIds[2]] },
-      { text: 'Drop the distinctive 6-sided HEX-flange bushing onto top tensioner station P5 (against 04_upper_tensioner_block).', partIds: [rightIdlerSpacerIds[4]] }
+      { text: 'Drop the distinctive 6-sided HEX-flange bushing onto top tensioner station P5, and the compact Ø5.86 mm stepped M4 sleeve (10a_p6) onto P6!', partIds: [rightIdlerSpacerIds[4], rightIdlerSpacerIds[5]] }
     ],
-    verify: 'Every bushing sits flat against 03 (or 04 at P5) with slurry shields on P2/P3 and HEX flange on P5.'
+    verify: 'Every bushing/sleeve sits flat against 03 (or 04 at P5) with slurry shields on P2/P3, HEX flange on P5, and compact 624ZZ sleeve on P6.'
   });
 
   const useSymIdler = Boolean(kin.symIdler && kin.symIdler.enabled);
-  const rightFlangeIds = useSymIdler ? idRange('idler_right_flange_p', 8) : [];
+  const rightFlangeIds = useSymIdler ? idRange('idler_right_flange_p', idlerCount) : [];
   const idlerBearingAndWheelStages = [];
-  for (let i = 1; i <= 8; i++) {
+  for (let i = 1; i <= idlerCount; i++) {
+    const isCompactP6 = i === 6 && Boolean(kin.p6?.uses624ZZ);
     const pids = useSymIdler
       ? [`ref_bearing_idler_${i}`, `idler_right_flange_p${i}`, `belt_idler_p${i}`]
       : [`ref_bearing_idler_${i}`, `belt_idler_p${i}`];
     idlerBearingAndWheelStages.push({
       parallelIds: pids,
       from: (pid) => pid.startsWith('ref_bearing') ? [-36, 0, 0] : (pid.startsWith('idler_right_flange') ? [-46, 0, 0] : [-56, 0, 0]),
-      label: `Symmetric 90° Idler P${i} + ${params.bearingName}`,
+      label: isCompactP6 ? 'Compact Ø18 mm P6 Idler + 624ZZ' : `Symmetric 90° Idler P${i} + ${params.bearingName}`,
       weight: 0.48,
       gap: 0.05,
       trailIds: [`belt_idler_p${i}`]
@@ -1001,178 +996,102 @@ export function buildRingSawAssemblyGuide(assembly) {
     id: 'mount-smooth-idlers-p1-p8',
     phaseId: 'c-loop',
     title: useSymIdler
-      ? 'Assemble Symmetric 90° Idlers (09a–h + 09i Flanges) & Mount'
-      : 'Snap Bearings & Mount All 8× Smooth Idlers (09a–09h)',
-    summary: useSymIdler
-      ? `Snap one ${params.bearingName} into each smooth idler (09a–09h), click on the flat 09i +X right flange ring (exact 6.30 mm vertical belt track!), and mount P1–P8.`
-      : `Snap one ${params.bearingName} past the retention lip of each flanged idler (P1–P8) and drop them sequentially onto the 8 bushings.`,
+      ? `Assemble Symmetric 90° Idlers (${idlerFileRange} + 09i Flanges) & Mount`
+      : `Snap Bearings & Mount All ${idlerCount}× Smooth Idlers (${idlerFileRange})`,
+    summary: `Snap ${kin.p6?.uses624ZZ ? `${idlerCount - 1}× ${params.bearingName} + 1× 624ZZ (compact P6)` : `${idlerCount}× ${params.bearingName}`} into the smooth idlers, click on the flat 09i right flange rings, and mount ${idlerRangeLabel}.`,
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
-    activeIds: [...idRange('ref_bearing_idler_', 8), ...rightFlangeIds, ...idRange('belt_idler_p', 8)],
+    activeIds: [...idRange('ref_bearing_idler_', idlerCount), ...rightFlangeIds, ...idRange('belt_idler_p', idlerCount)],
     stages: idlerBearingAndWheelStages,
     cameraDir: [-1.15, 0.35, 0.62],
     cameraFocus: 'all',
-    ...(useSymIdler
-      ? {
-          callout: {
-            tone: 'tip',
-            title: 'Zero Belt Wander: Dead-Vertical 90° Flanges on BOTH Sides!',
-            text: 'Snapping flat ring 09i onto the +X spigot after seating the 608-2RS eliminates the 45° belt-climb ramp, locks the 6.0 mm belt within ±0.15 mm of centerline, AND hoop-locks the bearing retention lip!'
-          }
-        }
-      : {}),
-    hardware: [
-      { qty: 8, label: `${params.bearingName} Sealed Bearings (8×22×7 mm, dead-centered snap-fit into 09a–09h)` }
-    ],
-    instructions: [
-      { text: `Press 1× ${params.bearingName} squarely into each of the 8 ABS Black smooth idlers (09a–09h) past the 45° snap-fit retention lip until each clicks home!`, partIds: idRange('ref_bearing_idler_', 8) },
-      ...(useSymIdler
-        ? [{ text: 'Press each flat snap-on right flange ring (09i_p1–p8) straight down onto the +X spigot until it clicks flush against the belt shoulder, creating symmetric 90° vertical flanges on BOTH sides!', partIds: rightFlangeIds }]
-        : []),
-      { text: 'Drop all 8 pre-assembled idlers (09a–09h) onto stations P1 through P8 with the snap-on 09i right flange facing INWARD (+X toward the spine bushings)!', partIds: idRange('belt_idler_p', 8) }
-    ],
-    verify: 'Every single idler (P1–P8) spins freely with symmetric dead-vertical 90° flanges and zero rub against the spine wall.'
-  });
-
-  const vGuideStages = [
-    { ids: idRange('vguide_spacer_', 4), from: [-34, 0, 0], stagger: 0.25 }
-  ];
-  for (let i = 1; i <= 4; i++) {
-    vGuideStages.push({
-      parallelIds: [`ref_vguide_bearing_${i}`, `vguide_roller_${i}`],
-      from: (pid) => pid.startsWith('ref_vguide') ? [-40, 0, 0] : [-58, 0, 0],
-      label: `TPU V-Guide G${i} + 624ZZ`,
-      weight: 0.56,
-      gap: 0.06,
-      trailIds: [`vguide_roller_${i}`]
-    });
-  }
-
-  pushStep({
-    id: 'mount-tpu-vguides-g1-g4',
-    phaseId: 'c-loop',
-    title: 'Mount Right V-Guide Sleeves (18a–d) & TPU Rollers (17a–d)',
-    summary: 'Drop 4× identical wide-flange sleeves onto G1–G4, snap 624ZZ bearings into the 4 red TPU V-tires, and stack them on.',
-    subassemblyLabel: 'C-Frame Bench Sub-Assembly',
-    scope: 'cframe',
-    activeIds: [
-      ...idRange('vguide_spacer_', 4),
-      ...idRange('ref_vguide_bearing_', 4),
-      ...idRange('vguide_roller_', 4)
-    ],
-    stages: vGuideStages,
-    cameraDir: [-1.10, 0.20, 0.72],
-    cameraFocus: 'active',
     callout: {
       tone: 'tip',
-      title: 'All 8 V-Guide Sleeves (18a–18h) Are 100% Identical!',
-      text: 'Each 624ZZ sits dead-centered on X = 0 inside its TPU tire, so any 4 sleeves go on the right now (wide flange against spine spanning the radial slot!) and the other 4 go on the left in Step 30.'
+      title: kin.p6?.uses624ZZ
+        ? 'Compact Ø18 mm 624ZZ P6 + Reused 608-2RS P9 Crown!'
+        : 'Zero Belt Wander: Dead-Vertical 90° Flanges on BOTH Sides!',
+      text: kin.p6?.uses624ZZ
+        ? `Compact 09f_belt_idler_p6 takes 1× 624ZZ (4×13×5 mm) to pull the upper nose back for >90° top-down blade visibility, while ${kin.p9 ? '09j_belt_idler_p9 reuses the freed 608-2RS up at the rear crown so your 1220 mm belt stays dead-centered!' : 'every other station uses 608-2RS!'}`
+        : 'Snapping flat ring 09i onto the +X spigot locks the 6.0 mm belt within ±0.15 mm of centerline and hoop-locks the bearing retention lip!'
     },
     hardware: [
-      { qty: 4, label: '624ZZ Bearings (4×13×5 mm, thumb-snap into TPU 17a–17d)' }
+      { qty: kin.p6?.uses624ZZ ? idlerCount - 1 : idlerCount, label: `${params.bearingName} Sealed Bearings (8×22×7 mm, P1–P5, P7${kin.p9 ? '–P9' : '–P8'})` },
+      ...(kin.p6?.uses624ZZ ? [{ qty: 1, label: '624ZZ Bearing (4×13×5 mm, compact Ø18 mm P6 smooth idler)' }] : [])
     ],
     instructions: [
-      { text: `Drop 4× wide-flange sleeves (18a–18d) onto bolts G1–G4 with the wide Ø${(kin.vGuideSleeve?.flangeDia || 16.5).toFixed(1)} mm flange seated flat against 03 spanning each radial slot.`, partIds: idRange('vguide_spacer_', 4) },
-      { text: 'Thumb-snap 1× 624ZZ bearing into each red TPU V-guide tire (17a–17d) past the deep elastomeric retention lip until clicked home, then drop G1–G4 onto the sleeves.', partIds: [...idRange('ref_vguide_bearing_', 4), ...idRange('vguide_roller_', 4)] }
+      { text: `Press ${kin.p6?.uses624ZZ ? `${idlerCount - 1}× ${params.bearingName} into P1–P5, P7${kin.p9 ? '–P9' : '–P8'} and 1× 624ZZ into compact 09f_belt_idler_p6` : `1× ${params.bearingName} into each of the ${idlerCount} ABS Black smooth idlers`} past the 45° snap-fit retention lip until each clicks home!`, partIds: idRange('ref_bearing_idler_', idlerCount) },
+      ...(useSymIdler
+        ? [{ text: `Press each flat snap-on right flange ring (09i) straight down onto the +X spigot until flush, creating symmetric 90° vertical flanges on BOTH sides!`, partIds: rightFlangeIds }]
+        : []),
+      { text: `Drop all ${idlerCount} pre-assembled idlers (${idlerFileRange}) onto stations ${idlerRangeLabel} with the snap-on 09i right flange facing INWARD (+X toward the spine bushings)!`, partIds: idRange('belt_idler_p', idlerCount) }
     ],
-    verify: 'All 4 red TPU V-guides spin freely on their 624ZZ bearings with zero shield rub.'
+    verify: `Every single idler (${idlerRangeLabel}) spins freely with symmetric dead-vertical 90° flanges and zero rub against the spine wall.`
   });
 
-  const railBoltLenMm = kin.beltGuideRails?.m4Recess?.boltLen || 20;
-  const kCount = kin.bladeKeepers?.stations?.length || 0;
-  const kBoltLenMm = kin.bladeKeepers?.m3BoltLen || 12;
-  const keeperBoltIds = kCount > 0 ? idRange('ref_keeper_bolt_', kCount) : [];
-  const keeperBearingIds = kCount > 0 ? idRange('ref_keeper_bearing_', kCount) : [];
-  const keeperRollerIds = kCount > 0 ? idRange('keeper_roller_', kCount) : [];
-  const keeperRightSleeveIds = kCount > 0 ? idRange('keeper_spacer_right_', kCount) : [];
-  const keeperLeftSleeveIds = kCount > 0 ? idRange('keeper_spacer_left_', kCount) : [];
-  const keeperNutIds = kCount > 0 ? idRange('ref_keeper_nut_', kCount) : [];
+  const railSpineBoltLenMm = kin.beltGuideRails?.m4Recess?.spineBoltLen || 12;
+  const railCapBoltLenMm = kin.beltGuideRails?.m4Recess?.capBoltLen || 12;
+  const railSpineCount = (kin.beltGuideRailBolts || []).length || 5;
+  const railCapCount = (kin.beltGuideRailCapBolts || []).length || 5;
 
   pushStep({
     id: 'mount-main-belt-guide-rails',
     phaseId: 'c-loop',
-    title: `Pre-Load M3 Bolts & Key Stepped Arches (19a, 19c) on 5× M4×${railBoltLenMm}`,
-    summary: `Pre-load ${kCount}× M3×${kBoltLenMm} Hex bolts into 19a/19c’s sub-flush +X slots, seat 5× M4×${railBoltLenMm} bolts in 03, and press stepped arches 19a & 19c onto 03’s curved arc keys.`,
+    title: `Pre-Load Cap Studs & Bolt Main Arches (19a, 19c) to 03 FIRST`,
+    summary: `Drop ${railCapCount}× outward-facing M4×${railCapBoltLenMm} Hex cap studs into the back of 19a & 19c, then bolt 19a & 19c solidly onto 03 using ${railSpineCount}× M4×${railSpineBoltLenMm} Hex bolts + M4 nuts!`,
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
     activeIds: [
-      ...idRange('ref_rail_bolt_', 5),
-      ...keeperBoltIds,
+      ...idRange('ref_rail_bolt_', railSpineCount),
+      ...idRange('ref_rail_cap_bolt_', railCapCount),
       'belt_guide_rail_lower_main',
-      'belt_guide_rail_upper_main'
+      'belt_guide_rail_upper_main',
+      ...idRange('ref_rail_nut_', railSpineCount)
     ],
     stages: [
-      { ids: idRange('ref_rail_bolt_', 5), from: [40, 0, 0], stagger: 0.18 },
-      ...(kCount > 0 ? [{ ids: keeperBoltIds, from: [-34, 0, 0], stagger: 0.18 }] : []),
-      { id: 'belt_guide_rail_lower_main', from: [-46, 0, 0], weight: 0.95 },
-      { id: 'belt_guide_rail_upper_main', from: [-46, 0, 0], weight: 0.95 }
+      { ids: idRange('ref_rail_bolt_', railSpineCount), from: [40, 0, 0], stagger: 0.16 },
+      {
+        parallelIds: ['belt_guide_rail_lower_main', 'ref_rail_cap_bolt_1', 'ref_rail_cap_bolt_2', 'ref_rail_cap_bolt_3'],
+        from: [-46, 0, 0],
+        label: '19a Lower Rail + 3× Embedded Outward Cap Studs (LC1–LC3)',
+        weight: 1.0,
+        trailIds: ['belt_guide_rail_lower_main']
+      },
+      {
+        parallelIds: ['belt_guide_rail_upper_main', 'ref_rail_cap_bolt_4', 'ref_rail_cap_bolt_5'],
+        from: [-46, 0, 0],
+        label: '19c Upper Rail + 2× Embedded Outward Cap Studs (UC1–UC2)',
+        weight: 1.0,
+        trailIds: ['belt_guide_rail_upper_main']
+      },
+      { ids: idRange('ref_rail_nut_', railSpineCount), from: [-68, 0, 0], spin: { axis: 'z', turns: 2.0 }, stagger: 0.16 }
     ],
     cameraDir: [-1.15, 0.15, 0.55],
     cameraFocus: 'active',
     callout: {
-      tone: 'tip',
-      title: 'Pre-Load K1–K4 M3×12 Bolts BEFORE Pressing Arches onto 03!',
-      text: `Drop ${kCount}× M3×${kBoltLenMm} Hex bolts into the recessed +X anti-rotation slots on the back of 19a & 19c first (a tiny strip of tape keeps them seated). All heads sit 0.60 mm sub-flush against frozen 03!`
+      tone: 'warning',
+      title: `Pre-Load All ${railCapCount}× Outward Cap Studs BEFORE Bolting 19a & 19c Down!`,
+      text: `Push 3× M4×${railCapBoltLenMm} Hex bolts into the +X back captive hex pockets of 19a (LC1–LC3) and 2× into 19c (UC1–UC2) with threads pointing OUTWARD (-X). Once you bolt 19a & 19c down to 03, 03’s solid flat wall traps all ${railCapCount} embedded cap studs captive so they can never fall out or spin while you load the belt, blade, and caps!`
     },
     hardware: [
-      { qty: 5, label: `M4 × ${railBoltLenMm} mm Hex Head Bolts (L1–L3 lower, U1–U2 upper; M4×${L.m4DoubleShearLenMm} also fits)` },
-      ...(kCount > 0 ? [{ qty: kCount, label: `M3 × ${kBoltLenMm} mm Hex Head Bolts (pre-loaded sub-flush into 19a/19c K1–K${kCount} radial slots!)` }] : [])
+      { qty: railCapCount, label: `M4 × ${railCapBoltLenMm} mm Hex Head Bolts (pre-loaded outward -X in 19a/19c back hex pockets: LC1–LC3, UC1–UC2)` },
+      { qty: railSpineCount, label: `M4 × ${railSpineBoltLenMm} mm Hex Head Bolts (Main-to-Spine through 03: L1–L3, U1–U2)` },
+      { qty: railSpineCount, label: 'M4 Standard Hex Nuts (3.0 mm thick, tightened inside 19a/19c Ø12 mm pockets)' },
+      { qty: 1, label: '7 mm 6-point socket (Ø11 mm OD)', tool: true }
     ],
     instructions: [
-      { text: `Insert 5× M4×${railBoltLenMm} Hex bolts from the +X captive hex pockets at L1–L3 (lower sump) and U1–U2 (upper arch).`, partIds: idRange('ref_rail_bolt_', 5) },
-      ...(kCount > 0 ? [{ text: `Drop ${kCount}× M3×${kBoltLenMm} Hex bolts into the recessed +X anti-rotation slots on the back of 19a (K1, K2) and 19c (K3${kCount > 3 ? ', K4' : ''}) with shanks pointing -X, pushed to the inner end of each slot.`, partIds: keeperBoltIds }] : []),
-      { text: 'Press 19a_lower_belt_guide_rail (stepped blade-keeper lips + P1/P4 bridges UP!) over L1–L3 straight onto 03’s two lower curved arc keys.', partIds: ['belt_guide_rail_lower_main'] },
-      { text: 'Press 19c_upper_belt_guide_rail (stepped blade-keeper lips + P4/P6 bridges UP!) over U1–U2 straight onto 03’s two upper curved arc keys.', partIds: ['belt_guide_rail_upper_main'] }
+      { text: `Slide 3× M4×${railCapBoltLenMm} Hex bolts into the +X back captive hex pockets of 19a (LC1–LC3) and 2× into 19c (UC1–UC2) with threaded shanks pointing OUTWARD (-X) — each hex head sits 0.25 mm sub-flush!`, partIds: idRange('ref_rail_cap_bolt_', railCapCount) },
+      { text: `Insert ${railSpineCount}× M4×${railSpineBoltLenMm} Hex bolts from the +X captive hex pockets of 03 at L1–L3 (lower) and U1–U2 (upper).`, partIds: idRange('ref_rail_bolt_', railSpineCount) },
+      { text: 'Press 19a (lower) and 19c (upper) straight onto 03’s curved arc keys over L1–L3 & U1–U2 so 03’s flat wall locks the 5 embedded cap studs in place.', partIds: ['belt_guide_rail_lower_main', 'belt_guide_rail_upper_main'] },
+      { text: `Zip ${railSpineCount}× M4 standard hex nuts onto L1–L3 & U1–U2 inside 19a/19c’s upward Ø12.0 mm pockets with your 7 mm socket — BOTH main arches are now bolted rock-solid to 03 BEFORE routing the belt!`, partIds: idRange('ref_rail_nut_', railSpineCount) }
     ],
-    verify: 'Both stepped arches sit dead-flush against 03 with all 5 M4 studs and all M3 K-roller studs protruding cleanly.'
+    verify: `Both 19a & 19c are bolted rock-solid to 03, all ${railSpineCount} spine nuts sit sub-flush inside 19a/19c, and all ${railCapCount} embedded outward (-X) cap studs protrude cleanly ready for 19b & 19d.`
   });
-
-  if (kCount > 0) {
-    const kStages = [
-      { ids: keeperRightSleeveIds, from: [-34, 0, 0], stagger: 0.18 }
-    ];
-    for (let i = 1; i <= kCount; i++) {
-      kStages.push({
-        parallelIds: [`ref_keeper_bearing_${i}`, `keeper_roller_${i}`, `keeper_spacer_left_${i}`],
-        from: (pid) => pid.startsWith('ref_keeper_bearing') ? [-40, 0, 0] : (pid.startsWith('keeper_spacer_left') ? [-64, 0, 0] : [-52, 0, 0]),
-        label: `623ZZ Keeper K${i} + Sleeves`,
-        weight: 0.56,
-        gap: 0.06,
-        trailIds: [`keeper_roller_${i}`]
-      });
-    }
-    pushStep({
-      id: 'mount-arch-keeper-rollers',
-      phaseId: 'c-loop',
-      title: `Mount ${kCount}× 623ZZ Arch Keeper Rollers (17e–17${String.fromCharCode(100 + kCount)}) & Stepped Sleeves (18i–18${String.fromCharCode(104 + kCount * 2)})`,
-      summary: `Drop 4× wide-flange M3 sleeves onto 19a/19c’s studs, snap ${kCount}× on-hand 623ZZ bearings into TPU tires 17e–17${String.fromCharCode(100 + kCount)}, and top with 4× left sleeves.`,
-      subassemblyLabel: 'C-Frame Bench Sub-Assembly',
-      scope: 'cframe',
-      activeIds: [...keeperRightSleeveIds, ...keeperBearingIds, ...keeperRollerIds, ...keeperLeftSleeveIds],
-      stages: kStages,
-      cameraDir: [-1.12, 0.22, 0.65],
-      cameraFocus: 'active',
-      callout: {
-        tone: 'tip',
-        title: 'All 8 M3 Sleeves (18i–18p) Are 100% Identical & Slide Smoothly!',
-        text: 'Each stepped sleeve spans squarely across the 3.4 mm M3 slot with its wide Ø6.7 mm base while clamping ONLY the Ø5.0 mm 623ZZ inner race across the full ±1.5 mm adjustment stroke!'
-      },
-      hardware: [
-        { qty: kCount, label: '623ZZ Bearings (3×10×4 mm, from on-hand kit — thumb-snap into TPU 17e–17h)' }
-      ],
-      instructions: [
-        { text: `Drop ${kCount}× stepped M3 sleeves (wide flange against 19a/19c!) onto the M3×${kBoltLenMm} studs at K1–K${kCount}.`, partIds: keeperRightSleeveIds },
-        { text: `Thumb-snap 1× 623ZZ (3×10×4 mm) bearing into each compact red TPU V-guide tire (17e–17${String.fromCharCode(100 + kCount)}), drop onto the M3 studs, and stack the remaining ${kCount}× M3 sleeves (stepped nose INWARD against the 623ZZ inner race!), slid inward so the blade drops in easily!`, partIds: [...keeperBearingIds, ...keeperRollerIds, ...keeperLeftSleeveIds] }
-      ],
-      verify: 'All 4 compact TPU keeper rollers spin freely on their 623ZZ bearings with zero drag against the arch walls.'
-    });
-  }
 
   pushStep({
     id: 'route-flipped-primary-c-belt',
     phaseId: 'c-loop',
     title: `Route Flipped GT2-${kin.nominalPrimaryBeltMm}mm Primary C-Belt`,
-    summary: 'Lay the flipped primary belt inside guide rails 19a & 19c, wrapping smooth-side-in on all 8 smooth idlers and toothed-side-in on exterior 07 P_drive.',
+    summary: `Lay the flipped primary belt inside U-channel arches 19a & 19c, wrapping smooth-side-in on all ${idlerCount} smooth idlers and toothed-side-in on exterior 07 P_drive.`,
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
     activeIds: ['ref_primary_c_belt'],
@@ -1184,14 +1103,14 @@ export function buildRingSawAssemblyGuide(assembly) {
     callout: {
       tone: 'danger',
       title: 'CRITICAL: Primary C-Belt Runs FLIPPED Inside-Out!',
-      text: 'TOOTHED + BLADE-SLITTED face points OUTWARD (cradling the blade along the inner C-arc and meshing ~226° into exterior toothed 07 P_drive!). SMOOTH fiberglass back faces INWARD rolling silently across all 8 smooth idlers (P1–P8)!'
+      text: `TOOTHED + BLADE-SLITTED face points OUTWARD (cradling the blade along the inner C-arc and meshing ~226° into exterior toothed 07 P_drive!). SMOOTH fiberglass back faces INWARD rolling silently across all ${idlerCount} smooth idlers (${idlerRangeLabel})!`
     },
     hardware: [
       { qty: 1, label: `Flipped GT2-${kin.nominalPrimaryBeltMm}mm Primary C-Loop Drive Belt (6 mm wide, center blade slit on toothed face)` }
     ],
     instructions: [
       { text: 'Confirm P5 tensioner (05) is backed all the way down so P5 gives maximum slack.' },
-      { text: 'Route the flipped C-belt cleanly inside 19a & 19c around the single-pass loop: P1 → through 19a → P4 → through 19c → P6 → over P5 → over P7 → CCW around exterior toothed 07 P_drive → under P8 → P3 → P2 → back to P1!', partIds: ['ref_primary_c_belt'] }
+      { text: `Route the flipped C-belt cleanly inside 19a & 19c around the single-pass loop: P1 → through 19a → P4 → through 19c → compact P6 → over P5 → ${kin.p9 ? 'over P9 → ' : ''}over P7 → CCW around exterior toothed 07 P_drive → under P8 → P3 → P2 → back to P1!`, partIds: ['ref_primary_c_belt'] }
     ],
     verify: 'Every GT2 tooth meshes cleanly into 07_primary_belt_drive_pulley and the belt sits squarely inside 19a & 19c.'
   });
@@ -1200,7 +1119,7 @@ export function buildRingSawAssemblyGuide(assembly) {
     id: 'nest-diamond-ring-blade',
     phaseId: 'c-loop',
     title: `Nest Ø${params.bladeOD.toFixed(1)} mm Diamond Ring Blade`,
-    summary: 'Seat the open-center diamond ring blade straight into the primary C-belt’s center slit inside the 4 red TPU V-guides.',
+    summary: 'Seat the open-center diamond ring blade straight into the primary C-belt’s center groove inside flat-wall arches 19a & 19c.',
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
     activeIds: ['ref_diamond_blade'],
@@ -1213,115 +1132,108 @@ export function buildRingSawAssemblyGuide(assembly) {
       { qty: 1, label: `Ø${params.bladeOD.toFixed(1)} × ${params.bladeThickness.toFixed(2)} mm Diamond Ring Blade` }
     ],
     instructions: [
-      { text: 'Carefully lower the diamond ring blade straight into the belt’s center slit along the ~277° inner C-arc (P1 → P4 → P6).', partIds: ['ref_diamond_blade'] },
-      { text: 'Confirm all 4 red TPU V-guide rollers (G1–G4) sit cleanly inside the blade’s inner rim with small clearance.', partIds: ['ref_diamond_blade'] }
+      { text: 'Carefully lower the diamond ring blade straight into the belt’s center groove along the inner C-arc (P1 → 19a → P4 → 19c → P6).', partIds: ['ref_diamond_blade'] },
+      { text: 'Confirm the deep flat walls of 19a & 19c extend 2.0 mm past the blade’s inner rim with clean zero-rub clearance.', partIds: ['ref_diamond_blade'] }
     ],
-    verify: 'Blade sits concentrically in the C-belt slit with its front vertical cutting chord clear inside the open C-throat.'
+    verify: 'Blade sits concentrically in the C-belt groove with its front vertical cutting chord completely open and unobstructed.'
   });
 
   pushStep({
     id: 'stack-left-spacers-and-sleeves',
     phaseId: 'c-loop',
-    title: 'Stack Left Idler Spacers (10b ×8) & Left V-Guide Sleeves (18e–h)',
-    summary: 'Drop all 8 left idler spacers (slurry shields on P2 & P3!) and 4 left V-guide sleeves onto the protruding M4 studs.',
+    title: `Stack All ${idlerCount}× Left Idler Spacers & P6 Sleeve (10b · ${idlerRangeLabel})`,
+    summary: `Drop all ${idlerCount} left idler spacers (slurry shields on P2 & P3, compact 624ZZ sleeve on P6!) onto the protruding M4 studs.`,
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
-    activeIds: [...leftIdlerSpacerIds, ...idRange('vguide_left_spacer_', 4)],
+    activeIds: leftIdlerSpacerIds,
     stages: [
-      { ids: leftIdlerSpacerIds, from: [-42, 0, 0], stagger: 0.18 },
-      { ids: idRange('vguide_left_spacer_', 4), from: [-42, 0, 0], stagger: 0.22 }
+      { ids: leftIdlerSpacerIds, from: [-42, 0, 0], stagger: 0.18 }
     ],
     cameraDir: [-1.18, 0.30, 0.55],
     cameraFocus: 'all',
     callout: {
       tone: 'warning',
-      title: 'Slurry Shields on Bottom P2 & P3!',
-      text: 'Make sure the 2 wide-flange slurry-shield left spacers (10b_p2 & 10b_p3) go on bottom submerged idlers P2 & P3 with the wide shield facing outward toward 03b!'
+      title: 'Slurry Shields on P2 & P3 + Compact Sleeve on P6!',
+      text: 'Make sure the 2 wide-flange slurry-shield left spacers (10b_p2 & 10b_p3) go on bottom submerged idlers P2 & P3 (shield outward toward 03b) and the slender Ø5.86 mm nose sleeve (10b_p6) goes on compact 624ZZ P6!'
     },
     hardware: [
-      { qty: 0, label: 'Slip-fit onto P1–P8 & G1–G4 studs', tool: true }
+      { qty: 0, label: `Slip-fit onto ${idlerRangeLabel} studs`, tool: true }
     ],
     instructions: [
-      { text: 'Drop all 8 left idler spacers (10b — wide slurry-shield spacers on P2 & P3!) onto the P1–P8 studs so each passes cleanly inside the idler bore onto the 608-2RS inner race.', partIds: leftIdlerSpacerIds },
-      { text: 'Drop the remaining 4 identical wide-flange sleeves (18e–18h) onto G1–G4 with the stepped Ø5.86 mm nose INWARD against the 624ZZ inner race and wide flange OUTWARD toward 03b!', partIds: idRange('vguide_left_spacer_', 4) }
+      { text: `Drop all ${idlerCount} left idler spacers (10b — wide slurry shields on P2/P3, compact 624ZZ stepped sleeve on P6!) onto the ${idlerRangeLabel} studs so each seats cleanly against its bearing inner race.`, partIds: leftIdlerSpacerIds }
     ],
-    verify: 'Every left spacer seats strictly against its bearing inner race with zero rub against seals or TPU tires.'
+    verify: 'Every left spacer seats strictly against its bearing inner race with zero rub against seals.'
   });
 
   pushStep({
     id: 'snap-belt-guide-rail-caps',
     phaseId: 'c-loop',
-    title: `Bolt Stepped Arch Caps Shut (19b, 19d + 5× M4 & ${kCount}× M3 Sub-Flush Nuts)`,
-    summary: `Drop 19b & 19d onto 19a & 19c, lock the 5× recessed M4 nuts, then slide K1–K${kCount} gently against the real blade and lock their ${kCount}× sub-flush M3 nuts BEFORE adding 03b!`,
+    title: `Bolt Left Arch Caps (19b, 19d) onto ${railCapCount}× Embedded Cap Studs`,
+    summary: `Drop 19b & 19d straight over the ${railCapCount} protruding embedded M4×${railCapBoltLenMm} studs (LC1–LC3, UC1–UC2) and zip ${railCapCount}× M4 hex nuts sub-flush BEFORE lowering 03b!`,
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
     activeIds: [
       'belt_guide_rail_lower_cap',
       'belt_guide_rail_upper_cap',
-      ...idRange('ref_rail_nut_', 5),
-      ...keeperNutIds
+      ...idRange('ref_rail_cap_nut_', railCapCount)
     ],
     stages: [
       { id: 'belt_guide_rail_lower_cap', from: [-48, 0, 0], weight: 0.9 },
       { id: 'belt_guide_rail_upper_cap', from: [-48, 0, 0], weight: 0.9 },
-      { ids: idRange('ref_rail_nut_', 5), from: [-72, 0, 0], spin: { axis: 'z', turns: 2.0 }, stagger: 0.20 },
-      ...(kCount > 0 ? [{ ids: keeperNutIds, from: [-70, 0, 0], spin: { axis: 'z', turns: 2.0 }, stagger: 0.20 }] : [])
+      { ids: idRange('ref_rail_cap_nut_', railCapCount), from: [-72, 0, 0], spin: { axis: 'z', turns: 2.0 }, stagger: 0.18 }
     ],
     cameraDir: [-1.12, 0.20, 0.68],
     cameraFocus: 'active',
     callout: {
       tone: 'tip',
-      title: '316° Stepped Corridor + 8× Rollers Locked BEFORE Installing 03b!',
-      text: `All 5× M4 hex nuts (0.60 mm sub-flush) and ${kCount}× M3 hex nuts (1.10 mm sub-flush) sit completely inside 19b/19d’s recessed pockets! Slide K1–K${kCount} radially outward until each TPU V-roller lightly kisses the real blade snug into the belt groove, then tighten all M3 nuts before lowering frozen 03b.`
+      title: 'Zero-Fuss Independent Cap Bolting (100% Sub-Flush Before 03b!)',
+      text: `Because 19a & 19c are already bolted rock-solid to 03, simply drop 19b & 19d onto the ${railCapCount} embedded outward studs and zip the M4 nuts snug! All ${railCapCount} nuts & M4×${railCapBoltLenMm} bolt tips sit completely sub-flush inside 19b/19d’s Ø12.0 mm socket pockets so 03b drops straight over them cleanly.`
     },
     hardware: [
-      { qty: 5, label: 'M4 Standard Hex Nuts (3.0 mm thick, recessed sub-flush in 19b & 19d)' },
-      ...(kCount > 0 ? [{ qty: kCount, label: `M3 Standard Hex Nuts (2.3 mm thick, recessed sub-flush in 19b/19d K1–K${kCount} slots)` }] : []),
-      { qty: 1, label: '7 mm 6-point socket & 5.5 mm nut driver / socket', tool: true }
+      { qty: railCapCount, label: 'M4 Standard Hex Nuts (3.0 mm thick, recessed sub-flush in 19b & 19d)' },
+      { qty: 1, label: '7 mm 6-point socket (Ø11 mm OD)', tool: true }
     ],
     instructions: [
-      { text: 'Drop 19b_lower_belt_guide_cap over bolts L1–L3 & K1–K2 so its recessed rabbet locks onto 19a’s step-lap tongues and its stepped ±1.255 mm blade-keeper lip closes cleanly across P1 & P4.', partIds: ['belt_guide_rail_lower_cap'] },
-      { text: 'Drop 19d_upper_belt_guide_cap over bolts U1–U2 & K3–K4 locking onto 19c, sealing the continuous 316° stepped blade corridor across P4 & P6!', partIds: ['belt_guide_rail_upper_cap'] },
-      { text: 'Zip 5× M4 standard hex nuts onto L1–L3 & U1–U2 inside 19b/19d’s Ø12.0 mm socket pockets with your 7 mm socket until snug (0.60 mm sub-flush).', partIds: idRange('ref_rail_nut_', 5) },
-      ...(kCount > 0 ? [{ text: `Slide each K1–K${kCount} 623ZZ keeper roller radially outward in its ±1.5 mm slot until its TPU V-groove lightly kisses the diamond blade snug into the belt groove, then tighten the ${kCount}× M3 hex nuts sub-flush (5.5 mm socket)!`, partIds: keeperNutIds }] : [])
+      { text: 'Drop 19b_lower_belt_guide_cap over the 3 embedded lower studs (LC1–LC3) so its recessed rabbet interlocks cleanly onto 19a’s step-lap tongues.', partIds: ['belt_guide_rail_lower_cap'] },
+      { text: 'Drop 19d_upper_belt_guide_cap over the 2 embedded upper studs (UC1–UC2) locking onto 19c.', partIds: ['belt_guide_rail_upper_cap'] },
+      { text: `Zip ${railCapCount}× M4 standard hex nuts onto LC1–LC3 & UC1–UC2 inside 19b/19d’s Ø12.0 mm socket pockets with your 7 mm socket until snug (0.95 mm sub-flush nut, 0.34 mm sub-flush bolt tip!).`, partIds: idRange('ref_rail_cap_nut_', railCapCount) }
     ],
-    verify: 'Both arches are bolted shut with all 5 M4 and 4 M3 nuts sub-flush; the blade rotates freely by hand while staying 100% locked in the belt groove.'
+    verify: 'Both left arch caps sit dead-flush with zero bolt protrusion, and the blade glides cleanly inside the belt groove.'
   });
 
   pushStep({
     id: 'close-left-axle-bridge',
     phaseId: 'c-loop',
-    title: 'Close Left Axle Bridge (03b) & Torque 12× M4 Nyloc Nuts',
-    summary: `Snap the outboard ${params.bearingName} into 03b, lower 03b over the 12 double-shear bolts & drive shaft, and zip all 12 M4 Nyloc nuts snug.`,
+    title: `Close Left Axle Bridge (03b) & Torque ${idlerCount}× M4 Nyloc Nuts`,
+    summary: `Snap the outboard ${params.bearingName} into 03b, lower 03b over the ${idlerCount} double-shear idler bolts & drive shaft, and zip all ${idlerCount} M4 Nyloc nuts snug.`,
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
     activeIds: [
       'ref_bearing_drive_left',
       'cframe_left_bridge',
-      ...idRange('ref_idler_nut_', 8),
-      ...idRange('ref_vguide_nut_', 4)
+      ...idRange('ref_idler_nut_', idlerCount)
     ],
     stages: [
       { id: 'ref_bearing_drive_left', from: [-72, 0, 0], weight: 0.75 },
       { id: 'cframe_left_bridge', from: [-62, 0, 0], weight: 1.15 },
-      { ids: [...idRange('ref_idler_nut_', 8), ...idRange('ref_vguide_nut_', 4)], from: [-84, 0, 0], spin: { axis: 'z', turns: 1.5 }, stagger: 0.08, itemWeight: 0.36 }
+      { ids: idRange('ref_idler_nut_', idlerCount), from: [-84, 0, 0], spin: { axis: 'z', turns: 1.5 }, stagger: 0.08, itemWeight: 0.36 }
     ],
     cameraDir: [-1.18, 0.38, 0.65],
     cameraFocus: 'all',
     callout: {
       tone: 'tip',
-      title: 'Seat G1–G4 Against Inner Slot Stops & Wait to Lock P5',
-      text: `Your Ø11 mm 7 mm socket fits cleanly inside all Ø14 mm recessed pockets. With both arches already bolted shut, only 12 studs pass through 03b! At the default Ø${(kin.vGuideRootR * 2).toFixed(1)} mm groove V-guides, seat G1–G4 against the inner end of their ±2 mm radial slots, and leave P5’s Nyloc slightly loose until Step 33’s tensioning!`
+      title: `Only ${idlerCount} Clean Studs Through 03b — Leave P5 Finger-Snug Until Tensioned!`,
+      text: `Your Ø11 mm 7 mm socket fits cleanly inside all Ø14 mm recessed pockets. With both arches already bolted shut and zero V-guide studs to juggle, only ${idlerCount} idler bolts pass through 03b! Leave P5’s Nyloc finger-snug until after tensioning in the next step.`
     },
     hardware: [
       { qty: 1, label: `${params.bearingName} Sealed Bearing (snaps into 03b outboard P_drive pocket)` },
-      { qty: 12, label: `M${L.idlerDia}/M4 Nyloc Lock Nuts (8× idlers + 4× V-guides)` },
+      { qty: idlerCount, label: `M${L.idlerDia} Nyloc Lock Nuts (${idlerRangeLabel} smooth idlers)` },
       { qty: 1, label: '7 mm 6-point socket (Ø11 mm OD)', tool: true }
     ],
     instructions: [
       { text: `Press 1× ${params.bearingName} bearing into 03b_cframe_left_bridge’s outboard P_drive pocket past the snap-fit retention lip until it clicks home.`, partIds: ['ref_bearing_drive_left', 'cframe_left_bridge'] },
-      { text: 'Lower 03b_cframe_left_bridge straight down over the 12 protruding double-shear studs (P1–P8 & G1–G4) and the left end of 08e_main_drive_shaft.', partIds: ['cframe_left_bridge'] },
-      { text: 'Zip all 12× M4 Nyloc nuts into the Ø14 mm pockets with a 7 mm socket (tightening P1–P4, P6–P8 & inner-seated G1–G4 firmly; leaving P5 finger-snug for Step 33).', partIds: [...idRange('ref_idler_nut_', 8), ...idRange('ref_vguide_nut_', 4)] }
+      { text: `Lower 03b_cframe_left_bridge straight down over the ${idlerCount} protruding double-shear idler studs (${idlerRangeLabel}) and the left end of 08e_main_drive_shaft.`, partIds: ['cframe_left_bridge'] },
+      { text: `Zip all ${idlerCount}× M4 Nyloc nuts into the Ø14 mm pockets with a 7 mm socket (tightening all fixed idlers firmly; leaving P5 finger-snug for tensioning next).`, partIds: idRange('ref_idler_nut_', idlerCount) }
     ],
     verify: 'Double-shear sandwich feels rock-solid and the left tip of 08e_main_drive_shaft protrudes cleanly from 03b’s outboard bearing.'
   });
@@ -1621,70 +1533,74 @@ export function buildRingSawAssemblyGuide(assembly) {
     pushStep({
       id: 'assemble-upper-stabilizer-foot',
       phaseId: 'guides',
-      title: kin.pinchTire?.enabled
-        ? 'Assemble Upper Stabilizer Foot (15b) & 2× TPU-Cased 624ZZ'
-        : 'Assemble Upper Stabilizer Foot (15b) & 2× 624ZZ',
-      summary: kin.pinchTire?.enabled
-        ? 'Snap 2× thin TPU 95A tire cases (15d/15e) onto 2× 624ZZ bearings, mount onto 15b_upper_stabilizer_foot, and align against the front blade.'
-        : 'Mount 2× 624ZZ pinch bearings onto 15b_upper_stabilizer_foot and align its L-arm against the front blade.',
+      title: 'Assemble One-Piece Upper Stabilizer (15, 15d–g)',
+      summary: 'Drop 2× captive M4 Nyloc nuts behind the yoke & 1× M4 hex nut into the carriage, mount 2× TPU-cased 624ZZ rollers & 15f/15g front washers, and bolt from the front with 2× M4×16 Hex!',
       subassemblyLabel: 'Main Machine Assembly',
       scope: 'full',
       activeIds: [
         'upper_stabilizer_foot',
-        'ref_pinch_bolt_high_l', 'ref_pinch_bolt_high_r',
+        'ref_stabilizer_lock_nut',
+        'ref_pinch_nut_high_l', 'ref_pinch_nut_high_r',
         'ref_pinch_bearing_high_l', 'ref_pinch_bearing_high_r',
         ...(kin.pinchTire?.enabled ? ['pinch_tpu_tire_high_l', 'pinch_tpu_tire_high_r'] : []),
-        'ref_pinch_nut_high_l', 'ref_pinch_nut_high_r'
+        'upper_stabilizer_front_washer_l', 'upper_stabilizer_front_washer_r',
+        'ref_pinch_bolt_high_l', 'ref_pinch_bolt_high_r'
       ],
       stages: [
-        { id: 'upper_stabilizer_foot', from: [0, -52, 0], weight: 1.0 },
-        { ids: ['ref_pinch_bolt_high_l', 'ref_pinch_bolt_high_r'], from: [0, -68, 0], stagger: 0.25 },
-        { ids: ['ref_pinch_bearing_high_l', 'ref_pinch_bearing_high_r'], from: [0, -32, 0], stagger: 0.25 },
-        ...(kin.pinchTire?.enabled ? [{ ids: ['pinch_tpu_tire_high_l', 'pinch_tpu_tire_high_r'], from: [0, -22, 0], stagger: 0.25 }] : []),
-        { ids: ['ref_pinch_nut_high_l', 'ref_pinch_nut_high_r'], from: [0, -12, 0], spin: { axis: 'z', turns: 1.8 }, stagger: 0.25 }
+        { id: 'upper_stabilizer_foot', from: [-28, 0, 0], weight: 1.0 },
+        { id: 'ref_stabilizer_lock_nut', from: [-48, 0, 0], weight: 0.7 },
+        { ids: ['ref_pinch_nut_high_l', 'ref_pinch_nut_high_r'], from: [0, 56, 0], stagger: 0.25 },
+        { ids: ['ref_pinch_bearing_high_l', 'ref_pinch_bearing_high_r'], from: [0, -24, 0], stagger: 0.25 },
+        ...(kin.pinchTire?.enabled ? [{ ids: ['pinch_tpu_tire_high_l', 'pinch_tpu_tire_high_r'], from: [0, -34, 0], stagger: 0.25 }] : []),
+        { ids: ['upper_stabilizer_front_washer_l', 'upper_stabilizer_front_washer_r'], from: [0, -48, 0], stagger: 0.25 },
+        { ids: ['ref_pinch_bolt_high_l', 'ref_pinch_bolt_high_r'], from: [0, -64, 0], spin: { axis: 'z', turns: 1.8 }, stagger: 0.25 }
       ],
       cameraDir: [-0.55, 0.38, 1.18],
       cameraFocus: 'active',
+      callout: {
+        tone: 'tip',
+        title: 'Sleek Unified One-Piece Design — ZERO Front Obstruction & Can Never Fall Out!',
+        text: '15_upper_stabilizer merges the yoke and tangent-slide carriage into ONE sculpted piece engaging 03’s -X guide track directly — eliminating the bulky +X clamp block completely!'
+      },
       hardware: [
         { qty: 2, label: `624ZZ Bearings (4×13×5 mm${kin.pinchTire?.enabled ? ' inside 15d/15e thin TPU 95A tire cases' : ', upper blade pinch'})` },
-        { qty: 2, label: `M4 × ${L.pinchBoltLenMm} mm Hex Head Bolts + 2× M4 Nyloc Nuts` },
+        { qty: 2, label: 'M4 × 16 mm Hex Head Bolts + 2× M4 Nyloc Nuts (captive behind yoke)' },
+        { qty: 1, label: 'M4 Standard Hex Nut (captive inside sculpted carriage -X pocket)' },
         { qty: 1, label: '7 mm wrench / socket', tool: true }
       ],
       instructions: [
+        { text: 'Press 1× M4 standard hex nut into the captive -X hex pocket of 15_upper_stabilizer’s sculpted carriage and drop 2× M4 Nyloc nuts into the rear yoke channels.', partIds: ['upper_stabilizer_foot', 'ref_stabilizer_lock_nut', 'ref_pinch_nut_high_l', 'ref_pinch_nut_high_r'] },
         ...(kin.pinchTire?.enabled
-          ? [{ text: 'Thumb-snap 2× 624ZZ bearings into the thin TPU 95A tire cases (15d/15e) until seated past the snap lip so soft Shore 95A TPU cushions the upper blade cut zone.', partIds: ['pinch_tpu_tire_high_l', 'pinch_tpu_tire_high_r', 'ref_pinch_bearing_high_l', 'ref_pinch_bearing_high_r'] }]
+          ? [{ text: 'Thumb-snap 2× 624ZZ bearings into the thin TPU 95A tire cases (15d/15e) until seated past the snap lip.', partIds: ['pinch_tpu_tire_high_l', 'pinch_tpu_tire_high_r', 'ref_pinch_bearing_high_l', 'ref_pinch_bearing_high_r'] }]
           : []),
-        { text: `Insert 2× M4×${L.pinchBoltLenMm} Hex bolts into 15b’s front slot channels, mount the 2× ${kin.pinchTire?.enabled ? 'TPU-cased 624ZZ rollers (open snap-lip mouth facing 15b’s Ø5.86 mm bosses!)' : '624ZZ bearings onto the rear Ø5.86 mm bosses'}, and snug 2× M4 Nyloc nuts for ~0.10 mm gap on each side of the diamond blade.`, partIds: ['upper_stabilizer_foot', 'ref_pinch_bolt_high_l', 'ref_pinch_bolt_high_r', 'ref_pinch_bearing_high_l', 'ref_pinch_bearing_high_r', ...(kin.pinchTire?.enabled ? ['pinch_tpu_tire_high_l', 'pinch_tpu_tire_high_r'] : []), 'ref_pinch_nut_high_l', 'ref_pinch_nut_high_r'] },
-        { text: 'Hold 15b’s top T-head against the +X side of 03’s front upper nose ready for clamp 15a in the next step.', partIds: ['upper_stabilizer_foot'] }
+        { text: 'Seat 15_upper_stabilizer’s integral guide key into 03’s -X tangent track BEHIND the blade, mount the 2× TPU-cased 624ZZ rollers & 15f/15g front cap washers, and tighten 2× M4×16 Hex bolts from the front for ~0.10 mm gap on each side of the blade!', partIds: ['upper_stabilizer_front_washer_l', 'upper_stabilizer_front_washer_r', 'ref_pinch_bolt_high_l', 'ref_pinch_bolt_high_r'] }
       ],
-      verify: 'Upper TPU-cased 624ZZ pair straddles the diamond blade cleanly with pure-tangent alignment and zero bare-metal contact.'
+      verify: 'One-piece 15_upper_stabilizer glides cleanly in 03’s -X tangent track with ZERO plastic crossing in front of the cutting edge.'
     });
 
     pushStep({
       id: 'mount-upper-stabilizer-clamp-knob',
       phaseId: 'guides',
-      title: 'Lock Upper Stabilizer Clamp (15a) & Yellow Knob (15c)',
-      summary: 'Capture 15b’s T-head inside clamp 15a and thread yellow knob 15c (M4×40 SHCS + M4 washer) into the pre-loaded spine nut.',
+      title: `Lock Flush Yellow Stabilizer Knob (15c · M4×${L.stabLockBoltLenMm} SHCS)`,
+      summary: `Press the M4×${L.stabLockBoltLenMm} SHCS into yellow knob 15c, add the M4 flat washer, and thread flush through 03’s +X slot into the captive M4 nut inside 15_upper_stabilizer.`,
       subassemblyLabel: 'Main Machine Assembly',
       scope: 'full',
       activeIds: [
-        'upper_stabilizer_clamp',
         'ref_stabilizer_lock_washer',
         'stabilizer_lock_knob',
         'ref_stabilizer_lock_bolt'
       ],
       stages: [
-        { id: 'upper_stabilizer_clamp', from: [44, 0, 0], weight: 0.95 },
-        { id: 'ref_stabilizer_lock_washer', from: [56, 0, 0], weight: 0.7 },
-        { id: 'stabilizer_lock_knob', from: [70, 0, 0], weight: 0.85 },
-        { id: 'ref_stabilizer_lock_bolt', from: [86, 0, 0], spin: { axis: 'z', turns: 2.5 }, weight: 0.95 }
+        { id: 'ref_stabilizer_lock_washer', from: [46, 0, 0], weight: 0.7 },
+        { id: 'stabilizer_lock_knob', from: [60, 0, 0], weight: 0.85 },
+        { id: 'ref_stabilizer_lock_bolt', from: [76, 0, 0], spin: { axis: 'z', turns: 2.5 }, weight: 0.95 }
       ],
       cameraDir: [1.05, 0.35, 0.95],
       cameraFocus: 'active',
       callout: {
         tone: 'tip',
-        title: 'Slide Low Before Snapping On Splash Shroud (06)',
-        text: 'Hold a finger behind the pre-loaded captive M4 nut in 03’s -X track while starting the M4×40 SHCS, then lock 15b down low so 06_full_splash_shroud drops cleanly over P6 next!'
+        title: '100% Captive — Loosening Never Drops the Stabilizer!',
+        text: `Yellow knob 15c clamps directly against 03’s flat +X wall. Because the M4×${L.stabLockBoltLenMm} SHCS threads directly into the captive nut inside one-piece 15_upper_stabilizer, loosening 15c lets you slide height smoothly without the stabilizer ever falling out!`
       },
       hardware: [
         { qty: 1, label: `M4 × ${L.stabLockBoltLenMm} mm SHCS (presses into yellow 15c scalloped socket)` },
@@ -1692,44 +1608,44 @@ export function buildRingSawAssemblyGuide(assembly) {
         { qty: 1, label: '3 mm hex / Allen key (optional snug)', tool: true }
       ],
       instructions: [
-        { text: 'Nest 15b’s T-head inside 15a_upper_stabilizer_clamp and engage 15a’s guide key into 03’s tilted +X tangent track.', partIds: ['upper_stabilizer_clamp'] },
-        { text: `Press the M4×${L.stabLockBoltLenMm} SHCS head into yellow 15c_stabilizer_lock_knob, place the M4 flat washer under the stem, and thread into the pre-loaded captive M4 nut in 03’s -X track!`, partIds: ['ref_stabilizer_lock_washer', 'stabilizer_lock_knob', 'ref_stabilizer_lock_bolt'] }
+        { text: `Press the M4×${L.stabLockBoltLenMm} SHCS head into yellow 15c_stabilizer_lock_knob, place the M4 flat washer under the stem against 03’s flat +X face, and thread into the captive M4 hex nut inside 15_upper_stabilizer!`, partIds: ['ref_stabilizer_lock_washer', 'stabilizer_lock_knob', 'ref_stabilizer_lock_bolt'] }
       ],
-      verify: 'Loosening yellow knob 15c lets 15b glide smoothly along the blade tangent; lock low for Step 43.'
+      verify: 'Loosening yellow knob 15c lets one-piece 15_upper_stabilizer glide smoothly along the blade tangent from 9.5 mm to 23.5 mm above the table with zero wobble or drop-out.'
     });
   }
 
   if (params.includeSplashHood) {
+    const snapCount = kin.splashGuardBolts.filter(b => b.type !== 'dowel').length;
     pushStep({
       id: 'snap-splash-shroud',
       phaseId: 'guides',
-      title: 'Snap On Tool-Free Full Splash Shroud (06)',
-      summary: 'Two-step bayonet lock: push 06 straight RIGHT (+X) onto all 4 mushroom bayonet pins at +6 mm height, then slide straight DOWN 6 mm!',
+      title: 'Click On Straight-On +X Tight-Visor Splash Shroud (06)',
+      summary: `Zero downward slotting! Align 06 straight on and press firmly RIGHT (+X) until all ${snapCount} twin-jaw XY-plane snap clips click flush onto 03’s 45° detent pins.`,
       subassemblyLabel: 'Main Machine Assembly',
       scope: 'full',
       activeIds: ['upper_splash_hood'],
       stages: [
         {
           id: 'upper_splash_hood',
-          waypoints: [[-62, 0, 12], [0, 0, 12], [0, 0, 0]],
-          weight: 1.55
+          waypoints: [[-66, 0, 0], [0, 0, 0]],
+          weight: 1.45
         }
       ],
       cameraDir: [-1.15, 0.35, 0.80],
       cameraFocus: 'active',
       callout: {
         tone: 'tip',
-        title: `2-Stage Tool-Free ${kin.splashGuardBolts.length}-Pin Bayonet Lock`,
-        text: 'Watch the 2-stage L-path animation: (1) hold 6 mm HIGH and push straight +X flush against 03’s spine, then (2) slide straight DOWN 6 mm until all 4 keyholes wedge tight and the rear boot drops in front of 01b’s curb!'
+        title: `1-Motion Straight-On +X Click-On Mount (Skin-Tight P6 Visor!)`,
+        text: `Because 06 clicks straight RIGHT (+X) with ZERO downward drop, the tight concentric front visor (rIn = ${kin.fullSplashShroud.p6InR} mm) wraps ~242° underneath compact P6 right next to the exiting blade while staying +11.5 mm BEHIND the cut edge!`
       },
       hardware: [
-        { qty: 0, label: '100% tool-free bayonet mount — zero bolts', tool: true }
+        { qty: 0, label: `100% tool-free straight-on +X ${snapCount}× twin-jaw snap-latch mount`, tool: true }
       ],
       instructions: [
-        { text: `Stage 1: Hold 06_full_splash_shroud 6 mm above seated height on the -X side, align all ${kin.splashGuardBolts.length} keyholes over 03’s 45° mushroom pins, and push straight RIGHT (+X) flush against the spine.`, partIds: ['upper_splash_hood'] },
-        { text: 'Stage 2: Slide 06 straight DOWN (-Z) 6 mm until it locks solid with zero rattle!', partIds: ['upper_splash_hood'] }
+        { text: `Hold 06_full_splash_shroud level on the -X side, guide the circular cutout over 03b’s P_drive collar and the rear dowel over Pin #4, and push straight RIGHT (+X) until all ${snapCount} twin-jaw clips click flush against 03’s spine!`, partIds: ['upper_splash_hood'] },
+        { text: 'To inspect or swap belts later, simply pull 06 straight LEFT (-X) off the detent pins in 1 second — zero tools or vertical clearance needed!', partIds: ['upper_splash_hood'] }
       ],
-      verify: 'Shroud seals flush along the entire 270° wet-belt perimeter and lifts off in 2 seconds whenever you inspect the belt.'
+      verify: 'All twin-jaw clips are clicked flush (red ABS-GF pin heads visible seated inside the clips), visor tightly hugs compact P6, and rear boot seals cleanly ahead of 01b’s curb.'
     });
   }
 

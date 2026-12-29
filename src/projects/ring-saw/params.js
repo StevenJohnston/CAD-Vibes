@@ -333,22 +333,23 @@ export const BEARING_SNAP_PRESETS = {
 };
 
 export const THROAT_PRESETS = {
+  'open-visibility': {
+    label: 'Open-View Low-Profile (GT2-1120mm Belt, Compact 624ZZ P6 @ 124°, Rear Stabilizer, >95° Sightline)',
+    throatPreset: 'open-visibility',
+    includeUpperStabilizer: true,
+    stabilizerHeightMm: 12.5
+  },
   'low-stabilized': {
-    label: 'Low-Throat + Upper Stabilizer (1220 mm Belt, P6 152°, ~24 mm Throat — 4–7.5 mm Glass)',
+    label: 'Mid-Throat Low-Profile (GT2-1160mm Belt, Compact 624ZZ P6 @ 136°, Rear Stabilizer)',
     throatPreset: 'low-stabilized',
     includeUpperStabilizer: true,
     stabilizerHeightMm: 12.5
   },
-  'ultra-closed': {
-    label: 'Ultra-Closed Max-Drop (1220 mm Belt, P6 158°, ~15.8 mm Throat — 4–7 mm Glass, No Upper Foot)',
-    throatPreset: 'ultra-closed',
-    includeUpperStabilizer: false
-  },
   'tall-1140': {
-    label: 'Tall Throat Legacy (1140 mm Belt, P6 128°, ~52.6 mm Throat — Thick/Fused Glass)',
+    label: 'Open-View Legacy P_drive (GT2-1140mm Belt, Compact 624ZZ P6 @ 124°)',
     throatPreset: 'tall-1140',
     includeUpperStabilizer: true,
-    stabilizerHeightMm: 16.0
+    stabilizerHeightMm: 14.0
   }
 };
 
@@ -363,17 +364,17 @@ export const AC_ENTRY_PRESETS = {
   }
 };
 
-// FROZEN PRINT BASELINES: `03_cframe_drive_spine.stl` (2026-12-21), `03b_cframe_left_bridge.stl` (2026-12-23),
-// and `01b_rear_chassis_base.stl` (2026-12-23) were physically printed using ALL DEFAULT_PARAMS below.
-// Do not change any default parameter here that alters `cframe_drive_spine`, `cframe_left_bridge`, or
-// `rear_chassis_base` geometry — absorb fit/clearance tweaks in unprinted mating parts!
+// FROZEN PRINT BASELINE: `01b_rear_chassis_base.stl` (2026-12-23) & `01_water_sump_base.stl` remain
+// physically compatible using ALL DEFAULT_PARAMS below. Never change any default parameter here that
+// mutates `rear_chassis_base` geometry (03 & 03b C-frame are redesigned for open-view visibility while
+// keeping their bottom 34 mm mortise tenons & cross-bolt bores 100% drop-in compatible with frozen 01b!).
 export const DEFAULT_PARAMS = {
   bladePreset: 'taurus3',
   bearingPreset: '608-2RS',
   motorPreset: '775-dc',
   printerPreset: 'bambu-h2s',
   bearingSnapPreset: 'abs-recommended',
-  throatPreset: 'low-stabilized',
+  throatPreset: 'open-visibility',
 
   // Diamond Ring Blade — NOMINAL catalog default (not yet caliper-measured!)
   bladeOD: 146.05,
@@ -398,8 +399,9 @@ export const DEFAULT_PARAMS = {
   // Belt Pulleys, Dual Adjustable Tensioners & Secondary Motor GT2 Reduction
   // Verified 20T Metal GT2 Pulley: 15.8 mm total = 7.5 mm hub (Ø16.0) + 7.0 mm teeth (6.9 mm groove) + 1.3 mm outer flange (Ø16.0)!
   driveWheelOD: 32.0,         // Pitch diameter of exterior TOOTHED rear primary drive gear (P_drive, CCW ~226 deg / ~31T wrap!)
-  idlerWheelOD: 28.0,         // Groove diameter of the 8× SMOOTH flanged interior C-belt idlers (P1–P8, rolling on smooth belt back!)
-  p5IdlerOD: 28.0,            // Independent groove diameter override for upper tensioner smooth idler P5 (09e; defaults to 28.0 mm, scales up to 52.0 mm without mutating printed frame/spacers!)
+  idlerWheelOD: 28.0,         // Groove diameter of standard 608-2RS smooth flanged interior C-belt idlers (P1–P5, P7–P9)
+  p5IdlerOD: 28.0,            // Independent groove diameter override for upper tensioner smooth idler P5 (09e; defaults to 28.0 mm, scales up to 52.0 mm!)
+  p6IdlerOD: 18.0,            // Compact splash-guard return smooth idler P6 groove OD (uses on-hand 624ZZ 4×13×5 mm bearing -> Ø21.8 mm flange for max sightline!)
   motorPulleyTeeth: 20,       // Verified on-hand 20T metal GT2 pulley on Ø5 mm motor shaft
   motorPulleyTotalWidth: 15.8,// Verified total axial width: 7.5 mm hub + 7.0 mm toothed groove + 1.3 mm outer flange!
   motorPulleyHubWidth: 7.5,   // Verified Ø16.0 mm shaft-clamping set-screw hub (inner face acts as second flange!)
@@ -452,14 +454,14 @@ export const DEFAULT_PARAMS = {
   pwmWidth: 59.0,             // Verified RioRand PWM depth front-to-back (59 mm along X in side-facing right pod!)
   pwmHeight: 32.0,            // Verified RioRand PWM metal case height (32 mm bottom-to-top, PCB flat horizontal!)
 
-  // Lateral Blade-Centering & Stabilization (4x 624ZZ Pinch Bearings w/ Thin TPU Tires + 4x 624ZZ G1–G4 + 4x 623ZZ K1–K4 Inner Keepers + Stepped T-Slot Arches)
-  stabilizerHeightMm: 12.5,   // Height of adjustable upper pinch stabilizer center above worktable (12.5 mm = ~5.0 mm TPU-tire bottom above table for 3–4.5 mm glass; adjusts up to 15.1 mm for 7.5 mm glass!)
+  // Lateral Blade-Centering & Stabilization (4x 624ZZ Pinch Bearings w/ Thin TPU Tires + Deep U-Channel Belt/Blade Arches)
+  stabilizerHeightMm: 12.5,   // Height of adjustable rear-reaching upper pinch stabilizer center above worktable (12.5 mm = ~5.0 mm TPU-tire bottom above table for 3–4.5 mm glass; adjusts 8–22 mm!)
   bladeGuideClearance: 0.10,  // Per-side lateral pinch guide clearance from diamond blade face (mm)
   pinchTireWall: 1.00,        // Radial wall thickness of replaceable snap-on TPU 95A tire case encasing each 624ZZ lateral pinch bearing (1.00 mm -> Ø15.0 mm smooth diamond-safe OD; 0.00 = bare steel 624ZZ!)
-  vGuideRadialGap: 0.35,      // FROZEN baseline slot datum for 03/03b (DO NOT CHANGE — leaves frozen C-frame radial slot centers identical!)
-  vGuideGrooveOD: 21.6,       // Groove root diameter of 4× narrow angular arch V-guide rollers (17a–17d, 624ZZ); 21.6 mm seats M4 axles firmly at the -2.0 mm inner hard stop of frozen 03/03b with tight 0.05 mm blade kissing clearance & >=0.23 mm belt-tooth clearance!
-  keeperRollerGap: 0.05,      // Nominal radial blade clearance for the 4× adjustable 623ZZ inner-rim keeper rollers (K1–K4, 17e–17h) mounted directly inside 19a–19d (±1.5 mm radial M3 slots, zero C-frame mods!)
-  archBladeSlotClearance: 0.34, // Per-side lateral clearance of the stepped T-slot blade-keeper lips & P1/P4/P6 pulley-gap bridges inside 19a–19d (0.34 mm/side -> 2.51 mm narrow slot around 1.83 mm blade; geometrically prevents climbing out of the 0.75 mm belt groove!)
+  vGuideRadialGap: 0.35,      // Legacy param retained for config compatibility (TPU V-guides removed)
+  vGuideGrooveOD: 21.6,       // Legacy param retained for config compatibility (TPU V-guides removed)
+  keeperRollerGap: 0.05,      // Legacy param retained for config compatibility (K1–K4 keepers removed)
+  archBladeSlotClearance: 0.34, // Legacy param retained for config compatibility (arches reverted to full U-channel)
 
   // 3D Printer Tolerances & Build Volume (Bambu Lab H2S default)
   bearingFitClearance: 0.04,  // Per-side radial clearance for rigid ABS/ABS-GF bearing seats (+0.08 mm diameter; verified on Board 1)
@@ -519,6 +521,9 @@ export function validateParams(raw = {}) {
   p.idlerWheelOD = clamp(p.idlerWheelOD, minIdlerOD, Math.max(minIdlerOD, maxPulleyOD * 0.88), Math.max(minIdlerOD, DEFAULT_PARAMS.idlerWheelOD));
   const rawHasP5 = raw && Object.prototype.hasOwnProperty.call(raw, 'p5IdlerOD') && Number.isFinite(Number(raw.p5IdlerOD));
   p.p5IdlerOD = clamp(rawHasP5 ? p.p5IdlerOD : p.idlerWheelOD, minIdlerOD, 52.0, p.idlerWheelOD);
+  // Compact P6 uses 624ZZ (Ø13 mm OD -> min Ø17.0 mm groove) unless enlarged up to idlerWheelOD
+  const minP6OD = 17.0;
+  p.p6IdlerOD = clamp(p.p6IdlerOD, minP6OD, Math.max(minP6OD, p.idlerWheelOD), DEFAULT_PARAMS.p6IdlerOD);
 
   p.motorPulleyTeeth = Math.round(clamp(p.motorPulleyTeeth, 16, 36, DEFAULT_PARAMS.motorPulleyTeeth));
   p.motorPulleyTotalWidth = clamp(p.motorPulleyTotalWidth, 12.0, 24.0, DEFAULT_PARAMS.motorPulleyTotalWidth);
@@ -559,10 +564,10 @@ export function validateParams(raw = {}) {
   p.tableThickness = clamp(p.tableThickness, 4.5, 9.0, DEFAULT_PARAMS.tableThickness);
   p.includeSplashHood = Boolean(p.includeSplashHood);
   p.includeBeltCover = Boolean(p.includeBeltCover);
-  p.throatPreset = ['low-stabilized', 'ultra-closed', 'tall-1140'].includes(p.throatPreset)
+  p.throatPreset = ['open-visibility', 'low-stabilized', 'tall-1140'].includes(p.throatPreset)
     ? p.throatPreset
     : DEFAULT_PARAMS.throatPreset;
-  p.includeUpperStabilizer = p.throatPreset === 'ultra-closed' ? false : Boolean(p.includeUpperStabilizer);
+  p.includeUpperStabilizer = Boolean(p.includeUpperStabilizer);
 
   p.includeElectronicsBay = Boolean(p.includeElectronicsBay);
   p.acEntryStyle = ['cord-clamp', 'iec-c14-switched'].includes(p.acEntryStyle) ? p.acEntryStyle : 'cord-clamp';

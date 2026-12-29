@@ -394,7 +394,7 @@ function buildBoard3SlidingFit() {
         { id: 'gt2_tensioner_block', label: '12a · GT2 Tensioner Block', why: 'Rear GT2 tensioner sliding channel clearance' },
         { id: 'removable_worktable', label: '02 · Removable Worktable', why: 'Pull-out worktable rail clearance over sump rim' },
         { id: 'worktable_throat_insert', label: '16 · Worktable Throat Insert', why: 'Snap-in underside pocket clearance' },
-        { id: 'upper_stabilizer_clamp', label: '15a · Upper Stabilizer Clamp', why: 'Vertical anti-rotation slide track on spine' },
+        { id: 'upper_stabilizer_foot', label: '15 · One-Piece Upper Stabilizer', why: 'Integral -X anti-rotation slide track key on spine' },
         { id: 'sump_drain_plug', label: '13 · Sump Drain Plug', why: 'Circular press-fit plug-in-bore clearance' }
       ]
     }
@@ -509,7 +509,7 @@ function buildBoard4MiniBearingsAndPins(params) {
       relatedParts: [
         { id: 'main_drive_shaft', label: '08e · Printed Main Drive Shaft', why: `Printed Ø${pinNomDia} mm shaft press-fit OD (+0.02 mm Ø default) for 3× ${params.bearingName} inner races` },
         { id: 'idler_bushing_1', label: '10a · Printed Idler Bushings', why: `Stepped Ø${pinNomDia}→M4 plastic barrels pressed into steel bearing inner races` },
-        { id: 'vguide_roller_1', label: '17a–d · Plastic V-Groove Guides', why: '3× 624ZZ inner blade-guide bearing pockets' },
+        { id: 'pinch_tpu_tire_low_l', label: '14b–15e · Pinch TPU Tires', why: '4× 624ZZ lateral blade-pinch TPU bearing pockets' },
         { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: '624ZZ backside tensioner bearing pocket' },
         { id: 'gt2_idler_spacer', label: '12d · GT2 Idler Spacer', why: 'Inner-race standoff concentricity' }
       ]
@@ -726,7 +726,7 @@ function buildBoard6BridgesAndOverhangs() {
         { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: 'Bridged M5 leadscrew channels & captive nut windows' },
         { id: 'upper_tensioner_block', label: '04 · Primary Tensioner Block', why: 'Bridged side T-pocket roof for M5 bolt head' },
         { id: 'housing_sump_base', label: '01 · Waterproof Sump Base', why: 'Horizontal drain port & deck overhang geometry' },
-        { id: 'upper_splash_hood', label: '06 · Full Inside-C Splash Shroud', why: '45° self-tightening bayonet keyhole pockets & curved visor' },
+        { id: 'upper_splash_hood', label: '06 · Snap-Latch Splash Shroud', why: 'Straight-on +X twin-jaw snap clips & tight P6 visor' },
         { id: 'motor_rear_cradle', label: '11 · Rear Motor Cradle', why: 'Overhanging motor cradle saddle ribs' }
       ]
     }
@@ -901,7 +901,7 @@ function buildBoard7DrivetrainGauge(params) {
       relatedParts: [
         { id: 'driven_gt2_pulley', label: '08 · 60T Driven GT2 Pulley', why: 'Printed GT2 2 mm timing belt tooth mesh & backlash' },
         { id: 'primary_belt_drive_pulley', label: '07 · Primary Drive Pulley', why: 'Exterior toothed GT2 primary drive gear (~205° wrap!) & shaft press-fit' },
-        { id: 'vguide_roller_1', label: '17a–d · Plastic V-Groove Guides', why: 'Thin-wall plastic V-tire stretch over 624ZZ bearings' },
+        { id: 'pinch_tpu_tire_low_l', label: '14b–15e · Pinch TPU Tires', why: 'Thin-wall TPU 95A tire stretch over 624ZZ bearings' },
         { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: 'Thin-wall 624ZZ plastic belt roller fit' }
       ]
     }
@@ -1013,7 +1013,7 @@ function buildBoard8MockBlade(params) {
         { id: 'under_table_pinch_bridge', label: '14 · Under-Table Pinch Bridge', why: 'Lower 624ZZ pinch-bearing lateral gap & tracking' },
         { id: 'upper_stabilizer_foot', label: '15b · Upper Stabilizer Foot', why: 'Upper 624ZZ stabilizer clearance & blade alignment' },
         { id: 'worktable_throat_insert', label: '16 · Worktable Throat Insert', why: 'Zero-clearance blade passage kerf slot' },
-        { id: 'vguide_roller_1', label: '17a–d · Plastic V-Groove Guides', why: `Inner-rim guard-rail gap (tracks ${radialH.toFixed(2)} mm radial blade depth)` },
+        { id: 'belt_guide_rail_upper_main', label: '19a–d · Flat-Wall U-Channel Arches', why: `Belt + blade lateral containment slot (${radialH.toFixed(2)} mm radial blade depth)` },
         { id: 'upper_splash_hood', label: '06 · Full Inside-C Splash Shroud', why: 'Inner-C blade liner & upper shroud clearance' },
         { id: 'primary_belt_drive_pulley', label: '07 · Primary Drive Pulley', why: 'C-belt groove & blade concentric wrap check' }
       ]
@@ -1179,7 +1179,7 @@ function buildBoard9BearingSnapFit(params) {
       relatedParts: [
         { id: 'belt_idler_p1', label: '09a–h · Smooth Belt Idler Pulleys', why: `${params.bearingName} snap-fit lip (ABS Black preset: 0.10 mm)` },
         { id: 'gt2_tensioner_idler', label: '12c · GT2 Tensioner Idler', why: '624ZZ snap-fit lip (ABS Black preset: 0.07 mm)' },
-        { id: 'vguide_roller_1', label: '17a–d · TPU V-Groove Guides', why: '624ZZ deep raised-collar TPU snap-fit lip (TPU 95A preset: 0.42 mm)' }
+        { id: 'pinch_tpu_tire_low_l', label: '14b–15e · Pinch TPU Tires', why: '624ZZ TPU snap-fit retention lip (TPU 95A preset)' }
       ]
     }
   });

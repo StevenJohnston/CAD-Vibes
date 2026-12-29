@@ -13,9 +13,9 @@ Parts listed here are **already physically 3D-printed**. Any fit, clearance, or 
 
 | STL File | Part ID | Printed Date | Print Config | Freeze Rule |
 | :--- | :--- | :---: | :--- | :--- |
-| **`03_cframe_drive_spine.stl`** | `cframe_drive_spine` | 2026-12-21 | All `DEFAULT_PARAMS` (`taurus3`, `608-2RS`, `775-dc`, `low-stabilized`, `bearingFitClearance=0.04`, `boltClearance=0.20`, `slidingClearance=0.25`, `mortiseClearance=0.10`, `includeSplashHood=true`, `includeBeltCover=true`, `includeUpperStabilizer=true`) | **FROZEN.** Keep all spine geometry, holes, slots, pockets, bayonet pins, arc keys, motor recess, and mortise tenon unchanged; adjust only unprinted mating parts (`01`, `04`–`19d`). |
-| **`03b_cframe_left_bridge.stl`** | `cframe_left_bridge` | 2026-12-23 | All `DEFAULT_PARAMS` (`bearingFitClearance=0.04`, `bearingSnapLip=0.10`, `boltClearance=0.20`, `mortiseClearance=0.10` **verified perfect**) | **FROZEN.** Keep all left-bridge geometry, `Ø14.0 mm` socket pockets, `P_drive` outboard snap-fit bearing collar, and integral mortise tenon unchanged; adjust only unprinted mating parts (`01`, `07b`, `08b`–`10b`, `17*`–`19d`). |
-| **`01b_rear_chassis_base.stl`** | `rear_chassis_base` | 2026-12-23 | All `DEFAULT_PARAMS` (`mortiseClearance=0.10` **verified perfect**, `slidingClearance=0.25`, `boltClearance=0.20`) | **FROZEN.** Keep all rear-chassis geometry, 34 mm C-frame mortise sockets, twin front female dovetail slots, Station 3 rear PSU male dovetail rail, vaulted underside bay, and motor-cradle V-rail unchanged; adjust only unprinted mating parts (`01`, `11`, `20`, `22d`). |
+| **`01b_rear_chassis_base.stl`** | `rear_chassis_base` | 2026-12-23 | All `DEFAULT_PARAMS` (`mortiseClearance=0.10` **verified perfect**, `slidingClearance=0.25`, `boltClearance=0.20`) | **FROZEN.** Keep all rear-chassis geometry, 34 mm C-frame mortise sockets, twin front female dovetail slots, Station 3 rear PSU male dovetail rail, vaulted underside bay, and motor-cradle V-rail unchanged; adjust only unprinted mating parts (`01`, `03`, `03b`, `11`, `20`, `22d`). |
+| `03_cframe_drive_spine.stl` | `cframe_drive_spine` | *(Reprinting — Open-Visibility)* | Low-profile `open-visibility` (`GT2-1120mm` belt, `cframeTopZ = 274 mm`, compact `Ø18 mm 624ZZ` P6 @ `124°`, 8 smooth idlers `P1–P8`, rear-reaching stabilizer track, 3× straight-on `+X` snap pins + 1× rear dowel, zero V-guides) | **UNFROZEN FOR REPRINT (2026-12-29).** Bottom mortise tenon, sump cradle seat, motor mount, GT2 tensioner, and `P_drive`/`P7`/`P8` stay 100% drop-in compatible with frozen `01b_rear_chassis_base.stl` & `01_water_sump_base.stl`. |
+| `03b_cframe_left_bridge.stl` | `cframe_left_bridge` | *(Reprinting — Open-Visibility)* | Low-profile `open-visibility` (compact `11.0 mm` P6 nose, 8 smooth idlers `P1–P8`, wide-open inner C-mouth, zero V-guides) | **UNFROZEN FOR REPRINT (2026-12-29).** Bottom mortise tenon (`Y = 120.6..130.9`) stays 100% drop-in compatible with frozen `01b_rear_chassis_base.stl`. |
 
 ### Verified Fit Notes
 - **C-Frame Mortise Fit (`0.10 mm/side` / `+0.20 mm` total):** Physically verified **perfect** between frozen `03_cframe_drive_spine.stl` + `03b_cframe_left_bridge.stl` and frozen `01b_rear_chassis_base.stl` (2026-12-23).
@@ -67,9 +67,9 @@ Parts listed here are **already physically 3D-printed**. Any fit, clearance, or 
 
 | Bearing | ID × OD × Width (mm) | Inner Race Land OD | Status / Allocation |
 | :--- | :---: | :---: | :--- |
-| **`608-2RS`** | `8 × 22 × 7` | **`Ø11.75 mm`** (Verified) | **11× allocated (default main bearing):** 3× P_drive (2× spine + 1× left bridge), 8× C-belt idlers (`P1–P8`). All printed contact noses capped at `≤ Ø11.3 mm`. |
-| **`624ZZ`** | `4 × 13 × 5` | **`Ø6.10 mm`** (Verified) | **9× allocated (1× spare):** 2× Under-Table Pinch Bridge, 2× Upper Stabilizer Foot, 4× TPU V-Groove Guides (`G1–G4`), 1× Secondary GT2 Tensioner Idler (`12c`). All printed contact noses stepped to `≤ Ø5.9 mm`. |
-| **`623ZZ`** | `3 × 10 × 4` | `Ø5.00 mm` (Nominal) | **4× allocated (~6× spare):** 4× Arch Keeper Rollers (`K1–K4`, `17e–17h` inside `19a–19d`). Stepped M3 sleeves (`18i–18p`) capped at `Ø4.70 mm` contact nose. |
+| **`608-2RS`** | `8 × 22 × 7` | **`Ø11.75 mm`** (Verified) | **10× allocated (1× spare, default main bearing):** 3× P_drive (2× spine + 1× left bridge), 7× smooth C-belt idlers (`P1–P5, P7, P8`). All printed contact noses capped at `≤ Ø11.3 mm`. |
+| **`624ZZ`** | `4 × 13 × 5` | **`Ø6.10 mm`** (Verified) | **6× allocated (4× spare):** 2× Under-Table Pinch Bridge, 2× Rear-Reaching Upper Stabilizer Foot (`15b`), 1× Compact Ø18 mm `P6` Smooth Idler (`09f`), 1× Secondary GT2 Tensioner Idler (`12c`). All printed contact noses stepped to `≤ Ø5.86 mm`. |
+| **`623ZZ`** | `3 × 10 × 4` | `Ø5.00 mm` (Nominal) | **0× allocated (~10× spare):** Arch keeper rollers (`K1–K4`) removed; belt groove + deep flat-wall U-channel arches (`19a–19d`) handle containment cleanly. |
 | **`627ZZ`** | `7 × 22 × 7` | Nominal | ~10× available |
 | **`685ZZ`** | `5 × 11 × 5` | Nominal | ~10× available |
 | **`687ZZ`** | `7 × 14 × 5` | Nominal | ~10× available |

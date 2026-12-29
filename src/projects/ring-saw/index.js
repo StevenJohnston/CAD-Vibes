@@ -67,7 +67,7 @@ export const ringSawProject = {
           paramKey: 'throatPreset',
           label: 'C-Frame Throat & Primary Belt Layout',
           options: THROAT_PRESETS,
-          hint: 'Low-Throat (1220 mm belt) drops P6 to 152° (~24 mm throat, keeps upper 624ZZ stabilizer for 4–7.5 mm glass) and tucks P_drive forward for ~226° (~31T) gear wrap; Ultra-Closed drops P6 to 158° (~15.8 mm throat).'
+          hint: 'Open-View Low-Profile (GT2-1120mm belt, 274 mm frame height) pushes compact 624ZZ P6 back to 124° with a rear-reaching upper stabilizer and straight-on snap-fit splash guard for >95° unobstructed top-down blade visibility!'
         },
         {
           key: 'bearing',
@@ -104,9 +104,9 @@ export const ringSawProject = {
         { key: 'bladeRadialHeight', label: 'Blade Depth (Front-Back)', min: 1.4, max: 4.0, step: 0.1, unit: 'mm', decimals: 2 },
         { key: 'primaryBeltThick', label: 'Primary GT2 Belt Thickness', min: 1.0, max: 4.2, step: 0.1, unit: 'mm', decimals: 1 },
         { key: 'driveWheelOD', label: 'Toothed C-Belt Drive Gear Ø', min: 26, max: 42, step: 1, unit: 'mm', decimals: 0 },
-        { key: 'idlerWheelOD', label: 'Smooth C-Belt Idlers Ø (8×)', min: 20, max: 34, step: 0.5, unit: 'mm', decimals: 1 },
+        { key: 'idlerWheelOD', label: 'Smooth C-Belt Idlers Ø (608-2RS)', min: 20, max: 34, step: 0.5, unit: 'mm', decimals: 1 },
+        { key: 'p6IdlerOD', label: 'Compact P6 Return Idler Ø (624ZZ)', min: 17.0, max: 28.0, step: 0.5, unit: 'mm', decimals: 1 },
         { key: 'p5IdlerOD', label: 'Upper Tensioner Idler Ø (P5)', min: 20, max: 52, step: 0.5, unit: 'mm', decimals: 1 },
-        { key: 'vGuideGrooveOD', label: 'Arch V-Guide Groove Ø (G1–G4)', min: 17.0, max: 24.0, step: 0.2, unit: 'mm', decimals: 1 },
         { key: 'drivenPulleyTeeth', label: 'Motor GT2 Driven Teeth', min: 40, max: 76, step: 2, unit: 'T', decimals: 0 },
         { key: 'motorPulleyTeeth', label: 'Motor GT2 Pinion Teeth', min: 16, max: 30, step: 2, unit: 'T', decimals: 0 },
         { key: 'primaryTensionerPosMm', label: 'Primary C-Belt Tensioner (P5, M5×30)', min: 0, max: 15, step: 0.5, unit: 'mm', decimals: 1 },
@@ -188,10 +188,7 @@ export const ringSawProject = {
         { key: 'gt2ToothClearance', label: 'GT2 Pulley Tooth Clearance', min: -0.04, max: 0.20, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'gt2ToothDepth', label: 'GT2 Pulley Tooth Depth', min: 0.75, max: 1.15, step: 0.05, unit: 'mm', decimals: 2 },
         { key: 'bladeGuideClearance', label: 'Pinch Guide Clearance (/side)', min: 0.04, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
-        { key: 'pinchTireWall', label: 'Pinch Bearing TPU Tire Wall', min: 0.00, max: 1.50, step: 0.05, unit: 'mm', decimals: 2 },
-        { key: 'vGuideRadialGap', label: 'V-Guide Slot Datum (Frozen 03/03b)', min: 0.00, max: 0.80, step: 0.05, unit: 'mm', decimals: 2 },
-        { key: 'keeperRollerGap', label: 'Arch K1–K4 Keeper Gap (623ZZ)', min: 0.00, max: 0.40, step: 0.02, unit: 'mm', decimals: 2 },
-        { key: 'archBladeSlotClearance', label: 'Stepped Arch Blade Slot (/side)', min: 0.20, max: 0.60, step: 0.02, unit: 'mm', decimals: 2 }
+        { key: 'pinchTireWall', label: 'Pinch Bearing TPU Tire Wall', min: 0.00, max: 1.50, step: 0.05, unit: 'mm', decimals: 2 }
       ]
     }
   ],

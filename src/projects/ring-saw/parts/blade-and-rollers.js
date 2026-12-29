@@ -300,16 +300,17 @@ export function buildSymmetricBeltIdlerMesh(st, kin) {
   const si = kin.symIdler;
   const mb = new ManifoldMeshBuilder();
   const isP5 = st.role === 'tensioner';
+  const isCompactP6 = Boolean(st.uses624ZZ && si.p6);
   const rGroove = st.r;
-  const flR = isP5 ? si.p5FlangeR : si.flangeR;
-  const rSpigot = isP5 ? si.p5SpigotR : si.spigotR;
+  const flR = isCompactP6 ? si.p6.flangeR : (isP5 ? si.p5FlangeR : si.flangeR);
+  const rSpigot = isCompactP6 ? si.p6.spigotR : (isP5 ? si.p5SpigotR : si.spigotR);
   const flT = si.flangeT;
   const totalW = si.totalW;
   const zSpigotBase = flT + si.beltTrackW;
-  const floorH = si.floorH;
-  const boreR = kin.idlerPulleyBoreR;
-  const pocketR = kin.absBearingPocketR;
-  const lipM = si.snapMetrics;
+  const floorH = isCompactP6 ? si.p6.floorH : si.floorH;
+  const boreR = isCompactP6 ? si.p6.boreR : kin.idlerPulleyBoreR;
+  const pocketR = isCompactP6 ? si.p6.absBearingPocketR : kin.absBearingPocketR;
+  const lipM = isCompactP6 ? si.p6.snapMetrics : si.snapMetrics;
   const ch = 0.35;
   const snapLip = si.ringSnapLip;
   const zBeadBot = Number((zSpigotBase + 0.55).toFixed(3));
@@ -364,8 +365,9 @@ export function buildSymmetricIdlerRightFlangeMesh(st, kin) {
   const si = kin.symIdler;
   const mb = new ManifoldMeshBuilder();
   const isP5 = st.role === 'tensioner';
-  const flR = isP5 ? si.p5FlangeR : si.flangeR;
-  const rSpigot = isP5 ? si.p5SpigotR : si.spigotR;
+  const isCompactP6 = Boolean(st.uses624ZZ && si.p6);
+  const flR = isCompactP6 ? si.p6.flangeR : (isP5 ? si.p5FlangeR : si.flangeR);
+  const rSpigot = isCompactP6 ? si.p6.spigotR : (isP5 ? si.p5SpigotR : si.spigotR);
   const flT = si.flangeT;
   const ch = 0.35;
   const rBore = rSpigot + si.ringFitTol;
@@ -847,37 +849,43 @@ export function buildBladeAndRollers(params, kin) {
     { st: kin.p5, code: '09e', pNum: 5, exp: [-30, 8, 36],    alt: false },
     { st: kin.p6, code: '09f', pNum: 6, exp: [-30, -22, 26],  alt: false },
     { st: kin.p7, code: '09g', pNum: 7, exp: [-30, 24, 24],   alt: true  },
-    { st: kin.p8, code: '09h', pNum: 8, exp: [-30, 24, -6],   alt: true  }
+    { st: kin.p8, code: '09h', pNum: 8, exp: [-30, 24, -6],   alt: true  },
+    ...(kin.p9 ? [{ st: kin.p9, code: '09j', pNum: 9, exp: [-30, 22, 34], alt: false }] : [])
   ];
 
   const idlerMeshCache = new Map();
   const flangeMeshCache = new Map();
   const absShrinkTag = params.absBearingShrinkagePct > 0.01
-    ? ` Bearing pocket includes +${params.absBearingShrinkagePct.toFixed(1)}% ABS cooling shrinkage comp (Ø${(kin.absBearingPocketR * 2).toFixed(2)} mm CAD).`
+    ? ` Bearing pocket includes +${params.absBearingShrinkagePct.toFixed(1)}% ABS cooling shrinkage comp.`
     : '';
   const activeBeltCenterZ = useSymIdler ? si.beltCenterZ : kin.idlerBeltCenterZ;
   idlerStations.forEach(({ st, code, pNum, exp, alt }) => {
     const isP5 = st.role === 'tensioner';
-    const effFlangeR = useSymIdler ? (isP5 ? si.p5FlangeR : si.flangeR) : st.rFlange;
-    const cacheKey = `${useSymIdler ? 'SYM' : 'BEV'}|${st.toothed ? 'T' : 'S'}|${st.teeth || 0}|${st.r.toFixed(4)}|${effFlangeR.toFixed(4)}|${kin.absBearingPocketR.toFixed(4)}|${kin.mainBearingSnapLip.toFixed(3)}`;
+    const isCompactP6 = Boolean(st.uses624ZZ && si.p6);
+    const stBearingName = isCompactP6 ? si.p6.bearingName : params.bearingName;
+    const stPocketR = isCompactP6 ? si.p6.absBearingPocketR : kin.absBearingPocketR;
+    const effFlangeR = useSymIdler ? (isCompactP6 ? si.p6.flangeR : (isP5 ? si.p5FlangeR : si.flangeR)) : st.rFlange;
+    const cacheKey = `${useSymIdler ? 'SYM' : 'BEV'}|${isCompactP6 ? '624' : 'MAIN'}|${st.toothed ? 'T' : 'S'}|${st.teeth || 0}|${st.r.toFixed(4)}|${effFlangeR.toFixed(4)}|${stPocketR.toFixed(4)}|${kin.mainBearingSnapLip.toFixed(3)}`;
     let mesh = idlerMeshCache.get(cacheKey);
     if (!mesh) {
       mesh = buildBeltIdlerMesh(st);
       idlerMeshCache.set(cacheKey, mesh);
     }
-    const hasSnap = kin.mainBearingSnapLip > 0.01;
-    const isCustomP5 = isP5 && Math.abs(st.r - kin.idlerBeltPulleyR) > 0.05;
-    const diaTag = isCustomP5 ? `Ø${(st.r * 2).toFixed(1)} mm, ` : '';
+    const hasSnap = (isCompactP6 ? kin.miniBearingSnapLip : kin.mainBearingSnapLip) > 0.01;
+    const isCustomSize = isCompactP6 || (isP5 && Math.abs(st.r - kin.idlerBeltPulleyR) > 0.05);
+    const diaTag = isCustomSize ? `Ø${(st.r * 2).toFixed(1)} mm, ` : '';
     const stSpinRatio = kin.driveBeltPulleyR / (st.rp || kin.idlerBeltPitchR);
     parts.push(createPart({
       id: st.id,
-      name: `${st.name} (${diaTag}${useSymIdler ? '90° Sym. Flange, ' : ''}${params.bearingName}${hasSnap ? ', Snap-Fit' : ''})`,
+      name: `${st.name} (${diaTag}${useSymIdler ? '90° Sym. Flange, ' : ''}${stBearingName}${hasSnap ? ', Snap-Fit' : ''})`,
       category: 'drive',
       filename: `${code}_${st.id}.stl`,
       mesh,
       printable: true,
       qty: 1,
-      ...partFilamentSpec('ABS_BLACK', 'Smooth fiber-free belt surface (zero C-belt abrasion) with symmetric 90° vertical belt flanges (6.30 mm exact track — eliminates lateral belt walk!) and dead-centered bearing pocket hoop-locked by 09i.', { alt }),
+      ...partFilamentSpec('ABS_BLACK', isCompactP6
+        ? 'Ultra-compact Ø18 mm smooth return idler over on-hand 624ZZ (4×13×5 mm) shrinks P6 flange OD by 10 mm for wide-open 45°–90° cutting visibility while preserving exact 6.30 mm symmetric 90° belt tracking!'
+        : 'Smooth fiber-free belt surface (zero C-belt abrasion) with symmetric 90° vertical belt flanges (6.30 mm exact track — eliminates lateral belt walk!) and dead-centered bearing pocket hoop-locked by 09i.', { alt }),
       assemblyTransform: {
         position: [-activeBeltCenterZ, st.y, st.z],
         rotation: [0, Math.PI * 0.5, 0]
@@ -889,13 +897,13 @@ export function buildBladeAndRollers(params, kin) {
         speedMultiplier: -stSpinRatio
       },
       printOrientationNote: useSymIdler
-        ? `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (ZERO supports!). Snap one ${params.bearingName} bearing into the dead-centered pocket, then press matching 09i_idler_right_flange_p${pNum}.stl flat onto the +X 45° snap spigot to form an exact ${si.beltTrackW.toFixed(1)} mm dead-vertical 90° belt track and hoop-lock the bearing!${absShrinkTag}`
+        ? `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (ZERO supports!). Snap one ${stBearingName} bearing into the dead-centered Ø${(stPocketR * 2).toFixed(2)} mm pocket, then press matching 09i_idler_right_flange_p${pNum}.stl flat onto the +X 45° snap spigot to form an exact ${si.beltTrackW.toFixed(1)} mm dead-vertical 90° belt track and hoop-lock the bearing!${pNum === 9 ? ' (Identical to standard P1–P4/P7–P8 idlers — reuse your existing old P6 608-2RS idler directly here!)' : ''}${absShrinkTag}`
         : `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (45° self-supporting top flange & snap-fit pocket UP — ZERO supports). Smooth flanged idler rolls silently on the smooth fiberglass backing of the flipped GT2 belt.${absShrinkTag}`
     }));
 
-    // 5b. Matching Snap-On Flat +X Right Retention Flange Ring (09i_p1..p8)
+    // 5b. Matching Snap-On Flat +X Right Retention Flange Ring (09i_p1..p9)
     if (useSymIdler && !st.toothed) {
-      const flKey = `FL|${st.r.toFixed(4)}|${effFlangeR.toFixed(4)}`;
+      const flKey = `FL|${isCompactP6 ? '624' : 'MAIN'}|${st.r.toFixed(4)}|${effFlangeR.toFixed(4)}`;
       let flMesh = flangeMeshCache.get(flKey);
       if (!flMesh) {
         flMesh = buildSymmetricIdlerRightFlangeMesh(st, kin);
@@ -903,7 +911,7 @@ export function buildBladeAndRollers(params, kin) {
       }
       parts.push(createPart({
         id: `idler_right_flange_p${pNum}`,
-        name: `Snap-On 90° Right Belt Flange Ring (P${pNum}${isCustomP5 ? `, Ø${(st.r * 2).toFixed(1)} mm` : ''})`,
+        name: `Snap-On 90° Right Belt Flange Ring (P${pNum}${isCustomSize ? `, Ø${(st.r * 2).toFixed(1)} mm` : ''})`,
         category: 'drive',
         filename: `09i_idler_right_flange_p${pNum}.stl`,
         mesh: flMesh,
@@ -920,7 +928,7 @@ export function buildBladeAndRollers(params, kin) {
           pivot: [0, 0, si.flangeT * 0.5],
           speedMultiplier: -stSpinRatio
         },
-        printOrientationNote: `ABS — Black (40101). Print DEAD-FLAT on Z=0 (0.16 mm layers, 100% walls, ZERO supports!). After snapping the ${params.bearingName} bearing into ${code}_${st.id}.stl, press this ring straight down onto the +X spigot until it clicks flush against the belt shoulder.${isCustomP5 ? '' : ' All standard P1–P8 right flange rings are 100% identical & interchangeable.'}`
+        printOrientationNote: `ABS — Black (40101). Print DEAD-FLAT on Z=0 (0.16 mm layers, 100% walls, ZERO supports!). After snapping the ${stBearingName} bearing into ${code}_${st.id}.stl, press this ring straight down onto the +X spigot until it clicks flush against the belt shoulder.${isCustomSize ? '' : ' All standard 608-2RS right flange rings are 100% identical & interchangeable.'}`
       }));
     }
   });
@@ -954,6 +962,70 @@ export function buildBladeAndRollers(params, kin) {
     idlerStations.forEach(({ st, pNum, exp }, idx) => {
       const targetWallX = st.role === 'tensioner' ? (kin.spineInnerX - 0.35) : kin.spineInnerX;
       const wallFaceX = targetWallX - 0.05;
+      // Compact 624ZZ P6 (4 mm bore direct on M4×30!) uses twin identical stepped M4 inner-race sleeves (Ø5.86 mm nose <= Ø6.10 mm 624ZZ land)!
+      if (st.uses624ZZ && si.p6) {
+        const p6RightBearX = si.p6.bearingRightX;
+        const p6LeftBearX = si.p6.bearingLeftX;
+        const p6SleeveLen = Number(Math.min(wallFaceX - p6RightBearX, p6LeftBearX - xBridgeFace).toFixed(3));
+        const rP6Nose = kin.miniBearingSafeLandR; // Verified Ø5.86 mm <= Ø6.10 mm 624ZZ inner-race land!
+        const rP6Base = 4.60;
+        const baseH = 1.40;
+        const bevH = 1.20;
+        const buildP6Sleeve = () => {
+          const sm = new ManifoldMeshBuilder();
+          addRevolveProfile(sm, [
+            { r: rBore, z: 0 },
+            { r: rP6Base - 0.20, z: 0 },
+            { r: rP6Base, z: 0.20 },
+            { r: rP6Base, z: baseH },
+            { r: rP6Nose, z: baseH + bevH },
+            { r: rP6Nose, z: p6SleeveLen - 0.15 },
+            { r: rP6Nose - 0.15, z: p6SleeveLen },
+            { r: rBore, z: p6SleeveLen }
+          ], { segments: 36, closedLoop: true });
+          sm.ensureOutwardWinding();
+          sm.shiftToBedOrigin(true);
+          return sm;
+        };
+        const p6RightSleeve = buildP6Sleeve();
+        const p6LeftSleeve = buildP6Sleeve();
+
+        parts.push(createPart({
+          id: `idler_bushing_${idx + 1}`,
+          name: `Compact P6 624ZZ Right Inner-Race Sleeve (${p6SleeveLen.toFixed(1)} mm)`,
+          category: 'drive',
+          filename: `10a_idler_bushing_p${pNum}.stl`,
+          mesh: p6RightSleeve,
+          printable: true,
+          qty: 1,
+          ...partFilamentSpec('ABS_BLACK', 'Zero-creep stepped ABS sleeve clamps the compact 624ZZ P6 bearing inner race cleanly on M4×30 (Ø5.86 mm nose clears 624ZZ shields!).', { alt: true }),
+          assemblyTransform: {
+            position: [wallFaceX, st.y, st.z],
+            rotation: [0, -Math.PI * 0.5, 0]
+          },
+          explodedOffset: [exp[0] * 0.4, exp[1], exp[2]],
+          printOrientationNote: `ABS — Black (40101). Print flat on Z=0 (100% walls, wide Ø${(rP6Base * 2).toFixed(1)} mm flange down — ZERO supports!). Identical & interchangeable with 10b_idler_cap_washer_p6.stl.`
+        }));
+
+        parts.push(createPart({
+          id: `idler_cap_washer_${idx + 1}`,
+          name: `Compact P6 624ZZ Left Bridge Sleeve (${p6SleeveLen.toFixed(1)} mm)`,
+          category: 'drive',
+          filename: `10b_idler_cap_washer_p${pNum}.stl`,
+          mesh: p6LeftSleeve,
+          printable: true,
+          qty: 1,
+          ...partFilamentSpec('ABS_BLACK', 'Zero-creep stepped ABS sleeve clamps the compact 624ZZ P6 bearing inner race cleanly in double shear.', { alt: true }),
+          assemblyTransform: {
+            position: [xBridgeFace, st.y, st.z],
+            rotation: [0, Math.PI * 0.5, 0]
+          },
+          explodedOffset: [exp[0] - 18, exp[1], exp[2]],
+          printOrientationNote: `ABS — Black (40101). Print flat on Z=0 (100% walls, wide Ø${(rP6Base * 2).toFixed(1)} mm flange down — ZERO supports!). Identical & interchangeable with 10a_idler_bushing_p6.stl.`
+        }));
+        return;
+      }
+
       const flangeH = Math.max(1.4, wallFaceX - bearingRightX);
       const totalLen = flangeH + barrelLen;
       const isWetSump = pNum === 2 || pNum === 3; // Submerged sump idlers P2 & P3 get wide labyrinth slurry shields!
@@ -1141,9 +1213,9 @@ export function buildBladeAndRollers(params, kin) {
   // =========================================================================
   // 7. NON-PRINTED REFERENCE: 11x Sealed Bearings & Straddle-Mounted Stainless Drive Shaft
   // =========================================================================
-  const makeBearingRef = (id, name, xPos, yPos, zPos, expOffset) => {
+  const makeBearingRef = (id, name, xPos, yPos, zPos, expOffset, bOD = params.bearingOD, bID = params.bearingID, bW = params.bearingWidth) => {
     const mb = new ManifoldMeshBuilder();
-    addTube(mb, 0, 0, 0, params.bearingWidth, params.bearingOD * 0.5, params.bearingID * 0.5, 32, 0.35, 0.25);
+    addTube(mb, 0, 0, 0, bW, bOD * 0.5, bID * 0.5, 32, 0.35, 0.25);
     mb.ensureOutwardWinding();
     return createPart({
       id,
@@ -1181,14 +1253,24 @@ export function buildBladeAndRollers(params, kin) {
     kin.spineOuterX - params.bearingWidth - 0.2, kin.pDrive.y, kin.pDrive.z, [36, 0, 0]
   ));
 
-  // 8x bearings inside belt idlers P1–P8 (dead-centered behind snap-fit retention lip!)
+  // All smooth belt idler bearings (608-2RS for standard idlers + P9, 624ZZ for compact P6!)
   idlerStations.forEach(({ st, exp }, idx) => {
-    parts.push(makeBearingRef(
-      `ref_bearing_idler_${idx + 1}`,
-      `Idler Bearing ${st.name} (${params.bearingName})`,
-      pulleyRightX - activeBearingRightOffset - params.bearingWidth, st.y, st.z,
-      [exp[0] * 0.75, exp[1], exp[2]]
-    ));
+    if (st.uses624ZZ && si.p6) {
+      parts.push(makeBearingRef(
+        `ref_bearing_idler_${idx + 1}`,
+        `Idler Bearing ${st.name} (${si.p6.bearingName})`,
+        si.p6.bearingLeftX, st.y, st.z,
+        [exp[0] * 0.75, exp[1], exp[2]],
+        si.p6.bearingOD, si.p6.bearingID, si.p6.bearingW
+      ));
+    } else {
+      parts.push(makeBearingRef(
+        `ref_bearing_idler_${idx + 1}`,
+        `Idler Bearing ${st.name} (${params.bearingName})`,
+        pulleyRightX - activeBearingRightOffset - params.bearingWidth, st.y, st.z,
+        [exp[0] * 0.75, exp[1], exp[2]]
+      ));
+    }
   });
 
   // 3D-PRINTABLE: Horizontal ABS-GF Red Straddle-Supported Main D-Flat Drive Shaft (08e_main_drive_shaft.stl)

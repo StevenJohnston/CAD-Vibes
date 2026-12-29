@@ -187,7 +187,7 @@ function makeKitSubPart(spec) {
 }
 
 // =========================================================================
-// T1 · Double-Shear Axle, Toothed Idler & V-Guide Kit
+// T1 · Double-Shear Axle, Standard 608-2RS Idler & Compact 624ZZ P6 Idler Kit
 // =========================================================================
 function buildTestSection1DoubleShear(params, kin) {
   const items = [];
@@ -195,13 +195,13 @@ function buildTestSection1DoubleShear(params, kin) {
   const plateW = 68.0;
   const plateH = 36.0;
   const idlerY = -16.0;
-  const vGuideY = +19.0;
+  const p6TestY = +19.0;
   const tieY = 0.0;
   const tieZRel = -10.5;
   const axleZRel = 3.5;
   const zMid = plateH * 0.5 + 3.0;
 
-  // 1. Right Spine Stub (exact spineThick, wCore0 hex bolt-head seats + radial V-guide slot!)
+  // 1. Right Spine Stub (exact spineThick, wCore0 hex bolt-head seats for 608-2RS & compact 624ZZ P6 idlers!)
   {
     const mb = new ManifoldMeshBuilder();
     const outer = makeRoundedRect2D(0, 0, plateW, plateH, 4.0, 5);
@@ -210,14 +210,14 @@ function buildTestSection1DoubleShear(params, kin) {
 
     const idlerBore = makeCircle2D(idlerY, axleZRel, kin.idlerAxleClearanceR, 28);
     const idlerHex = makeHex2D(idlerY, axleZRel, kin.idlerHexAF);
-    const vSlotBore = makeSlot2D(vGuideY - 2.0, axleZRel, vGuideY + 2.0, axleZRel, kin.m4HoleR * 2, 8);
-    const vSlotRec = makeSlot2D(vGuideY - 2.0, axleZRel, vGuideY + 2.0, axleZRel, kin.m4HexAF + 0.10, 10);
+    const p6Bore = makeCircle2D(p6TestY, axleZRel, kin.idlerAxleClearanceR, 28);
+    const p6Hex = makeHex2D(p6TestY, axleZRel, kin.idlerHexAF);
     const tieBore = makeCircle2D(tieY, tieZRel, kin.boltHoleR, 24);
     const tieHex = makeHex2D(tieY, tieZRel, kin.boltHexAF);
 
     addStackedZLayers(mb, [
-      { zLow: 0, zHigh: w0, outer, holes: [idlerBore, vSlotBore, tieBore] },
-      { zLow: w0, zHigh: thick, outer, holes: [idlerHex, vSlotRec, tieHex] }
+      { zLow: 0, zHigh: w0, outer, holes: [idlerBore, p6Bore, tieBore] },
+      { zLow: w0, zHigh: thick, outer, holes: [idlerHex, p6Hex, tieHex] }
     ]);
     mb.rotateY(Math.PI);
     mb.translate(0, 0, thick);
@@ -226,13 +226,13 @@ function buildTestSection1DoubleShear(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't1_right_spine_stub',
-      name: 'Right Spine Stub (18 mm w/ Hex Seats & V-Slot)',
+      name: 'Right Spine Stub (18 mm w/ Captive Hex Seats)',
       mesh: mb,
       color: 0x1e3a5f,
       cutawayGroup: true,
       assemblyTransform: { position: [kin.spineOuterX, 0, zMid], rotation: SIDE_PROFILE_NEG },
       explodedOffset: [26, 0, 0],
-      printOrientationNote: 'Mirrors 03_cframe_drive_spine thickness, wCore0 bolt-head seats, and ±2 mm radial V-guide slot.'
+      printOrientationNote: 'Mirrors 03_cframe_drive_spine thickness and wCore0 anti-rotation hex bolt-head seats.'
     }));
   }
 
@@ -245,14 +245,14 @@ function buildTestSection1DoubleShear(params, kin) {
 
     const idlerBore = makeCircle2D(idlerY, axleZRel, kin.idlerAxleClearanceR, 28);
     const idlerSock = makeCircle2D(idlerY, axleZRel, kin.idlerSocketR, 36);
-    const vSlotBore = makeSlot2D(vGuideY - 2.0, axleZRel, vGuideY + 2.0, axleZRel, kin.m4HoleR * 2, 8);
-    const vSlotSock = makeSlot2D(vGuideY - 2.0, axleZRel, vGuideY + 2.0, axleZRel, kin.m4SocketDia, 16);
+    const p6Bore = makeCircle2D(p6TestY, axleZRel, kin.idlerAxleClearanceR, 28);
+    const p6Sock = makeCircle2D(p6TestY, axleZRel, kin.idlerSocketR, 36);
     const tieBore = makeCircle2D(tieY, tieZRel, kin.boltHoleR, 24);
     const tieSock = makeCircle2D(tieY, tieZRel, kin.m4SocketR, 32);
 
     addStackedZLayers(mb, [
-      { zLow: 0, zHigh: wWall, outer, holes: [idlerBore, vSlotBore, tieBore] },
-      { zLow: wWall, zHigh: wPlate, outer, holes: [idlerSock, vSlotSock, tieSock] }
+      { zLow: 0, zHigh: wWall, outer, holes: [idlerBore, p6Bore, tieBore] },
+      { zLow: wWall, zHigh: wPlate, outer, holes: [idlerSock, p6Sock, tieSock] }
     ]);
     mb.transformInPlace((x, y, z) => [-x, y, z]);
     mb.ensureOutwardWinding();
@@ -433,79 +433,49 @@ function buildTestSection1DoubleShear(params, kin) {
     }
   }
 
-  // 5. Support-Free Narrow Angular V-Guide Roller (624ZZ) + Right & Left Spacers + Span Tie-Tube + Ref Bolts/Nuts!
+  // 5. Compact Compact Ø18 mm 624ZZ P6 Smooth Idler + Snap-On Right Flange + Stepped M4 Sleeves + Span Tie-Tube + Ref Bolts!
   {
-    const st = kin.g1;
-    const pocketDepth = kin.vGuidePocketDepth;
-    const snapMetrics = kin.vGuideSnapMetrics;
-    const rmb = new ManifoldMeshBuilder();
-    addGroovedPulley(rmb, {
-      outerR: st.rOut,
-      grooveR: st.rRoot,
-      width: st.width,
-      flangeThick: kin.vGuideFlangeThick,
-      grooveType: 'V-angular',
-      grooveFlatWidth: kin.vGuideGrooveRootW,
-      boreR: 4.1,
-      bearingPocketR: kin.vGuideBearingPocketR,
-      bearingPocketDepth: pocketDepth,
-      bearingSnapLip: kin.vGuideSnapLip,
-      snapLipProfile: snapMetrics,
-      snapCollarH: kin.vGuideSnapCollarH,
-      snapCollarR: kin.vGuideSnapCollarR,
-      doubleBearingPocket: false,
-      lipChamfer: 0.25,
-      segments: 44
-    });
-    rmb.ensureOutwardWinding();
-    rmb.shiftToBedOrigin(true);
-    items.push(rmb);
+    const p6St = kin.p6;
+    const p6Cfg = si && si.p6;
+    const p6Mb = buildSymmetricBeltIdlerMesh(p6St, kin);
+    const p6FlMb = buildSymmetricIdlerRightFlangeMesh(p6St, kin);
+    items.push(p6Mb, p6FlMb);
 
     subParts.push(makeKitSubPart({
-      id: 't1_vguide_roller',
-      name: `Narrow ${st.width.toFixed(1)} mm 45° Angular V-Guide Roller (Ø${(st.rRoot * 2).toFixed(1)} mm Groove, 624ZZ${snapMetrics?.active ? ', Snap-Fit' : ''})`,
-      mesh: rmb,
+      id: 't1_compact_p6_idler',
+      name: `Compact P6 Smooth Idler (Ø${(p6St.r * 2).toFixed(0)} mm, 90° Flange, ${p6St.bearingName || '624ZZ'})`,
+      mesh: p6Mb,
       color: 0x34d399,
-      assemblyTransform: { position: [-st.width * 0.5, vGuideY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+      assemblyTransform: { position: [-activeBeltCenterZ, p6TestY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
       explodedOffset: [0, 14, 0],
-      animation: { axis: 'z', pivot: [0, 0, st.width * 0.5], speedMultiplier: 2.0 },
-      printOrientationNote: 'Support-free narrow 5.8 mm 624ZZ TPU 45° angular V-guide roller; fits cleanly inside the extended arch U-channel.'
+      animation: { axis: 'z', pivot: [0, 0, activeBeltCenterZ], speedMultiplier: -2.0 },
+      printOrientationNote: 'Compact Ø18 mm P6 smooth idler over 624ZZ (4×13×5 mm) pulling the upper visor back for >90° blade visibility.'
+    }));
+    subParts.push(makeKitSubPart({
+      id: 't1_compact_p6_flange',
+      name: 'Compact P6 Snap-On 90° Right Flange Ring',
+      mesh: p6FlMb,
+      color: 0x10b981,
+      assemblyTransform: { position: [si.beltTrackW * 0.5, p6TestY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+      explodedOffset: [6, 14, 0],
+      animation: { axis: 'z', pivot: [0, 0, si.flangeT * 0.5], speedMultiplier: -2.0 }
     }));
 
-    const vs = kin.vGuideSleeve;
-    const bRightX = st.width * 0.5 - kin.vGuideBearingRightOffset;
-    const bLeftX = bRightX - kin.vGuideBearingW;
-    const vSpR = Math.max(1.8, kin.spineInnerX - bRightX - 0.10);
-    const vSpL = Math.max(1.8, bLeftX - (kin.leftBridgeInnerX + 0.05) - 0.05);
-    const vSpLen = vs ? vs.len : Math.min(vSpR, vSpL);
-    const rBarrel = vs ? vs.rBarrel : kin.miniBearingSafeLandR;
-    const flangeH = vs ? vs.flangeH : 1.80;
-    const bevelH = vs ? vs.bevelH : 1.40;
-    const rFlange = vs ? vs.rFlange : 8.25;
-    const buildVGuideSleeve = () => {
+    const p6BearW = p6Cfg ? p6Cfg.bearingW : 5.0;
+    const p6BearOD = p6Cfg ? p6Cfg.bearingOD : 13.0;
+    const p6BearID = p6Cfg ? p6Cfg.bearingID : 4.0;
+    const p6BearLeftX = p6Cfg ? p6Cfg.bearingLeftX : -2.5;
+    const p6BearRightX = p6Cfg ? p6Cfg.bearingRightX : +2.5;
+    const p6SpLen = Math.max(2.0, (kin.spineInnerX - 0.05) - p6BearRightX);
+    const rBarrel = kin.miniBearingSafeLandR;
+    const rFlange = Math.min(4.60, p6Cfg ? (p6Cfg.boreR + 0.30) : 4.60);
+    const buildP6Sleeve = () => {
       const m = new ManifoldMeshBuilder();
-      const rGussetBase = Math.min(rFlange - 0.25, rBarrel + bevelH);
-      if (rFlange > rBarrel + 0.35 && flangeH + bevelH < vSpLen - 0.5) {
-        const prof = [
-          { r: kin.m4HoleR, z: 0 }, { r: rFlange - 0.25, z: 0 }, { r: rFlange, z: 0.25 }
-        ];
-        if (rGussetBase < rFlange - 0.30) {
-          prof.push(
-            { r: rFlange, z: Math.max(0.45, flangeH - 0.25) }, { r: rFlange - 0.25, z: flangeH },
-            { r: rGussetBase, z: flangeH }, { r: rBarrel, z: flangeH + bevelH }
-          );
-        } else {
-          prof.push(
-            { r: rFlange, z: flangeH }, { r: rBarrel, z: flangeH + Math.min(bevelH, rFlange - rBarrel) }
-          );
-        }
-        prof.push(
-          { r: rBarrel, z: vSpLen - 0.2 }, { r: rBarrel - 0.2, z: vSpLen }, { r: kin.m4HoleR, z: vSpLen }
-        );
-        addRevolveProfile(m, prof, { segments: 44, closedLoop: true });
-      } else {
-        addTube(m, 0, 0, 0, vSpLen, rBarrel, kin.m4HoleR, 24, 0.2, 0.15);
-      }
+      addRevolveProfile(m, [
+        { r: kin.m4HoleR, z: 0 }, { r: rFlange - 0.2, z: 0 }, { r: rFlange, z: 0.2 },
+        { r: rFlange, z: 1.1 }, { r: rBarrel, z: 1.1 + (rFlange - rBarrel) },
+        { r: rBarrel, z: p6SpLen - 0.15 }, { r: rBarrel - 0.15, z: p6SpLen }, { r: kin.m4HoleR, z: p6SpLen }
+      ], { segments: 32, closedLoop: true });
       m.ensureOutwardWinding();
       m.shiftToBedOrigin(true);
       return m;
@@ -513,35 +483,32 @@ function buildTestSection1DoubleShear(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't1_ref_624_bearing',
-      name: 'Ref 624ZZ Bearing (4×13×5 mm)',
-      mesh: makeRefBearingMesh(13.0, 4.0, 5.0),
+      name: `Ref ${p6St.bearingName || '624ZZ'} Bearing (${p6BearID}×${p6BearOD}×${p6BearW} mm)`,
+      mesh: makeRefBearingMesh(p6BearOD, p6BearID, p6BearW),
       printable: false,
       color: 0xcbd5e1,
-      assemblyTransform: { position: [bLeftX, vGuideY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+      assemblyTransform: { position: [p6BearLeftX, p6TestY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
       explodedOffset: [7, 14, 0]
     }));
 
-    const smbR = buildVGuideSleeve();
-    items.push(smbR);
+    const smbR = buildP6Sleeve();
+    const smbL = buildP6Sleeve();
+    items.push(smbR, smbL);
 
     subParts.push(makeKitSubPart({
-      id: 't1_vguide_spacer_r',
-      name: `Symmetric Wide-Flange V-Guide Sleeve R (${vSpLen.toFixed(1)} mm)`,
+      id: 't1_p6_sleeve_r',
+      name: `Compact P6 Right Inner-Race Sleeve (${p6SpLen.toFixed(1)} mm)`,
       mesh: smbR,
       color: 0x10b981,
-      assemblyTransform: { position: [kin.spineInnerX - 0.05, vGuideY, zMid + axleZRel], rotation: [0, -Math.PI * 0.5, 0] },
+      assemblyTransform: { position: [kin.spineInnerX - 0.05, p6TestY, zMid + axleZRel], rotation: [0, -Math.PI * 0.5, 0] },
       explodedOffset: [16, 14, 0]
     }));
-
-    const smbL = buildVGuideSleeve();
-    items.push(smbL);
-
     subParts.push(makeKitSubPart({
-      id: 't1_vguide_spacer_l',
-      name: `Symmetric Wide-Flange V-Guide Sleeve L (${vSpLen.toFixed(1)} mm)`,
+      id: 't1_p6_sleeve_l',
+      name: `Compact P6 Left Inner-Race Sleeve (${p6SpLen.toFixed(1)} mm)`,
       mesh: smbL,
       color: 0x059669,
-      assemblyTransform: { position: [kin.leftBridgeInnerX + 0.05, vGuideY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+      assemblyTransform: { position: [kin.leftBridgeInnerX + 0.05, p6TestY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
       explodedOffset: [-16, 14, 0]
     }));
 
@@ -565,7 +532,7 @@ function buildTestSection1DoubleShear(params, kin) {
     // Reference double-shear M4×30 bolts + Nyloc nuts across all 3 stations!
     const boltStations = [
       { id: 'idler', y: idlerY, z: zMid + axleZRel, dia: kin.idlerBoltDia, af: kin.idlerHexAF - 0.3, expY: -14 },
-      { id: 'vguide', y: vGuideY, z: zMid + axleZRel, dia: 4.0, af: 7.0, expY: 14 },
+      { id: 'p6', y: p6TestY, z: zMid + axleZRel, dia: 4.0, af: 7.0, expY: 14 },
       { id: 'tie', y: tieY, z: zMid + tieZRel, dia: params.boltSize, af: kin.boltHexAF - 0.3, expY: 0 }
     ];
     const boltLen = Math.ceil(((kin.axleHeadSeatX - kin.axleNutSeatX) + 6.5) / 5) * 5;
@@ -595,7 +562,7 @@ function buildTestSection1DoubleShear(params, kin) {
 
   return createPart({
     id: 'test_section_double_shear_idler',
-    name: `Test T1: Double-Shear Axle, Smooth Idler & V-Guide Kit (${params.bearingName})`,
+    name: `Test T1: Double-Shear Axle, ${params.bearingName} Idler & Compact 624ZZ P6 Idler Kit`,
     category: 'test-sections',
     filename: `test_01_double_shear_idler_kit.stl`,
     mesh: plateMb,
@@ -606,19 +573,19 @@ function buildTestSection1DoubleShear(params, kin) {
     metalness: 0.14,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: `Structural test kit (flat on Z=0, zero supports, ~30 min). Bolt the Right Spine Stub & Left Bridge Stub together using the span tie-tube + 1× ${params.bearingName} + 1× 624ZZ + 3× M4×30 bolts to verify double-shear rigidity, printed Ø${params.bearingID}→M4 bushing concentricity, zero-bind pulley spin, and ±2 mm V-guide slot travel.`,
+    printOrientationNote: `Structural test kit (flat on Z=0, zero supports, ~30 min). Bolt the Right Spine Stub & Left Bridge Stub together using the span tie-tube + 1× ${params.bearingName} + 1× 624ZZ + 3× M4×30 bolts to verify double-shear rigidity, printed Ø${params.bearingID}→M4 bushing concentricity, and zero-bind spin on both the standard Ø28 mm idler and compact Ø18 mm P6 idler!`,
     meta: {
       boardGroup: 'structural',
       boardNumber: 12,
       boardLabel: 'T1 · Double-Shear',
-      boardSummary: `Spine & Left Bridge stubs + smooth Ø${(kin.idlerBeltPulleyR * 2).toFixed(0)} mm idler + bushing/spacers + 624ZZ V-guide + span tie-post`,
-      calibratesDesc: 'Physically proves double-shear M4×30 clamping stiffness, zero-bind bearing spin, and V-guide radial adjustment.',
+      boardSummary: `Spine & Left Bridge stubs + standard Ø${(kin.idlerBeltPulleyR * 2).toFixed(0)} mm idler + compact Ø${(kin.p6.r * 2).toFixed(0)} mm 624ZZ P6 idler + sleeves + span tie-post`,
+      calibratesDesc: 'Physically proves double-shear M4×30 clamping stiffness and zero-bind bearing spin for both 608-2RS and compact 624ZZ P6 idlers.',
       miniAssembly: subParts,
       relatedParts: [
         { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: '18 mm spine wall + wCore0 hex bolt-head seat' },
         { id: 'cframe_left_bridge', label: '03b · Left Axle Bridge', why: '7 mm double-shear plate + Ø14 mm socket-accessible Nyloc pockets' },
-        { id: 'belt_idler_p1', label: '09a–h · Smooth Belt Idler Pulleys', why: 'Smooth flanged idler pulley & bearing pocket fit' },
-        { id: 'vguide_roller_1', label: '17a–d · Support-Free V-Groove Guides', why: '624ZZ support-free V-guide & ±2 mm anti-rotation radial slot' }
+        { id: 'belt_idler_p1', label: '09a–j · Smooth Belt Idler Pulleys', why: 'Standard 608-2RS smooth flanged idler pulley & bearing fit' },
+        { id: 'belt_idler_p6', label: '09f · Compact P6 Smooth Idler', why: 'Compact Ø18 mm 624ZZ P6 idler & stepped M4 sleeves' }
       ]
     }
   });
@@ -2458,36 +2425,45 @@ function buildTestSection6PortalSaddle(params, kin) {
 }
 
 // =========================================================================
-// T7 · Tool-Free 45° Bayonet Splash Shroud & Rear Catch-Curb Snap-Lock Kit
+// T7 · Straight-On +X Twin-Jaw Snap-Latch Splash Shroud & Rear Catch-Curb Kit
 // =========================================================================
 function buildTestSection7BayonetShroud(params, kin) {
   const items = [];
   const subParts = [];
   const sh = kin.fullSplashShroud;
   const bn = sh.bayonet;
-  const dropZ = sh.dropZ;
   const [b0, b1] = kin.splashGuardBolts;
   const thick = kin.spineThick;
 
   const bMidY = 0.5 * (b0.y + b1.y);
   const bMidZ = 0.5 * (b0.z + b1.z);
-  const p0 = { y: b0.y - bMidY, z: b0.z - bMidZ };
-  const p1 = { y: b1.y - bMidY, z: b1.z - bMidZ };
+  const p0 = { y: b0.y - bMidY, z: b0.z - bMidZ, tx: b0.tx, ty: b0.ty, nx: b0.nx, ny: b0.ny };
+  const p1 = { y: b1.y - bMidY, z: b1.z - bMidZ, tx: b1.tx, ty: b1.ty, nx: b1.nx, ny: b1.ny };
 
-  const uMin = Math.min(p0.y, p1.y) - 10.5;
-  const uMax = Math.max(p0.y, p1.y) + 10.5;
-  const vMin = Math.min(p0.z, p1.z) - dropZ - 8.5;
-  const vMax = Math.max(p0.z, p1.z) + 9.5;
+  const clipRWide = bn.slotEntryR;
+  const clipRLock = bn.slotNeckR;
+  const clipREntry = Number(Math.min(clipRWide - 0.10, clipRLock + 0.45).toFixed(2));
+  const clipNIn = 3.70;
+  const clipBeamT = bn.beamThick || 1.40;
+  const clipNOut = Number((clipNIn + clipBeamT).toFixed(2));
+  const clipNRel = Number((clipNOut + (bn.reliefGap || 1.25)).toFixed(2));
+  const clipSRoot = -(bn.beamLen || 15.0);
+  const clipSTipIn = 4.2;
+  const clipSTipOut = 5.2;
+
+  const uMin = Math.min(p0.y, p1.y) - 18.0;
+  const uMax = Math.max(p0.y, p1.y) + 18.0;
+  const vMin = Math.min(p0.z, p1.z) - 19.0;
+  const vMax = Math.max(p0.z, p1.z) + 14.0;
   const zMid = -vMin + 6.0;
   const stubW = uMax - uMin;
   const stubH = vMax - vMin;
   const stubCY = 0.5 * (uMin + uMax);
   const stubCZ = 0.5 * (vMin + vMax);
 
-  // 1. Upper-Front Spine Dual-Bayonet Stub (exact 03_cframe_drive_spine thickness & 2× 45.0° mushroom pins!)
+  // 1. Upper-Front Spine Dual Snap-Pin Stub (exact 03_cframe_drive_spine thickness & 2× 45.0° detent pins!)
   {
     const mb = new ManifoldMeshBuilder();
-    // Built in SIDE_PROFILE_NEG local coords: u = -yRel, v = zRel, w = 0 (+X bed face) -> thick (-X spine face)
     const outer = makeRoundedRect2D(-stubCY, stubCZ, stubW, stubH, 4.0, 5);
     const pinDisks = [p0, p1].map(pt => makeCircle2D(-pt.y, pt.z, bn.neckR, 36));
     mb.addTriangulatedZ(outer, [], 0, false);
@@ -2508,80 +2484,75 @@ function buildTestSection7BayonetShroud(params, kin) {
 
     subParts.push(makeKitSubPart({
       id: 't7_spine_bayonet_stub',
-      name: 'Spine Dual-Bayonet Pin Stub (18 mm, 2× 45° Pins)',
+      name: 'Spine Dual 45° Snap-Pin Stub (18 mm, 2× Detent Pins)',
       mesh: mb,
       color: 0xb91c1c,
       cutawayGroup: true,
       assemblyTransform: { position: [kin.spineOuterX, 0, zMid], rotation: SIDE_PROFILE_NEG },
       explodedOffset: [16, 0, 0],
-      printOrientationNote: 'Exact 1:1 03_cframe_drive_spine pin pitch, angle, and 45.0° mushroom bayonet profile (ZERO supports!).'
+      printOrientationNote: 'Exact 1:1 03_cframe_drive_spine pin pitch, angle, and 45.0° straight-on snap-detent profile (ZERO supports!).'
     }));
   }
 
-  // 2. Mating Splash Shroud Dual-Keyhole Ear Coupon (exact 06_full_splash_shroud 45.0° dovetail keyholes + engraved "DN"!)
+  // 2. Mating Splash Shroud Dual Twin-Jaw XY-Plane Snap-Clip Coupon (exact 1:1 06_full_splash_shroud geometry!)
   {
-    const wEar = Math.max(10.5, sh.sideWallT + bn.totalH + 2.8);
-    const wKeyFlareTop = wEar - bn.neckH;
-    const wKeyFlareBot = wKeyFlareTop - (bn.slotEntryR - bn.slotNeckR);
-    const wKeyFloor = Math.max(sh.sideWallT + 1.4, wEar - (bn.totalH + 0.65));
+    const wEar = Number((sh.roofRightX - sh.outerLeftX).toFixed(2));
+    const wBarbTop = wEar - (bn.neckH - 0.20);
+    const wBarbBot = wBarbTop - (clipRWide - clipRLock);
+    const wEntryBot = wEar - (clipREntry - clipRLock);
 
-    const makeKeyholePair = (cy, cz, drop, rEntry, rNeck, halfSegs = 16, transSegs = 4) => {
-      const fullPts = [];
-      const neckPts = [];
-      const cosM = Math.max(0, Math.min(0.9999, rNeck / Math.max(1e-4, rEntry)));
-      const aM = Math.acos(cosM);
-      for (let i = 0; i <= halfSegs; i++) {
-        const a = (i / halfSegs) * Math.PI;
-        fullPts.push({ x: cy + Math.cos(a) * rEntry, y: cz + Math.sin(a) * rEntry });
-        neckPts.push({ x: cy + Math.cos(a) * rNeck,  y: cz + Math.sin(a) * rNeck });
-      }
-      for (let i = 0; i < transSegs; i++) {
-        const a = (Math.PI - aM) + (i / transSegs) * aM;
-        const y = (cz - drop) + Math.sin(a) * rEntry;
-        fullPts.push({ x: cy - rEntry, y });
-        neckPts.push({ x: cy + Math.cos(a) * rEntry, y });
-      }
-      for (let i = 0; i <= halfSegs; i++) {
-        const a = Math.PI + (i / halfSegs) * Math.PI;
-        const pt = { x: cy + Math.cos(a) * rEntry, y: (cz - drop) + Math.sin(a) * rEntry };
-        fullPts.push(pt);
-        neckPts.push({ x: pt.x, y: pt.y });
-      }
-      for (let i = 1; i <= transSegs; i++) {
-        const a = (i / transSegs) * aM;
-        const y = (cz - drop) + Math.sin(a) * rEntry;
-        fullPts.push({ x: cy + rEntry, y });
-        neckPts.push({ x: cy + Math.cos(a) * rEntry, y });
-      }
-      return { full: ensureCCW2D(fullPts), neck: ensureCCW2D(neckPts) };
+    const makeTwinJaw = (pin, flip180 = false) => {
+      const sgn = flip180 ? -1 : 1;
+      const tx = sgn * pin.tx, ty = sgn * pin.ty;
+      const nx = sgn * pin.nx, ny = sgn * pin.ny;
+      const toW = (s, n) => ({ x: pin.y + s * tx + n * nx, y: pin.z + s * ty + n * ny });
+      const buildForR = (r) => {
+        const pts = [];
+        const arcSegs = 10;
+        pts.push(toW(clipSRoot, -clipNIn), toW(-4.2, -clipNIn));
+        for (let k = 0; k <= arcSegs; k++) {
+          const a = ((-135 + (90 * k) / arcSegs) * Math.PI) / 180;
+          pts.push(toW(Math.cos(a) * r, Math.sin(a) * r));
+        }
+        pts.push(
+          toW(clipSTipIn, -clipNIn), toW(clipSTipIn, -clipNOut), toW(clipSRoot, -clipNOut),
+          toW(clipSRoot, -clipNRel), toW(clipSTipOut, -clipNRel), toW(clipSTipOut, +clipNRel),
+          toW(clipSRoot, +clipNRel), toW(clipSRoot, +clipNOut), toW(clipSTipIn, +clipNOut), toW(clipSTipIn, +clipNIn)
+        );
+        for (let k = 0; k <= arcSegs; k++) {
+          const a = ((45 + (90 * k) / arcSegs) * Math.PI) / 180;
+          pts.push(toW(Math.cos(a) * r, Math.sin(a) * r));
+        }
+        pts.push(toW(-4.2, +clipNIn), toW(clipSRoot, +clipNIn));
+        return pts;
+      };
+      return { wide: buildForR(clipRWide), locked: buildForR(clipRLock), entry: buildForR(clipREntry) };
     };
 
     const earOuter = makeRoundedRect2D(stubCY, stubCZ, stubW, stubH, 4.0, 5);
-    const keyPairs = [p0, p1].map(pt => makeKeyholePair(pt.y, pt.z, dropZ, bn.slotEntryR, bn.slotNeckR, 16, 4));
-    const dnLoops = buildStencilTextLoops('DN', stubCY, stubCZ, 2.6, 3.8, 0.58, 0.50, 0, false);
+    const clips = [makeTwinJaw(p0, true), makeTwinJaw(p1, false)];
 
     const mb = new ManifoldMeshBuilder();
-    mb.addTriangulatedZ(earOuter, dnLoops, 0, false);
-    if (dnLoops.length > 0) addEngravedStencilPockets(mb, dnLoops, 0, 0.55, false);
+    mb.addTriangulatedZ(earOuter, clips.map(c => c.wide), 0, false);
     mb.addWallLoop(earOuter, 0, wEar, false);
-    mb.addTriangulatedZ(earOuter, keyPairs.map(kp => kp.neck), wEar, true);
-    for (const kp of keyPairs) {
-      mb.addTriangulatedZ(kp.full, [], wKeyFloor, true);
-      mb.addWallLoop(kp.full, wKeyFloor, wKeyFlareBot, true);
-      addLoftWallLoop(mb, kp.full, kp.neck, wKeyFlareBot, wKeyFlareTop, true);
-      mb.addWallLoop(kp.neck, wKeyFlareTop, wEar, true);
+    mb.addTriangulatedZ(earOuter, clips.map(c => c.entry), wEar, true);
+    for (const c of clips) {
+      mb.addWallLoop(c.wide, 0, wBarbBot, true);
+      addLoftWallLoop(mb, c.wide, c.locked, wBarbBot, wBarbTop, true);
+      mb.addWallLoop(c.locked, wBarbTop, wEntryBot, true);
+      addLoftWallLoop(mb, c.locked, c.entry, wEntryBot, wEar, true);
     }
     mb.ensureOutwardWinding();
     items.push(mb);
 
     subParts.push(makeKitSubPart({
       id: 't7_shroud_ear_coupon',
-      name: 'Shroud Dual-Keyhole Ear Coupon (45° Dovetail Lock)',
+      name: 'Shroud Dual Twin-Jaw Snap-Clip Coupon (Straight-On +X)',
       mesh: mb,
       color: 0x334155,
-      assemblyTransform: { position: [kin.spineInnerX - 0.15 - wEar, 0, zMid], rotation: SIDE_PROFILE_POS },
-      explodedOffset: [-28, 0, 14],
-      printOrientationNote: 'Hold +6.0 mm high, push straight RIGHT (+X) onto both pins, and slide DOWN 6.0 mm to feel the 45° wedge-lock!'
+      assemblyTransform: { position: [sh.outerLeftX, 0, zMid], rotation: SIDE_PROFILE_POS },
+      explodedOffset: [-28, 0, 0],
+      printOrientationNote: 'Push straight RIGHT (+X) onto both spine pins until both XY-plane ABS twin-jaw clips click flush (zero downward slotting!). Pull straight LEFT (-X) to release.'
     }));
   }
 
@@ -2681,9 +2652,9 @@ function buildTestSection7BayonetShroud(params, kin) {
 
   return createPart({
     id: 'test_section_bayonet_shroud',
-    name: 'Test T7: Tool-Free 45° Bayonet Shroud & Rear Catch-Curb Kit',
+    name: 'Test T7: Straight-On +X Twin-Jaw Snap-Latch Shroud & Rear Curb Kit',
     category: 'test-sections',
-    filename: 'test_07_bayonet_shroud_lock_kit.stl',
+    filename: 'test_07_snap_latch_shroud_kit.stl',
     mesh: plateMb,
     printable: true,
     qty: 1,
@@ -2692,17 +2663,17 @@ function buildTestSection7BayonetShroud(params, kin) {
     metalness: 0.14,
     assemblyTransform: { position: [0, 0, 0], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 0],
-    printOrientationNote: `Structural test kit (flat on Z=0, ZERO supports — 0.0 mm² > 45°, ~25 min). Hold the dual-keyhole ear +${dropZ.toFixed(0)} mm high, push straight RIGHT onto the spine stub's 2 mushroom bayonet pins, and slide DOWN ${dropZ.toFixed(0)} mm to verify 1-hand wedge-lock engagement with zero tools — plus check the rear boot's 0.45 mm registration inside the 3.6 mm deck catch curb!`,
+    printOrientationNote: 'Structural test kit (flat on Z=0, ZERO supports — 0.0 mm² > 45°, ~25 min). Print the spine stub in ABS-GF and the twin-jaw clip coupon in ABS Black, then press straight RIGHT (+X) onto both 45° detent pins to verify crisp click-on / pull-off snap retention with ZERO downward slotting — plus check the rear boot 0.45 mm registration inside the 3.6 mm deck curb!',
     meta: {
       boardGroup: 'structural',
       boardNumber: 18,
-      boardLabel: 'T7 · Bayonet Lock',
-      boardSummary: `Dual 45° spine bayonet stub + mating dual-keyhole shroud ear (${dropZ.toFixed(0)} mm drop) + 3.6 mm rear curb & boot coupon`,
-      calibratesDesc: 'Physically verifies dual-pin bayonet alignment, 45° dovetail self-tightening feel, and rear catch-curb lift clearance before printing the full spine & shroud.',
+      boardLabel: 'T7 · Snap Shroud',
+      boardSummary: 'Dual 45° spine snap-pin stub + mating dual twin-jaw XY-plane snap-clip coupon + 3.6 mm rear curb & boot coupon',
+      calibratesDesc: 'Physically verifies straight-on +X twin-jaw snap-clip retention feel and rear catch-curb registration before printing full 03 & 06.',
       miniAssembly: subParts,
       relatedParts: [
-        { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: '2× integral 45° mushroom bayonet pins' },
-        { id: 'upper_splash_hood', label: '06 · Full Inside-C Splash Shroud', why: '2× decoupled 45° keyhole pockets & rear boot lip' },
+        { id: 'cframe_drive_spine', label: '03 · C-Frame Drive Spine', why: '3× integral 45° snap-latch detent pins + 1× rear dowel' },
+        { id: 'upper_splash_hood', label: '06 · Straight-On Snap Splash Shroud', why: '3× through-boss XY-plane twin-jaw snap clips & rear boot lip' },
         { id: 'housing_sump_base', label: '01 · Waterproof Sump Base', why: '3.6 mm rear-deck catch curb & sloped sump-return drain ramp' }
       ]
     }
