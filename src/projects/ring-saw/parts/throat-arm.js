@@ -1497,16 +1497,172 @@ export function buildThroatArm(params, kin) {
       ? rawDnLoops
       : [];
 
+    // Custom Through-Cut Open Heart + Connected Center Banner with "NATSUKO" (all the way through 0..wSide!)
+    // - Top heart lobes & bottom heart V are wide open all the way through the 2.6 mm shield sidewall.
+    // - A solid 16.4 mm horizontal banner spans seamlessly across the heart waist (ZERO floating pieces!).
+    // - True-letterform "NATSUKO" (zero-island stencil bridges on A & O, mirrored in u so viewing the
+    //   outer -X shield face reads "NATSUKO" cleanly left-to-right!) is cut all the way through the banner.
+    const buildNatsukoHeartCutouts = () => {
+      const heartCY = 10.0;
+      const heartCZ = 211.0;
+      const heartScale = 2.35; // 75.2 mm wide x 68.0 mm tall
+      const banMidZ = heartCZ + 1.0;
+      const banHalfH = 8.2;    // 16.4 mm solid horizontal banner (2.9 mm solid border above & below letters)
+      const zBanTop = banMidZ + banHalfH;
+      const zBanBot = banMidZ - banHalfH;
+
+      // Parametric heart curve sampled CCW
+      const rawHeart = [];
+      const hSegs = 120;
+      for (let i = 0; i < hSegs; i++) {
+        const a = (i / hSegs) * Math.PI * 2;
+        const hx = 16 * Math.pow(Math.sin(a), 3);
+        const hy = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+        rawHeart.push({ x: heartCY + hx * heartScale, y: heartCZ + (hy + 2.5) * heartScale });
+      }
+      const heartCCW = ensureCCW2D(rawHeart);
+
+      const clipHalfPlane = (poly, keepFn, intersectFn) => {
+        const out = [];
+        for (let i = 0; i < poly.length; i++) {
+          const cur = poly[i];
+          const next = poly[(i + 1) % poly.length];
+          const cIn = keepFn(cur);
+          const nIn = keepFn(next);
+          if (cIn) out.push(cur);
+          if (cIn !== nIn) out.push(intersectFn(cur, next));
+        }
+        return ensureCCW2D(out);
+      };
+
+      const heartTopHole = clipHalfPlane(
+        heartCCW,
+        p => p.y >= zBanTop,
+        (a, b) => ({ x: a.x + ((zBanTop - a.y) / (b.y - a.y)) * (b.x - a.x), y: zBanTop })
+      );
+      const heartBotHole = clipHalfPlane(
+        heartCCW,
+        p => p.y <= zBanBot,
+        (a, b) => ({ x: a.x + ((zBanBot - a.y) / (b.y - a.y)) * (b.x - a.x), y: zBanBot })
+      );
+
+      // Zero-island true-letterform "NATSUKO" cut all the way through the solid center banner
+      // (mirrorX = true so looking at the outer -X face reads left-to-right!)
+      const str = 'NATSUKO';
+      const w = 6.6;
+      const h = 10.6;
+      const t = 1.75;
+      const charGap = 1.60;
+      const bridgeW = 1.35;
+      const chf = Math.min(t * 0.85, w * 0.22);
+      const yB1 = t;
+      const yM0 = 0.5 * (h - t);
+      const yM1 = 0.5 * (h + t);
+      const yT0 = h - t;
+      const xMidL = 0.5 * (w - t);
+      const xMidR = 0.5 * (w + t);
+      const xGapL = 0.5 * (w - bridgeW);
+      const xGapR = 0.5 * (w + bridgeW);
+      const totalW = str.length * w + (str.length - 1) * charGap;
+      let xCursor = -totalW * 0.5;
+      const y0 = -h * 0.5;
+      const textLoops = [];
+
+      const pushGlyph = (rawPts) => {
+        const pts = rawPts.map(([px, py]) => ({
+          x: heartCY - (xCursor + px), // mirrorX = true for -X viewer perspective (+Y = left, -Y = right)
+          y: banMidZ + (y0 + py)
+        }));
+        const ccw = ensureCCW2D(pts);
+        if (ccw && ccw.length >= 3) textLoops.push(ccw);
+      };
+
+      for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (ch === 'N') {
+          const dx = Math.max(0.5, w - 2 * t);
+          const dOff = Math.min(h * 0.42, t * Math.hypot(1, h / dx) * 0.88);
+          pushGlyph([
+            [0, 0], [t, 0], [t, h - dOff], [w - t, 0], [w, 0],
+            [w, h], [w - t, h], [w - t, dOff], [t, h], [0, h]
+          ]);
+        } else if (ch === 'A') {
+          const aChf = Math.min(chf * 1.15, xGapL - t - 0.1);
+          const yBar0 = h * 0.30;
+          const yBar1 = yBar0 + t;
+          pushGlyph([
+            [0, 0], [t, 0], [t, yBar0], [xGapL, yBar0], [xGapL, yBar1],
+            [t, yBar1], [t, yT0 - aChf * 0.35], [t + aChf * 0.35, yT0],
+            [xGapL, yT0], [xGapL, h], [aChf, h], [0, h - aChf]
+          ]);
+          pushGlyph([
+            [w - t, 0], [w, 0], [w, h - aChf], [w - aChf, h], [xGapR, h],
+            [xGapR, yT0], [w - t - aChf * 0.35, yT0], [w - t, yT0 - aChf * 0.35],
+            [w - t, yBar1], [xGapR, yBar1], [xGapR, yBar0], [w - t, yBar0]
+          ]);
+        } else if (ch === 'T') {
+          pushGlyph([
+            [xMidL, 0], [xMidR, 0], [xMidR, yT0], [w, yT0],
+            [w, h], [0, h], [0, yT0], [xMidL, yT0]
+          ]);
+        } else if (ch === 'S') {
+          pushGlyph([
+            [chf, 0], [w - chf, 0], [w, chf], [w, yM1 - chf * 0.6], [w - chf * 0.6, yM1],
+            [t, yM1], [t, yT0], [w, yT0], [w, h],
+            [chf, h], [0, h - chf], [0, yM0 + chf * 0.6], [chf * 0.6, yM0],
+            [w - t, yM0], [w - t, yB1], [0, yB1], [0, 0]
+          ]);
+        } else if (ch === 'U') {
+          pushGlyph([
+            [chf, 0], [w - chf, 0], [w, chf], [w, h],
+            [w - t, h], [w - t, yB1 + chf * 0.4], [w - t - chf * 0.4, yB1],
+            [t + chf * 0.4, yB1], [t, yB1 + chf * 0.4], [t, h], [0, h], [0, chf]
+          ]);
+        } else if (ch === 'K') {
+          const yMid = 0.5 * h;
+          const xK = t + t * 0.35;
+          pushGlyph([
+            [0, 0], [t, 0], [t, yMid - t * 0.35],
+            [w - t * 1.15, 0], [w, 0], [w, t * 0.75],
+            [xK + t * 0.45, yMid],
+            [w, h - t * 0.75], [w, h], [w - t * 1.15, h],
+            [t, yMid + t * 0.35], [t, h], [0, h]
+          ]);
+        } else if (ch === 'O') {
+          pushGlyph([
+            [chf, 0], [xGapL, 0], [xGapL, yB1], [t + chf * 0.4, yB1], [t, yB1 + chf * 0.4],
+            [t, yT0 - chf * 0.4], [t + chf * 0.4, yT0], [xGapL, yT0], [xGapL, h],
+            [chf, h], [0, h - chf], [0, chf]
+          ]);
+          pushGlyph([
+            [xGapR, 0], [w - chf, 0], [w, chf], [w, h - chf], [w - chf, h],
+            [xGapR, h], [xGapR, yT0], [w - t - chf * 0.4, yT0], [w - t, yT0 - chf * 0.4],
+            [w - t, yB1 + chf * 0.4], [w - t - chf * 0.4, yB1], [xGapR, yB1]
+          ]);
+        }
+        xCursor += w + charGap;
+      }
+
+      const candidateHoles = [heartTopHole, heartBotHole, ...textLoops].filter(lp => lp && lp.length >= 3);
+      return textLoopsFitSafely(candidateHoles, midCavityPoly, 3.0, [pDriveCollarSlot], 3.0, [], 0, true, 0)
+        ? candidateHoles
+        : [];
+    };
+    const heartThroughHoles = buildNatsukoHeartCutouts();
+
     // ---- 100% SUPPORT-FREE WATERTIGHT Z-STACK (w = 0 on -X outer face -> wSpineRight flush at spineInnerX!) ----
 
-    // Layer 0 [0 .. wSide]: Solid Full-C -X left sidewall w/ P_drive vertical stadium pass-through slot!
-    mb.addTriangulatedZ(sideWallPoly, [pDriveCollarSlot, ...dnLoops], 0, false);
+    // Layer 0 [0 .. wSide]: Solid Full-C -X left sidewall w/ P_drive pass-through slot & Heart + NATSUKO cutouts!
+    mb.addTriangulatedZ(sideWallPoly, [pDriveCollarSlot, ...heartThroughHoles, ...dnLoops], 0, false);
     if (dnLoops.length > 0) {
       addEngravedStencilPockets(mb, dnLoops, 0, 0.55, false);
     }
     mb.addWallLoop(sideWallPoly, 0, wSide, false);
     mb.addWallLoop(pDriveCollarSlot, 0, wSide, true);
-    mb.addTriangulatedZ(midCavityPoly, [pDriveCollarSlot], wSide, true);
+    for (let i = 0; i < heartThroughHoles.length; i++) {
+      mb.addWallLoop(heartThroughHoles[i], 0, wSide, true);
+    }
+    mb.addTriangulatedZ(midCavityPoly, [pDriveCollarSlot, ...heartThroughHoles], wSide, true);
 
     // Full Inside-C Splash Liner (independent rib running uninterrupted from wSide -> wSpineRight!)
     mb.addWallLoop(innerCLinerPoly, wSide, wSpineRight, false);

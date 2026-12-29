@@ -2658,9 +2658,10 @@ export function computeSawKinematics(rawParams) {
   const shroudBootBotZ = tableBottomZ + 0.5;
   const isP5Oversize = p5BeltFlangeR > idlerBeltFlangeR + 0.05;
   const shroudKnobSeatedSafeInZ = (cframeTopZ + 1.0 + 7.9) - shroudWallT; // Clears 05_tensioner_knob flare seated (+0.85 mm in X)
-  const shroudP5InZ = isP5Oversize
+  const tempShroudTopLiftMm = 10.0; // TEMPORARY: +1 cm taller splash shroud top for unshortened primary GT2 belt
+  const shroudP5InZ = (isP5Oversize
     ? Math.min(shroudKnobSeatedSafeInZ, p5Max.z + p5BeltFlangeR + primaryBeltT + 1.8)
-    : Math.min(cframeTopZ - shroudWallT - 0.6, p5Max.z + idlerBeltFlangeR + primaryBeltT + 2.4);
+    : Math.min(cframeTopZ - shroudWallT - 0.6, p5Max.z + idlerBeltFlangeR + primaryBeltT + 2.4)) + tempShroudTopLiftMm;
   const shroudP5OutZ = shroudP5InZ + shroudWallT;
   const shroudDropZ = 6.0; // Crisp 6.0 mm slide-down bayonet lock stroke!
   const bayonetNeckR = 3.0;
