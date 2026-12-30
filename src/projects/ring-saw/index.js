@@ -56,6 +56,25 @@ export const ringSawProject = {
     defaultInspectPartId: 'housing_sump_base'
   },
 
+  // Explicit part -> parameter links for selection highlighting (see
+  // src/cad/part-param-links.js). Parts not listed fall back to inference.
+  partParams: {
+    housing_sump_base: ['sumpWidth', 'sumpDepth', 'sumpWaterDepth', 'wallThickness', 'mortiseClearance', 'dovetailClearance'],
+    rear_chassis_base: ['sumpWidth', 'sumpDepth', 'sumpWaterDepth', 'wallThickness', 'mortiseClearance', 'dovetailClearance', 'printerPreset'],
+    cframe_drive_spine: ['throatPreset', 'bladeOD', 'driveWheelOD', 'idlerWheelOD', 'p6IdlerOD', 'p5IdlerOD', 'mortiseClearance', 'bearingFitClearance', 'bearingSnapPreset'],
+    cframe_left_bridge: ['throatPreset', 'driveWheelOD', 'idlerWheelOD', 'p6IdlerOD', 'p5IdlerOD', 'mortiseClearance', 'bearingFitClearance'],
+    ref_diamond_blade: ['bladePreset', 'bladeOD', 'bladeThickness', 'bladeRadialHeight', 'sumpWaterDepth'],
+    belt_safety_cover: ['includeBeltCover', 'primaryBeltThick', 'gt2ToothClearance'],
+    upper_splash_hood: ['includeSplashHood', 'sumpWaterDepth'],
+    upper_stabilizer_foot: ['includeUpperStabilizer', 'stabilizerHeightMm', 'bearingFitClearance'],
+    removable_worktable: ['tableWidth', 'tableDepth', 'tableThickness', 'includeUpperStabilizer'],
+    psu_backpack_housing: ['includeElectronicsBay', 'acEntryStyle', 'psuLength', 'psuWidth', 'psuHeight'],
+    pwm_control_pod: ['includeElectronicsBay', 'pwmLength', 'pwmWidth', 'pwmHeight'],
+    driven_gt2_pulley: ['drivenPulleyTeeth', 'motorPulleyOrientation', 'bearingFitClearance', 'gt2ToothClearance', 'gt2ToothDepth'],
+    primary_belt_drive_pulley: ['driveWheelOD', 'throatPreset', 'primaryBeltThick', 'bearingFitClearance'],
+    ref_motor_775: ['motorPreset', 'motorPulleyOrientation', 'drivenPulleyTeeth', 'motorPulleyTeeth']
+  },
+
   controls: [
     {
       title: 'Hardware & Printer Presets',

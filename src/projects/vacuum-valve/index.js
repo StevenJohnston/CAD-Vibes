@@ -48,6 +48,20 @@ export const vacuumValveProject = {
     defaultInspectPartId: 'vac_base'
   },
 
+  // Explicit part -> parameter links for selection highlighting (see
+  // src/cad/part-param-links.js). Parts not listed fall back to inference.
+  partParams: {
+    vac_base: ['pumpPreset', 'flangeDiameter', 'flangeThickness', 'stemDiameter', 'threadPitch', 'stemHeight', 'includeAirChannels', 'threadClearance'],
+    vac_gasket_inner: ['gasketThickness', 'gasketCount'],
+    vac_gasket_outer: ['gasketThickness', 'gasketCount', 'rimHeight'],
+    vac_washer: ['washerThickness', 'includeSlipWasher'],
+    vac_nut: ['nutDiameter', 'nutHeight', 'rimHeight', 'threadClearance'],
+    vac_valve: ['valveDiscThickness', 'includeValveRetainingLip'],
+    vac_pump_gasket: ['includePumpAdapter', 'hoseBarbOD', 'filmThickness'],
+    vac_pump_adapter: ['includePumpAdapter', 'hoseBarbOD', 'pumpPreset'],
+    vac_hole_template: ['includeHoleTemplate', 'flangeDiameter']
+  },
+
   controls: [
     {
       title: 'Pump & Printer',

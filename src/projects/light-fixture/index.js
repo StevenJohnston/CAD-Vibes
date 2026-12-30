@@ -48,6 +48,16 @@ export const lightFixtureProject = {
     defaultInspectPartId: 'lf_body'
   },
 
+  // Explicit part -> parameter links for selection highlighting (see
+  // src/cad/part-param-links.js). Parts not listed fall back to inference.
+  partParams: {
+    lf_body: ['buildMode', 'bodyDiameter', 'bodyHeight', 'screwCount', 'screwHoleDiameter', 'screwHeight', 'screwDepth'],
+    lf_tube: ['buildMode', 'tubeDiameter', 'tubeHeight', 'tubeLength'],
+    lf_bulb: ['bulbDiameter', 'bulbLength', 'threadPitch', 'threadClearance'],
+    lf_screws: ['showScrews', 'screwCount', 'screwHoleDiameter', 'screwHeight', 'screwDepth', 'screwProtrusion'],
+    lf_wall: ['showWall', 'tubeLength']
+  },
+
   controls: [
     {
       title: 'Print Style & Printer',

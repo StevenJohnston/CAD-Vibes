@@ -30,6 +30,7 @@ import {
   getExportSettingsReport
 } from './cad/export-meta.js';
 import { buildSpecTagPart } from './cad/spec-tag.js';
+import { resolveParamKeysForParts } from './cad/part-param-links.js';
 
 // =========================================================================
 // Accent Styles & Hidden-Project Persistence
@@ -235,6 +236,12 @@ function getResolvedPartColor(part) {
 const presetSelectMap = new Map();
 const sliderInputMap = new Map();
 const toggleInputMap = new Map();
+// Part-selection parameter highlighting (see src/cad/part-param-links.js):
+// effective control key -> { el, section } DOM refs retained at mount time,
+// plus every mounted control section so section highlights can be cleared.
+const paramHighlightEls = new Map();
+const paramHighlightSections = new Set();
+const highlightedParamKeys = new Set();
 
 function isProjectHidden(project) {
   if (!project) return false;
@@ -1689,10 +1696,14 @@ function mountProjectControls(project) {
   presetSelectMap.clear();
   sliderInputMap.clear();
   toggleInputMap.clear();
+  paramHighlightEls.clear();
+  paramHighlightSections.clear();
+  highlightedParamKeys.clear();
 
   (project.controls || []).forEach(group => {
     const section = document.createElement('section');
     section.className = 'space-y-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3';
+    paramHighlightSections.add(section);
 
     // Header row
     const headerRow = document.createElement('div');
@@ -1748,6 +1759,7 @@ function mountProjectControls(project) {
       }
       section.appendChild(wrap);
       presetSelectMap.set(preset.paramKey, select);
+      paramHighlightEls.set(preset.paramKey || preset.key, { el: wrap, section });
     });
 
     // Range Sliders
@@ -1786,6 +1798,7 @@ function mountProjectControls(project) {
         wrap.append(row, input);
         slidersWrap.appendChild(wrap);
         sliderInputMap.set(spec.key, { input, valEl, spec });
+        paramHighlightEls.set(spec.key, { el: wrap, section });
       });
       section.appendChild(slidersWrap);
     }
@@ -1827,12 +1840,75 @@ function mountProjectControls(project) {
         labelEl.append(input, txt);
         grid.appendChild(labelEl);
         toggleInputMap.set(toggle.key, input);
+        paramHighlightEls.set(toggle.key, { el: labelEl, section });
       });
       section.appendChild(grid);
     }
 
     els.dynamicControlsRoot.appendChild(section);
   });
+}
+
+// =========================================================================
+// Part-Selection Parameter Highlighting
+// =========================================================================
+function findPartForHighlight(partId) {
+  if (!partId || !assembly) return null;
+  return assembly.parts?.find(p => p.id === partId)
+    || assembly.gauge?.parts?.find(p => p.id === partId)
+    || (typeof getActiveGaugePart === 'function'
+      ? getActiveGaugePart()?.meta?.miniAssembly?.find(p => p.id === partId)
+      : null)
+    || null;
+}
+
+function getSelectedPartsForHighlight() {
+  if (!activeProject || !assembly) return [];
+  let ids = [];
+  if (currentMode === 'part') {
+    if (isCustomPlateActive()) {
+      ids = customPlateFocusIds.length > 0
+        ? customPlateFocusIds
+        : inspectPartItems.map(it => it.id);
+    } else {
+      ids = inspectPartId ? [inspectPartId] : [];
+    }
+  } else if (currentMode === 'gauge') {
+    ids = (typeof isKitMiniAssemblyActive === 'function' && isKitMiniAssemblyActive())
+      ? selectedKitSubPartIds
+      : selectedGaugePartIds;
+  } else {
+    ids = selectedPartIds;
+  }
+  return ids.map(findPartForHighlight).filter(Boolean);
+}
+
+function applyParamHighlights(keys) {
+  const wanted = new Set(keys);
+  highlightedParamKeys.clear();
+  for (const key of wanted) highlightedParamKeys.add(key);
+
+  const highlightedSections = new Set();
+  for (const [key, { el, section }] of paramHighlightEls) {
+    el.classList.toggle('param-highlight', wanted.has(key));
+    if (wanted.has(key)) highlightedSections.add(section);
+  }
+  for (const section of paramHighlightSections) {
+    section.classList.toggle('param-highlight', highlightedSections.has(section));
+  }
+}
+
+function syncParamHighlights() {
+  if (!activeProject || !assembly || paramHighlightEls.size === 0) {
+    applyParamHighlights([]);
+    return;
+  }
+  const parts = getSelectedPartsForHighlight();
+  if (parts.length === 0) {
+    applyParamHighlights([]);
+    return;
+  }
+  applyParamHighlights(resolveParamKeysForParts(activeProject, parts));
 }
 
 function syncControlsFromParams() {
@@ -1882,6 +1958,12 @@ function clearActiveProject() {
   els.btnCopyProjectLink?.classList.add('hidden');
   els.hudMetricsBar.innerHTML = '';
   els.dynamicControlsRoot.innerHTML = '';
+  presetSelectMap.clear();
+  sliderInputMap.clear();
+  toggleInputMap.clear();
+  paramHighlightEls.clear();
+  paramHighlightSections.clear();
+  highlightedParamKeys.clear();
   els.printablePartsList.innerHTML = '';
   els.hardwareBomList.innerHTML = '';
   els.emptyWorkspace.classList.remove('hidden');
@@ -2064,6 +2146,7 @@ function rebuildAssembly(refitCamera = false) {
   const validPartIds = new Set(assembly.parts.map(p => p.id));
   selectedPartIds = selectedPartIds.filter(id => validPartIds.has(id));
   recomputeCustomPlate();
+  syncParamHighlights();
   if (currentMode === 'part') {
     viewport.setSelectedParts(isCustomPlateActive() ? customPlateFocusIds : (inspectPartId ? [inspectPartId] : []));
   } else if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') {
@@ -2393,6 +2476,7 @@ function updateGaugeControls() {
     : (hasTests ? `All Gauges & Tests (.zip)` : 'All Boards (.zip)');
 
   updateKitMiniAppControls();
+  syncParamHighlights();
 }
 
 function syncInspectPartDropdown() {
@@ -2808,6 +2892,7 @@ function updateInfoBanner(part, { keepSelectionList = false } = {}) {
 }
 
 function updateSelectionInfoBanner() {
+  syncParamHighlights();
   if (!assembly) {
     updateInfoBanner(null);
     return;
@@ -3192,6 +3277,7 @@ function setMode(mode, refitCamera = true) {
   updatePieceOverridesUI();
   syncPartSearchUI();
   markPartsBomDirty();
+  syncParamHighlights();
   renderCurrentView(refitCamera, {
     animateGuideCamera: false,
     skipGuideCameraFit: mode === 'guide'

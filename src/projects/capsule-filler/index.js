@@ -59,6 +59,20 @@ export const capsuleFillerProject = {
     defaultInspectPartId: 'body_plate'
   },
 
+  // Explicit part -> parameter links for selection highlighting (see
+  // src/cad/part-param-links.js). Parts not listed fall back to inference.
+  partParams: {
+    body_plate: ['capsuleSize', 'bodyClearance', 'bodyHeightTrim', 'slideClearance', 'boltClearance'],
+    cap_plate: ['capsuleSize', 'capClearance', 'slideClearance', 'boltClearance'],
+    middle_plate: ['capsuleSize', 'slideClearance', 'boltClearance', 'gaugeIncludeMiddleTest'],
+    powder_guard: ['includePowderGuard'],
+    alignment_tray: ['includeAlignmentTray'],
+    tamper_tool: ['includeTamper'],
+    powder_spreader: ['includeSpreader'],
+    gauge_capsule_matrix: ['gaugePreset', 'gaugeTolMin', 'gaugeTolStep', 'gaugeStepCount', 'gaugeIncludeMiddleTest', 'capsuleSize'],
+    gauge_hardware_slide: ['slideClearance', 'boltClearance', 'fastenerMode', 'boltHeadType']
+  },
+
   controls: [
     {
       title: 'Capsule Size & Printer',
