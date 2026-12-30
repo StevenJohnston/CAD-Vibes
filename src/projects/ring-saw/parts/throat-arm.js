@@ -121,12 +121,14 @@ export function buildThroatArm(params, kin) {
     const zP2Bot = kin.sumpCradle.zSeat;
     const yP1Front = p1.y - rBossIdler;
     const zP1Top = Math.min(kin.pinchLow.bottomZ - 2.0, p1.z + rBossIdler);
-    // Extend rear-reaching anti-rotation stabilizer guide track cleanly by 6.8 mm past slot ends (clears 15 mm key!)
-    const stabTrackExt = 6.8;
-    const stabGuideMinY = ph.slotMinY - ph.tanY * stabTrackExt;
-    const stabGuideMinZ = ph.slotMinZ - ph.tanZ * stabTrackExt;
-    const stabGuideMaxY = ph.slotMaxY + ph.tanY * stabTrackExt;
-    const stabGuideMaxZ = ph.slotMaxZ + ph.tanZ * stabTrackExt;
+    // Fixed compact stabilizer anti-rotation socket on 03 (12×8 mm stadium tangent to inner C-arch — ZERO hanging slot!)
+    const stabSockHalfSpan = 2.0; // ±2.0 mm center-to-center + Ø8.0 mm ends = 12.0 × 8.0 mm stadium!
+    const stabSockCos = Math.cos(ph.mountAxisAng || 0);
+    const stabSockSin = Math.sin(ph.mountAxisAng || 0);
+    const stabGuideMinY = ph.clampY - stabSockCos * stabSockHalfSpan;
+    const stabGuideMinZ = ph.clampZ - stabSockSin * stabSockHalfSpan;
+    const stabGuideMaxY = ph.clampY + stabSockCos * stabSockHalfSpan;
+    const stabGuideMaxZ = ph.clampZ + stabSockSin * stabSockHalfSpan;
 
     // Compact P6 nose — ZERO front stabilizer overhang! Pulls spine nose ~45 mm rearward behind cutting edge!
     const yP6Front = p6.y - rBossP6;
@@ -199,32 +201,36 @@ export function buildThroatArm(params, kin) {
     const zUpperThroatCorner = Math.max(kin.tableTopZ + 18.0, kin.bladeCenterZ + Math.sin((22 * Math.PI) / 180) * rInnerArchSpine);
     const zLowerThroatRoot = Math.min(zMouthBot - 10.0, kin.tableBottomZ - 11.0);
 
-    // Slim compact inner-arch stabilizer track boss (tucked closely near P6/19c — minimal throat intrusion!)
+    // Minimal high-tucked fixed stabilizer boss on 03's inner C-mouth (no long hanging slot — wide-open ring throat!)
     const stabInnerBossPts = [];
     if (kin.hasUpperStabilizer) {
-      const padPerp = 8.4; // 4.0 mm guide slot half-width + 4.4 mm solid ABS-GF cheek wall on both sides
-      const padEnd = 7.6;  // 4.0 mm slot end radius + 3.6 mm solid bottom wall
-      const pFrontBot = {
-        x: stabGuideMinY - padEnd * ph.tanY - padPerp * ph.cos,
-        y: stabGuideMinZ - padEnd * ph.tanZ - padPerp * ph.sin,
-        r: 7
+      const mRadY = Math.cos(ph.mountRad);
+      const mRadZ = Math.sin(ph.mountRad);
+      const mTanY = Math.cos(ph.mountAxisAng);
+      const mTanZ = Math.sin(ph.mountAxisAng);
+      const padTan = 9.8; // 6.0 mm stadium half-length + 3.8 mm solid ABS-GF end walls
+      const padRad = 7.8; // 4.0 mm stadium half-width + 3.8 mm solid ABS-GF inner rim -> bottom at Z ≈ 169 mm!
+      const pFront = {
+        x: ph.clampY - padTan * mTanY - padRad * mRadY,
+        y: ph.clampZ - padTan * mTanZ - padRad * mRadZ,
+        r: 6
       };
-      const pRearBot = {
-        x: stabGuideMinY - padEnd * ph.tanY + padPerp * ph.cos,
-        y: stabGuideMinZ - padEnd * ph.tanZ + padPerp * ph.sin,
-        r: 7
+      const pRear = {
+        x: ph.clampY + padTan * mTanY - padRad * mRadY,
+        y: ph.clampZ + padTan * mTanZ - padRad * mRadZ,
+        r: 6
       };
-      const pRearTop = {
-        x: stabGuideMaxY + 2.0 * ph.tanY + padPerp * ph.cos,
-        y: stabGuideMaxZ + 2.0 * ph.tanZ + padPerp * ph.sin,
+      const pJoin = {
+        x: ph.clampY + (padTan + 4.5) * mTanY + 4.5 * mRadY,
+        y: ph.clampZ + (padTan + 4.5) * mTanZ + 4.5 * mRadZ,
         r: 10
       };
-      stabInnerBossPts.push(pFrontBot, pRearBot, pRearTop);
+      stabInnerBossPts.push(pFront, pRear, pJoin);
     }
 
-    // Smooth upper inner-mouth arc from stabilizer boss / P6 clockwise to rear throat (backing 19c cleanly!)
+    // Smooth upper inner-mouth arc from fixed stabilizer boss / P6 clockwise to rear throat (backing 19c cleanly!)
     const upperInnerArcPts = [];
-    const upperArcDegs = kin.hasUpperStabilizer ? [76, 56, 36] : [102, 80, 56, 36];
+    const upperArcDegs = kin.hasUpperStabilizer ? [92, 74, 56, 36] : [108, 84, 58, 36];
     for (const deg of upperArcDegs) {
       const a = (deg * Math.PI) / 180;
       const py = Math.cos(a) * rInnerArchSpine;
@@ -235,13 +241,40 @@ export function buildThroatArm(params, kin) {
     }
 
     // Smooth lower inner-mouth arc from rear throat clockwise back to P1 nose (backing 19a cleanly — zero G4/G1 bumps!)
+    // Restored flat-but-dipping structural sump bridge (the original G4 / mid-dip / G1 lower jaw shape, now WITHOUT any
+    // V-roller slots!): solid shoulders at -46° / -134° on the 62.3 mm orbit joined by a gently dipping flat ceiling that
+    // closes the bottom of the C-mouth so the frame reads as a stiff arch instead of a thin open "C".
     const lowerInnerArcPts = [];
-    for (const deg of [-32, -58, -88, -116]) {
-      const a = (deg * Math.PI) / 180;
-      const py = Math.cos(a) * rInnerArchSpine;
-      const pz = kin.bladeCenterZ + Math.sin(a) * rInnerArchSpine;
-      if (py < yInnerSpine - 4.0 && py > p1.y + 18.0) {
-        lowerInnerArcPts.push({ x: py, y: pz, r: 16 });
+    {
+      const rBridgeOrbit = rInnerArchSpine - 4.25;   // 62.35 mm (same orbit the old G1/G4 stations used)
+      const rBridgeBoss = 13.0;
+      const gA = (-46 * Math.PI) / 180;
+      const gB = (-134 * Math.PI) / 180;
+      const g4y = Math.cos(gA) * rBridgeOrbit;
+      const g4z = kin.bladeCenterZ + Math.sin(gA) * rBridgeOrbit;
+      const g1y = Math.cos(gB) * rBridgeOrbit;
+      const g1z = kin.bladeCenterZ + Math.sin(gB) * rBridgeOrbit;
+      const zG4Top = g4z + rBridgeBoss;
+      const zG1Top = g1z + rBridgeBoss;
+      const yBridgeMid = 0.5 * (g1y + g4y);
+      const zBridgeCeil = Math.min(zG1Top, zG4Top) - 2.0;
+      if (g4y + rBridgeBoss < yInnerSpine - 2.0 && g1y - rBridgeBoss > p1.y + 10.0) {
+        lowerInnerArcPts.push(
+          { x: g4y + rBridgeBoss, y: zG4Top, r: 12 },
+          { x: g4y - rBridgeBoss, y: zG4Top, r: 12 },
+          { x: yBridgeMid, y: zBridgeCeil, r: 22 },
+          { x: g1y + rBridgeBoss, y: zG1Top, r: 12 },
+          { x: g1y - rBridgeBoss, y: zG1Top, r: 12 }
+        );
+      } else {
+        for (const deg of [-32, -58, -88, -116]) {
+          const a = (deg * Math.PI) / 180;
+          const py = Math.cos(a) * rInnerArchSpine;
+          const pz = kin.bladeCenterZ + Math.sin(a) * rInnerArchSpine;
+          if (py < yInnerSpine - 4.0 && py > p1.y + 18.0) {
+            lowerInnerArcPts.push({ x: py, y: pz, r: 16 });
+          }
+        }
       }
     }
 
@@ -443,11 +476,11 @@ export function buildThroatArm(params, kin) {
     const vGuideBores = [];
     const vGuideCaptiveSlots = [];
 
-    // 2c. Blade-tangent M4 through-slot (w = wCore0..thick, 100% flat +X clamping face for yellow 15c knob!)
-    //     + inner 8.0 mm anti-rotation guide channel (-X, w = 0..wCore0, prints straight UP -> ZERO overhangs!)
-    //       engaging the one-piece sculpted upper stabilizer's integral guide key!
+    // 2c. Fixed M4 through-bore (w = wCore0..thick, 100% flat +X clamping face for yellow 15c knob!)
+    //     + compact fixed 12.0 × 8.0 mm anti-rotation stadium socket (-X, w = 0..wCore0, prints straight UP -> ZERO overhangs!)
+    //       engaging ANY swappable fixed-height 15_upper_stabilizer_*.stl arm!
     const stabBoltSlot = kin.hasUpperStabilizer
-      ? makeSlot2D(ph.slotMinY, ph.slotMinZ, ph.slotMaxY, ph.slotMaxZ, kin.m4HoleR * 2, 8)
+      ? makeCircle2D(ph.clampY, ph.clampZ, kin.m4HoleR, 24)
       : null;
     const stabGuideTrack = kin.hasUpperStabilizer
       ? makeSlot2D(
@@ -455,6 +488,16 @@ export function buildThroatArm(params, kin) {
           stabGuideMaxY, stabGuideMaxZ,
           8.0, 10
         )
+      : null;
+
+    // 2d. Front-side universal vertical M4 accessory slot on +X outside face (w = wCore0..thick)
+    //     + flush 7.35 × 4.2 mm anti-rotation M4 hex-head/SHCS/nut channel on -X (w = 0..wCore0, prints straight UP -> ZERO overhangs!)
+    const fa = kin.frontAccessorySlot;
+    const frontAccSlotPoly = (fa && fa.enabled)
+      ? makeSlot2D(fa.y, fa.zBot, fa.y, fa.zTop, fa.slotW, 10)
+      : null;
+    const frontAccTrackPoly = (fa && fa.enabled)
+      ? makeSlot2D(fa.y, fa.zBot - 1.2, fa.y, fa.zTop + 1.2, fa.trackW, 10)
       : null;
 
     // 3. High-and-dry 775 DC Motor Mount (recessed wide body pocket on inner -X side,
@@ -510,9 +553,9 @@ export function buildThroatArm(params, kin) {
 
     // All double-shear axle bolt heads (P1–P4, P6–P8, G1–G4, & belt guide rails L1–L3/U1–U2) seat captive anti-rotation
     // at wCore0 (4.2 mm wall) so unified M4×30 bolts reach cleanly through the Left Bridge into socket-accessible Nyloc nuts!
-    const innerGuideHolesL0 = [...vGuideBores, ...railBores, ...(stabGuideTrack ? [stabGuideTrack] : [])];
-    const midGuideHoles = [...vGuideCaptiveSlots, ...railHexes, ...(stabBoltSlot ? [stabBoltSlot] : [])];
-    const outerGuideHoles = [...vGuideCaptiveSlots, ...railHexes, ...(stabBoltSlot ? [stabBoltSlot] : [])];
+    const innerGuideHolesL0 = [...vGuideBores, ...railBores, ...(stabGuideTrack ? [stabGuideTrack] : []), ...(frontAccTrackPoly ? [frontAccTrackPoly] : [])];
+    const midGuideHoles = [...vGuideCaptiveSlots, ...railHexes, ...(stabBoltSlot ? [stabBoltSlot] : []), ...(frontAccSlotPoly ? [frontAccSlotPoly] : [])];
+    const outerGuideHoles = [...vGuideCaptiveSlots, ...railHexes, ...(stabBoltSlot ? [stabBoltSlot] : []), ...(frontAccSlotPoly ? [frontAccSlotPoly] : [])];
 
     // Note: P_drive bore is emitted independently below, so h0..h4 contain all OTHER through/stepped holes!
     const h0Rec = [...idlerBores, ...innerGuideHolesL0, motorBodyRecess, tensSlotRect, gt2FlangeRecessRect, gt2NutWindow, ...coverHexes, ...mortiseHoles];
@@ -619,6 +662,9 @@ export function buildThroatArm(params, kin) {
     if (stabGuideTrack && stabBoltSlot) {
       mb.addTriangulatedZ(stabGuideTrack, [stabBoltSlot], wCore0, false);
     }
+    if (frontAccTrackPoly && frontAccSlotPoly) {
+      mb.addTriangulatedZ(frontAccTrackPoly, [frontAccSlotPoly], wCore0, false);
+    }
     idlerHexes.forEach((hex, i) => {
       mb.addTriangulatedZ(hex, [idlerBores[i]], wCore0, true);
     });
@@ -701,7 +747,7 @@ export function buildThroatArm(params, kin) {
         rotation: SIDE_PROFILE_NEG
       },
       explodedOffset: [32, 0, 22],
-      printOrientationNote: 'ABS-GF — Red (41200). Pre-oriented FLAT on its outer right flange (Z=0, 4–5 walls, 35–40% gyroid, hardened nozzle, ZERO supports!). Open-visibility unified spine with compact 124° P6 nose (-45 mm forward hang), P9 crown idler, wide-open inner C-mouth, rear-reaching stabilizer track, 3× 45° snap-latch pins + 1× rear alignment dowel, 4× curved arch keys, AND 100% drop-in compatibility with frozen 01b_rear_chassis_base.stl!'
+      printOrientationNote: 'ABS-GF — Red (41200). Pre-oriented FLAT on its outer right flange (Z=0, 4–5 walls, 35–40% gyroid, hardened nozzle, ZERO supports!). Low-profile open-visibility unified spine (GT2-1140mm, compact 132° P6 nose, wide-open inner C-mouth, compact high-tucked fixed -X stabilizer socket, 4× identical 45° snap-latch pins, 4× curved arch keys, AND 100% drop-in compatibility with frozen 01b_rear_chassis_base.stl!)'
     }));
 
     // =========================================================================
@@ -1369,7 +1415,7 @@ export function buildThroatArm(params, kin) {
       rearCornerInArc.push({ x: rearCornerSt.y + Math.cos(a) * rRearCornerIn, y: rearCornerSt.z + Math.sin(a) * rRearCornerIn });
     }
 
-    // Rear lower overlap boot + compact blind tapered alignment dowel boss (Pin #4, bRearLow!)
+    // Rear lower overlap boot + matching 4th twin-jaw snap-clip boss (Pin #4, bRearLow — identical to Pins #1–#3!)
     const yBootIn = Math.max(yRearIn, sh.bootInY);
     const yBootOut = yBootIn + wallT;
     const zBootStep = sh.bootStepZ;
@@ -1377,9 +1423,25 @@ export function buildThroatArm(params, kin) {
     const hasBootStep = (yBootIn > yRearIn + 0.5);
 
     const rearLowerOutPts = [];
+    const rearIsSnap = !!(bRearLow && bRearLow.type !== 'dowel');
     const dwPad = dw.socketR + 2.2;
-    const yPin4In = bRearLow ? Math.min(yRearIn, bRearLow.y - dw.socketR - 1.8) : yRearIn;
-    if (bRearLow) {
+    const yPin4In = bRearLow
+      ? (rearIsSnap ? Math.min(yRearIn, bRearLow.y - clipBossN) : Math.min(yRearIn, bRearLow.y - dw.socketR - 1.8))
+      : yRearIn;
+    if (bRearLow && rearIsSnap) {
+      const yEarOut = Math.max(yBootOut, bRearLow.y + clipBossN);
+      const zEarTop = bRearLow.z + clipBossBack;
+      const zEarBot = bRearLow.z - clipBossFwd;
+      const zEarTopBlend = Math.min(rearCornerSt.z - 2.0, zEarTop + 5.5);
+      const zEarBotBlend = Math.max(zBootBot + 6.5, zEarBot - 4.5);
+      rearLowerOutPts.push(
+        { x: yRearOut, y: zEarTopBlend, r: 4.0 },
+        { x: yEarOut,  y: zEarTop,      r: 3.5 },
+        { x: yEarOut,  y: zEarBot,      r: 3.5 },
+        ...(yEarOut > yBootOut + 0.5 ? [{ x: yBootOut, y: zEarBotBlend, r: 3.5 }] : []),
+        { x: yBootOut, y: zBootBot,     r: 0 }
+      );
+    } else if (bRearLow) {
       const yEarOut = Math.max(yBootOut, bRearLow.y + dwPad);
       const zEarTop = Math.min(kin.gt2Tensioner.recessZMin - 1.8, bRearLow.z + dwPad + 1.0);
       const zEarBot = Math.max(zBootBot + 2.5, bRearLow.z - dwPad - 1.0);
@@ -1401,22 +1463,39 @@ export function buildThroatArm(params, kin) {
     }
 
     const rearPinInRelief = bRearLow && (yPin4In < yRearIn - 0.35);
-    const rearTailIn = rearPinInRelief
+    const rearTailIn = (rearPinInRelief && rearIsSnap)
       ? [
-          { x: yRearIn, y: Math.min(kin.gt2Tensioner.recessZMin - 1.5, bRearLow.z + dwPad + 2.0) },
-          { x: yPin4In, y: bRearLow.z + dwPad * 0.7 },
-          { x: yPin4In, y: bRearLow.z - dwPad * 0.7 },
-          { x: yPin4In, y: zBootStep },
-          { x: yBootIn, y: zBootStep },
-          { x: yBootIn, y: zBootBot }
+          { x: yRearIn, y: Math.min(rearCornerSt.z - 2.0, bRearLow.z + clipBossBack + 3.5) },
+          { x: yPin4In, y: bRearLow.z + clipBossBack },
+          { x: yPin4In, y: bRearLow.z - clipBossFwd },
+          ...(hasBootStep
+            ? [
+                { x: yRearIn, y: Math.max(zBootStep + 0.8, bRearLow.z - clipBossFwd - 3.0) },
+                { x: yRearIn, y: zBootStep },
+                { x: yBootIn, y: zBootStep },
+                { x: yBootIn, y: zBootBot }
+              ]
+            : [
+                { x: yRearIn, y: Math.max(zBootBot + 2.0, bRearLow.z - clipBossFwd - 3.0) },
+                { x: yRearIn, y: zBootBot }
+              ])
         ]
-      : (hasBootStep
+      : (rearPinInRelief
           ? [
-              { x: yRearIn, y: zBootStep },
+              { x: yRearIn, y: Math.min(kin.gt2Tensioner.recessZMin - 1.5, bRearLow.z + dwPad + 2.0) },
+              { x: yPin4In, y: bRearLow.z + dwPad * 0.7 },
+              { x: yPin4In, y: bRearLow.z - dwPad * 0.7 },
+              { x: yPin4In, y: zBootStep },
               { x: yBootIn, y: zBootStep },
               { x: yBootIn, y: zBootBot }
             ]
-          : [{ x: yRearIn, y: zBootBot }]);
+          : (hasBootStep
+              ? [
+                  { x: yRearIn, y: zBootStep },
+                  { x: yBootIn, y: zBootStep },
+                  { x: yBootIn, y: zBootBot }
+                ]
+              : [{ x: yRearIn, y: zBootBot }]));
 
     // Smoothly filleted continuous upper arch flowing from compact P6 visor -> b0/b1 boss -> P5 crown -> b2 boss -> P9/P7!
     const upperArchOutCtrl = [
@@ -1605,7 +1684,7 @@ export function buildThroatArm(params, kin) {
       mesh: mb,
       printable: true,
       qty: 1,
-      ...partFilamentSpec('ABS_BLACK', 'Tough waterproof ABS Full-C shroud hugging compact 124° P6 skin-tight (rIn = 12.6 mm, +11.5 mm BEHIND blade cut edge -> >90° top-down visibility!). Clicks straight RIGHT (+X) onto 03 via 3 XY-plane compliant twin-jaw snap clips + 1 rear dowel with ZERO downward slotting!'),
+      ...partFilamentSpec('ABS_BLACK', `Tough waterproof ABS Full-C shroud hugging compact P6 skin-tight (rIn = ${sh.p6InR} mm -> >90° top-down visibility!). Clicks straight RIGHT (+X) onto 03 via ${snapPins.length} identical XY-plane compliant twin-jaw snap clips with ZERO downward slotting!`),
       opacity: 0.90,
       cutawayGroup: true,
       assemblyTransform: {

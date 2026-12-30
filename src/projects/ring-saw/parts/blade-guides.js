@@ -301,33 +301,44 @@ export function buildBladeGuides(params, kin) {
         skipEdgeMatch: isYokePortalEdge
       });
 
-      // 2. Sleek Curved Swan-Neck Arm + Rounded Carriage + Integral -X Guide Key (built in native (u=y, v=z, w=x)
-      //    and merged via right-handed cyclic permutation (u, v, w) -> (w, u, v), stitching 100% watertight on y = +6.0!)
+      // 2. Sleek Parametric Swappable Fixed-Height Swan-Neck Arm + Rounded Carriage + Integral Anti-Rotation Key
+      //    Built in native (u=y, v=z, w=x) and merged via right-handed (u, v, w) -> (w, u, v), stitching 100% watertight on y = +6.0!
+      //    Automatically connects ANY wheel-bottom gap height (4..32 mm) directly to 03's fixed invariant -X socket!
       const mbArm = new ManifoldMeshBuilder();
-      const yC = armSpanS;       // 34.0 mm
-      const zC = -rearOff;       // -19.5 mm
-      const zBackFlat = zC - 7.8; // -27.3 mm (clean flat rear bed-landing pad on Z_print = 0!)
+      const yC = armSpanS;
+      const zC = -rearOff;
+      const kRot = ph.keyLocalRot || 0;
+      const rCar = 8.4; // Comfortably wraps rotated 11.4×7.4 mm stadium key & M4 hex pocket at ANY stabilizer height!
+      const zBackFlat = Math.min(-3.0, zC - rCar); // Clean flat rear bed-landing pad on Z_print = 0!
+      const uMid = 0.50 * (yokeTopY + yC);
+      const vMidRear = 0.52 * (0.0 + zBackFlat) + 0.6;
+      const vMidFront = 0.46 * (thickY + (zC + rCar - 0.6)) + 0.6;
 
-      // Organic curved swan-neck silhouette in (u = y, v = z) with exact 3-vertex portal on u = yokeTopY (6.0)!
+      // Parametric organic curved swan-neck silhouette in (u = y, v = z) with exact 3-vertex portal on u = yokeTopY (6.0)!
       const armCtrl = [
-        { x: yokeTopY,  y: thickY,    r: 0 }, // Portal top-front (6.0, 8.7)
-        { x: yokeTopY,  y: hexD,      r: 0 }, // Portal mid-step  (6.0, 5.2) — matches yoke hexD seam!
-        { x: yokeTopY,  y: 0.0,       r: 0 }, // Portal rear      (6.0, 0.0)
+        { x: yokeTopY,       y: thickY,    r: 0 }, // Portal top-front (6.0, 8.7)
+        { x: yokeTopY,       y: hexD,      r: 0 }, // Portal mid-step  (6.0, 5.2) — matches yoke hexD seam!
+        { x: yokeTopY,       y: 0.0,       r: 0 }, // Portal rear      (6.0, 0.0)
         // Graceful concave rear neck sweeping cleanly into the flat rear bed-landing pad of the carriage
-        { x: 9.8,       y: -1.6,      r: 7 },
-        { x: 18.2,      y: -12.0,     r: 18 },
-        { x: yC - 8.8,  y: zBackFlat, r: 3.5 },
-        // Compact rounded teardrop carriage head enclosing M4 hex nut pocket & integral 14.4×7.4 mm guide tongue!
-        { x: yC + 9.2,  y: zBackFlat, r: 4.5 },
-        { x: yC + 9.2,  y: zC + 6.4,  r: 5.5 },
+        { x: yokeTopY + 3.2, y: Math.min(-0.5, zBackFlat * 0.08), r: 5 },
+        { x: uMid,           y: vMidRear,  r: 14 },
+        { x: yC - rCar,      y: zBackFlat, r: 3.5 },
+        // Compact rounded carriage head enclosing rotated M4 hex nut pocket & integral 11.4×7.4 mm stadium key!
+        { x: yC + rCar,      y: zBackFlat, r: 4.5 },
+        { x: yC + rCar,      y: zC + rCar, r: 5.5 },
         // Sleek outer sweeping arch returning gracefully to the yoke front shoulder
-        { x: 22.0,      y: 1.6,       r: 18 },
-        { x: 11.2,      y: thickY,    r: 6 }
+        { x: uMid + 1.2,     y: vMidFront, r: 14 },
+        { x: yokeTopY + 3.8, y: thickY,    r: 5 }
       ];
       const armPoly = ensureCCW2D(filletPolygon2D(armCtrl, 6));
-      const nutHexHole = makeHex2D(yC, zC, kin.m4HexAF, 0);
+      const nutHexHole = makeHex2D(yC, zC, kin.m4HexAF, kRot);
       const boltHole = makeCircle2D(yC, zC, kin.m4HoleR, 24);
-      const keyPoly = makeRoundedRect2D(yC, zC, 14.4, 7.4, 2.0, 4);
+      const keyHalfSpan = 2.0; // ±2.0 mm + Ø7.4 mm ends = 11.4 × 7.4 mm stadium (0.30 mm uniform fit in 03's 12×8 mm socket!)
+      const keyPoly = makeSlot2D(
+        yC - Math.cos(kRot) * keyHalfSpan, zC - Math.sin(kRot) * keyHalfSpan,
+        yC + Math.cos(kRot) * keyHalfSpan, zC + Math.sin(kRot) * keyHalfSpan,
+        7.4, 10
+      );
 
       const addArmOuterWall = (wA, wB) => {
         const n = armPoly.length;
@@ -355,10 +366,10 @@ export function buildBladeGuides(params, kin) {
       addArmOuterWall(xNutSeat, armX1);
       mbArm.addWallLoop(boltHole, xNutSeat, armX1, true);
 
-      // Face at armX1 (gliding face against 03 -X) excluding integral anti-rotation tangent guide tongue!
+      // Face at armX1 (mating face against 03 -X) excluding integral anti-rotation stadium key!
       mbArm.addTriangulatedZ(armPoly, [keyPoly], armX1, true);
 
-      // Layer C [armX1 .. armXKey]: Integral 3.60 mm rounded anti-rotation tangent guide key engaging 03's -X track!
+      // Layer C [armX1 .. armXKey]: Integral 3.60 mm rounded anti-rotation stadium key engaging 03's fixed -X socket!
       mbArm.addWallLoop(keyPoly, armX1, armXKey, false);
       mbArm.addWallLoop(boltHole, armX1, armXKey, true);
       mbArm.addTriangulatedZ(keyPoly, [boltHole], armXKey, true);
@@ -380,21 +391,22 @@ export function buildBladeGuides(params, kin) {
       const zBedShift = -mb.getBounds().minZ;
       if (Math.abs(zBedShift) > 1e-6) mb.translate(0, 0, zBedShift);
 
+      const gapTag = Math.round(ph.wheelGapMm);
       parts.push(createPart({
         id: 'upper_stabilizer_foot',
-        name: `One-Piece Sculpted Rear-Reaching Upper Stabilizer (2× 624ZZ, ${Math.abs(ph.tiltDeg).toFixed(1)}°)`,
+        name: `Swappable Fixed-Height Upper Stabilizer (${gapTag} mm Table Gap, 2× 624ZZ, ${Math.abs(ph.tiltDeg).toFixed(1)}°)`,
         category: 'guides',
-        filename: '15_upper_stabilizer.stl',
+        filename: `15_upper_stabilizer_${gapTag}mm.stl`,
         mesh: mb,
         printable: true,
         qty: 1,
-        ...partFilamentSpec('ABS_GF_RED', 'Sleek unified one-piece swan-neck arm + rounded pinch yoke + integral -X guide key mounts directly onto 03_cframe_drive_spine with ZERO bulky +X clamp brick and can NEVER fall out when loosened!'),
+        ...partFilamentSpec('ABS_GF_RED', `Sleek one-piece swappable fixed-height swan-neck stabilizer (${gapTag} mm clear gap under wheels above table) plugging directly into 03's compact fixed -X anti-rotation socket — swap different printed heights in 10 seconds with yellow knob 15c!`),
         assemblyTransform: {
           position: [0, ph.originY + zBedShift * ph.cos, ph.originZ + zBedShift * ph.sin],
           rotation: [Math.PI * 0.5 + ph.tiltRad, 0, 0]
         },
         explodedOffset: [-18, -28, 22],
-        printOrientationNote: 'ABS-GF — Red (41200). Pre-oriented on its flat rear carriage pad at Z=0 with the two Ø5.86 mm 624ZZ bearing bosses pointing straight UP (laser-round bearing seats, zero support scarring on bearing faces — enable auto tree supports under the pinch yoke & 3.6 mm guide key, 4 walls, 40% gyroid). Press 1× M4 hex nut into the carriage -X pocket, drop 2× M4 Nyloc nuts behind the yoke, and lock from +X with yellow knob 15c (M4×30 SHCS)!'
+        printOrientationNote: `ABS-GF — Red (41200). Pre-oriented on its flat rear carriage pad at Z=0 with both Ø5.86 mm 624ZZ bearing bosses pointing straight UP (laser-round bearing seats, zero support scarring on bearing faces — enable auto tree supports under the yoke & 3.6 mm key, 4 walls, 40% gyroid). Print extra heights (e.g. 6, 15, 32 mm) anytime — 03 never changes!`
       }));
 
       // 2a-ii. Twin Printable Front Inner-Race Cap Washers (15f / 15g, Ø5.86 × 1.00 mm ABS Black)

@@ -513,8 +513,8 @@ export function buildFasteners(params, kin) {
       const xNutSeat = kin.stabNutSeatX;
       const lockBoltMesh = buildSocketHeadBoltMesh(4.0, lockShankLen);
       const lockWasherMesh = buildWasherMesh(spec.washerOD || 8.8, spec.washerID || 4.5, washerH);
-      // Match the carriage's local hex orientation (vertices along ±T_hat -> alpha = -ph.tiltRad under ROT_NEG_X!)
-      const lockNutMesh = buildNutMesh(4.0, { nyloc: false, hexRot: -ph.tiltRad });
+      // Match the carriage's local hex orientation (aligned with fixed mountAxisAng -> alpha = PI/2 - mountAxisAng under ROT_NEG_X!)
+      const lockNutMesh = buildNutMesh(4.0, { nyloc: false, hexRot: Math.PI * 0.5 - (ph.mountAxisAng || 0) });
 
       parts.push(makeBoltPart(
         'ref_stabilizer_lock_bolt',

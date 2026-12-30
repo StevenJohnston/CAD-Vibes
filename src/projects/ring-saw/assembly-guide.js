@@ -1533,8 +1533,8 @@ export function buildRingSawAssemblyGuide(assembly) {
     pushStep({
       id: 'assemble-upper-stabilizer-foot',
       phaseId: 'guides',
-      title: 'Assemble One-Piece Upper Stabilizer (15, 15d–g)',
-      summary: 'Drop 2× captive M4 Nyloc nuts behind the yoke & 1× M4 hex nut into the carriage, mount 2× TPU-cased 624ZZ rollers & 15f/15g front washers, and bolt from the front with 2× M4×16 Hex!',
+      title: `Assemble Swappable Upper Stabilizer (${Math.round(kin.pinchHigh.wheelGapMm)} mm Gap, 15d–g)`,
+      summary: `Drop 2× captive M4 Nyloc nuts behind the yoke & 1× M4 hex nut into the carriage, mount 2× TPU-cased 624ZZ rollers & 15f/15g front washers, and plug into 03’s compact fixed -X socket!`,
       subassemblyLabel: 'Main Machine Assembly',
       scope: 'full',
       activeIds: [
@@ -1559,8 +1559,8 @@ export function buildRingSawAssemblyGuide(assembly) {
       cameraFocus: 'active',
       callout: {
         tone: 'tip',
-        title: 'Sleek Unified One-Piece Design — ZERO Front Obstruction & Can Never Fall Out!',
-        text: '15_upper_stabilizer merges the yoke and tangent-slide carriage into ONE sculpted piece engaging 03’s -X guide track directly — eliminating the bulky +X clamp block completely!'
+        title: 'Swappable Fixed-Height Design — Wide-Open C-Frame Throat!',
+        text: `03’s fixed 12×8 mm -X anti-rotation socket stays high & compact (leaving the inner ring throat wide open!). Print extra fixed-height 15_upper_stabilizer_*.stl arms (e.g. 6, 15, or ${Math.round(kin.pinchHigh.wheelGapMm)} mm table gap) anytime and swap them onto the exact same 03 spine in 10 seconds!`
       },
       hardware: [
         { qty: 2, label: `624ZZ Bearings (4×13×5 mm${kin.pinchTire?.enabled ? ' inside 15d/15e thin TPU 95A tire cases' : ', upper blade pinch'})` },
@@ -1569,20 +1569,20 @@ export function buildRingSawAssemblyGuide(assembly) {
         { qty: 1, label: '7 mm wrench / socket', tool: true }
       ],
       instructions: [
-        { text: 'Press 1× M4 standard hex nut into the captive -X hex pocket of 15_upper_stabilizer’s sculpted carriage and drop 2× M4 Nyloc nuts into the rear yoke channels.', partIds: ['upper_stabilizer_foot', 'ref_stabilizer_lock_nut', 'ref_pinch_nut_high_l', 'ref_pinch_nut_high_r'] },
+        { text: 'Press 1× M4 standard hex nut into the captive -X hex pocket of the sculpted stabilizer carriage and drop 2× M4 Nyloc nuts into the rear yoke channels.', partIds: ['upper_stabilizer_foot', 'ref_stabilizer_lock_nut', 'ref_pinch_nut_high_l', 'ref_pinch_nut_high_r'] },
         ...(kin.pinchTire?.enabled
           ? [{ text: 'Thumb-snap 2× 624ZZ bearings into the thin TPU 95A tire cases (15d/15e) until seated past the snap lip.', partIds: ['pinch_tpu_tire_high_l', 'pinch_tpu_tire_high_r', 'ref_pinch_bearing_high_l', 'ref_pinch_bearing_high_r'] }]
           : []),
-        { text: 'Seat 15_upper_stabilizer’s integral guide key into 03’s -X tangent track BEHIND the blade, mount the 2× TPU-cased 624ZZ rollers & 15f/15g front cap washers, and tighten 2× M4×16 Hex bolts from the front for ~0.10 mm gap on each side of the blade!', partIds: ['upper_stabilizer_front_washer_l', 'upper_stabilizer_front_washer_r', 'ref_pinch_bolt_high_l', 'ref_pinch_bolt_high_r'] }
+        { text: `Plug the integral 11.4×7.4 mm anti-rotation key into 03’s fixed -X socket BEHIND the blade, mount the 2× TPU-cased 624ZZ rollers & 15f/15g front cap washers, and tighten 2× M4×16 Hex bolts from the front for ~0.10 mm gap on each side of the blade!`, partIds: ['upper_stabilizer_front_washer_l', 'upper_stabilizer_front_washer_r', 'ref_pinch_bolt_high_l', 'ref_pinch_bolt_high_r'] }
       ],
-      verify: 'One-piece 15_upper_stabilizer glides cleanly in 03’s -X tangent track with ZERO plastic crossing in front of the cutting edge.'
+      verify: `Swappable ${Math.round(kin.pinchHigh.wheelGapMm)} mm upper stabilizer seats solidly in 03’s fixed -X socket with ZERO rotation and ZERO plastic crossing in front of the cutting edge.`
     });
 
     pushStep({
       id: 'mount-upper-stabilizer-clamp-knob',
       phaseId: 'guides',
       title: `Lock Flush Yellow Stabilizer Knob (15c · M4×${L.stabLockBoltLenMm} SHCS)`,
-      summary: `Press the M4×${L.stabLockBoltLenMm} SHCS into yellow knob 15c, add the M4 flat washer, and thread flush through 03’s +X slot into the captive M4 nut inside 15_upper_stabilizer.`,
+      summary: `Press the M4×${L.stabLockBoltLenMm} SHCS into yellow knob 15c, add the M4 flat washer, and thread flush through 03’s fixed +X bore into the captive M4 nut inside the stabilizer.`,
       subassemblyLabel: 'Main Machine Assembly',
       scope: 'full',
       activeIds: [
@@ -1599,8 +1599,8 @@ export function buildRingSawAssemblyGuide(assembly) {
       cameraFocus: 'active',
       callout: {
         tone: 'tip',
-        title: '100% Captive — Loosening Never Drops the Stabilizer!',
-        text: `Yellow knob 15c clamps directly against 03’s flat +X wall. Because the M4×${L.stabLockBoltLenMm} SHCS threads directly into the captive nut inside one-piece 15_upper_stabilizer, loosening 15c lets you slide height smoothly without the stabilizer ever falling out!`
+        title: '10-Second Tool-Free Height Swapping!',
+        text: `Yellow knob 15c clamps directly against 03’s flat +X wall. Spin 15c off whenever you want to swap in a different printed stabilizer height (6–${Math.round(kin.pinchHigh.maxGapMm)} mm table gap)!`
       },
       hardware: [
         { qty: 1, label: `M4 × ${L.stabLockBoltLenMm} mm SHCS (presses into yellow 15c scalloped socket)` },
@@ -1608,14 +1608,15 @@ export function buildRingSawAssemblyGuide(assembly) {
         { qty: 1, label: '3 mm hex / Allen key (optional snug)', tool: true }
       ],
       instructions: [
-        { text: `Press the M4×${L.stabLockBoltLenMm} SHCS head into yellow 15c_stabilizer_lock_knob, place the M4 flat washer under the stem against 03’s flat +X face, and thread into the captive M4 hex nut inside 15_upper_stabilizer!`, partIds: ['ref_stabilizer_lock_washer', 'stabilizer_lock_knob', 'ref_stabilizer_lock_bolt'] }
+        { text: `Press the M4×${L.stabLockBoltLenMm} SHCS head into yellow 15c_stabilizer_lock_knob, place the M4 flat washer under the stem against 03’s flat +X face, and thread into the captive M4 hex nut inside the stabilizer!`, partIds: ['ref_stabilizer_lock_washer', 'stabilizer_lock_knob', 'ref_stabilizer_lock_bolt'] }
       ],
-      verify: 'Loosening yellow knob 15c lets one-piece 15_upper_stabilizer glide smoothly along the blade tangent from 9.5 mm to 23.5 mm above the table with zero wobble or drop-out.'
+      verify: 'Stabilizer locks rock-solid against 03 with zero wobble and swaps cleanly in seconds.'
     });
   }
 
   if (params.includeSplashHood) {
     const snapCount = kin.splashGuardBolts.filter(b => b.type !== 'dowel').length;
+    const hasDowel = kin.splashGuardBolts.some(b => b.type === 'dowel');
     pushStep({
       id: 'snap-splash-shroud',
       phaseId: 'guides',
@@ -1642,10 +1643,12 @@ export function buildRingSawAssemblyGuide(assembly) {
         { qty: 0, label: `100% tool-free straight-on +X ${snapCount}× twin-jaw snap-latch mount`, tool: true }
       ],
       instructions: [
-        { text: `Hold 06_full_splash_shroud level on the -X side, guide the circular cutout over 03b’s P_drive collar and the rear dowel over Pin #4, and push straight RIGHT (+X) until all ${snapCount} twin-jaw clips click flush against 03’s spine!`, partIds: ['upper_splash_hood'] },
+        { text: hasDowel
+          ? `Hold 06_full_splash_shroud level on the -X side, guide the circular cutout over 03b’s P_drive collar and the rear dowel over Pin #4, and push straight RIGHT (+X) until all ${snapCount} twin-jaw clips click flush against 03’s spine!`
+          : `Hold 06_full_splash_shroud level on the -X side, guide the circular cutout over 03b’s P_drive collar, and push straight RIGHT (+X) until all ${snapCount} identical twin-jaw clips (front-low, front-high, rear-upper, and rear-lower by the motor) click flush against 03’s spine!`, partIds: ['upper_splash_hood'] },
         { text: 'To inspect or swap belts later, simply pull 06 straight LEFT (-X) off the detent pins in 1 second — zero tools or vertical clearance needed!', partIds: ['upper_splash_hood'] }
       ],
-      verify: 'All twin-jaw clips are clicked flush (red ABS-GF pin heads visible seated inside the clips), visor tightly hugs compact P6, and rear boot seals cleanly ahead of 01b’s curb.'
+      verify: `All ${snapCount} twin-jaw clips are clicked flush (red ABS-GF pin heads visible seated inside every clip), visor tightly hugs compact P6, and rear boot seals cleanly ahead of 01b’s curb.`
     });
   }
 

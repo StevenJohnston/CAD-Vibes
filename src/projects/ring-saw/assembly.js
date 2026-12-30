@@ -610,7 +610,7 @@ export function computeSawKinematics(rawParams) {
   const isOpenVis = !isLegacy1140 && !isMidThroat;
   const useP9Crown = false;
   const thetaP5 = ((isLegacy1140 ? 74 : 84) * Math.PI) / 180;
-  const thetaP6 = ((isMidThroat ? 136 : 124) * Math.PI) / 180;
+  const thetaP6 = ((isMidThroat ? 136 : (isLegacy1140 ? 124 : 132)) * Math.PI) / 180;
 
   // Pre-compute curved belt guide rail outer radius so tucked P_drive scales cleanly across ALL blade sizes!
   const railBeltGap = 0.30; // Low-friction radial clearance to smooth fiberglass belt back
@@ -824,7 +824,7 @@ export function computeSawKinematics(rawParams) {
   const makeOuterSeq = (p5St) => useP9Crown
     ? [p6, p5St, p9, p7, pDrive, p8, p3, p2, p1]
     : [p6, p5St, p7, pDrive, p8, p3, p2, p1];
-  const preferredPrimaryBelt = isOpenVis ? 1120 : (isMidThroat ? 1160 : 1140);
+  const preferredPrimaryBelt = isMidThroat ? 1160 : 1140;
   const scaledTargetBeltMm = preferredPrimaryBelt * (bladeR / 73.025);
   // Solve exact mid-stroke P5 Z so the target closed-loop belt sits dead-center in P5's 15 mm stroke!
   const minSafeP5Z = Math.ceil(bladeCenterZ + Math.sqrt(Math.max(1, (railOuterR + p5BeltFlangeR + 10.0) ** 2 - p5Base.y * p5Base.y)));
@@ -1150,64 +1150,80 @@ export function computeSawKinematics(rawParams) {
   const beltGuideRailBolts = [...beltGuideRails.lower.bolts, ...beltGuideRails.upper.bolts];
   const beltGuideRailCapBolts = [...beltGuideRails.lower.capBolts, ...beltGuideRails.upper.capBolts];
 
-  // 4c. Height-Adjustable REAR-REACHING Radially Aligned Upper Blade Stabilizer Foot (2x 624ZZ pinch bearings
-  //     w/ thin TPU tires reaching cleanly from BEHIND the blade [+Y ring interior] so ZERO plastic crosses in front
-  //     of the diamond cutting surface! Flat-printed 15b rear yoke locks into flat-printed rear-bridged 15a clamp
-  //     on 03_cframe_drive_spine's spacious inner upper arch with 100% unobstructed 45°–90° top-down visibility!)
-  const p6BottomClearZ = p6.z - p6.rFlange - Math.max(primaryBeltT, 2.0) - 6.0;
-  const stabMinZ = tableTopZ + 9.5; // 134.875 mm (~2.0 mm tire bottom & +1.0 mm 15b bottom above table; clears 3 mm glass cleanly!)
-  const stabMaxRawZ = Math.min(tableTopZ + 23.5, p6BottomClearZ - 14.0);
-  const hasUpperStabilizer = Boolean(p.includeUpperStabilizer) && (stabMaxRawZ >= tableTopZ + 13.5);
-  const stabMaxZ = Math.max(stabMinZ + 4.0, Math.min(tableTopZ + 23.5, stabMaxRawZ)); // 148.875 mm (14 mm smooth vertical stroke!)
-  // Center tangent alignment at exact stroke midpoint so max radial drift stays <= 0.40 mm across full stroke!
-  const stabNomZ = Math.min(stabMaxZ, 0.5 * (stabMinZ + stabMaxZ));
-  const stabZ = Math.max(stabMinZ, Math.min(stabMaxZ, tableTopZ + p.stabilizerHeightMm));
+  // 4c. Swappable Fixed-Height REAR-REACHING Radially Aligned Upper Blade Stabilizer (2× 624ZZ w/ thin TPU tires!)
+  //     Sacrifices bulky vertical slide adjustability on 03 so 03's inner C-mouth stays WIDE OPEN (only ONE tiny
+  //     high-tucked fixed M4 + 12×8 mm anti-rotation socket at r = 55.5 mm, Z ≈ 176 mm, 100% invariant to stabilizer
+  //     height!). Print different fixed-height 15_upper_stabilizer.stl arms (e.g. 32 mm default, 20 mm, 10 mm, 5 mm
+  //     wheel-bottom gap above table) and swap in 10 seconds with flush yellow knob 15c (M4×30 SHCS)!
+  const p6ShroudOuterEst = Math.max(p6BossR + 0.75, p6.rFlange + 0.85) + 2.6; // Matches shroudP6OutR (14.35 mm)
+  // Solve exact maximum wheel-bottom gap above worktable that keeps >= +1.8 mm clearance to 06's P6 visor!
+  const stabMinGapMm = 4.0;
+  let stabMaxGapMm = 40.0;
+  for (let g = 40.0; g >= stabMinGapMm; g -= 0.5) {
+    const zCand = tableTopZ + g + pinchOuterR;
+    const dzCand = zCand - bladeCenterZ;
+    if (dzCand >= bladePitchR - 2.0) continue;
+    const yCand = -Math.sqrt(bladePitchR * bladePitchR - dzCand * dzCand);
+    const tiltC = Math.atan2(bladeCenterZ - zCand, -yCand);
+    const cC = Math.cos(tiltC), sC = Math.sin(tiltC);
+    let minVisClr = 999;
+    for (const sR of [-4.0, -2.5, 0, +2.5]) {
+      const rLim = sR < -2.5 ? 4.0 : pinchOuterR;
+      for (const sT of [-rLim, 0, +rLim]) {
+        const wy = yCand + sR * cC - sT * sC;
+        const wz = zCand + sR * sC + sT * cC;
+        const d = Math.hypot(wy - p6.y, wz - p6.z) - p6ShroudOuterEst;
+        if (d < minVisClr) minVisClr = d;
+      }
+    }
+    if (minVisClr >= 1.8) { stabMaxGapMm = Number(g.toFixed(1)); break; }
+  }
+  const hasUpperStabilizer = Boolean(p.includeUpperStabilizer) && (stabMaxGapMm >= stabMinGapMm + 2.0);
+  const stabWheelGapMm = Math.max(stabMinGapMm, Math.min(stabMaxGapMm, p.stabilizerHeightMm));
+  const stabMinZ = tableTopZ + stabMinGapMm + pinchOuterR;
+  const stabMaxZ = tableTopZ + stabMaxGapMm + pinchOuterR;
+  const stabZ = tableTopZ + stabWheelGapMm + pinchOuterR;
 
-  const dzHighNom = stabNomZ - bladeCenterZ;
-  const yBladeHighNom = -Math.sqrt(Math.max(1, bladePitchR * bladePitchR - dzHighNom * dzHighNom));
-  const pinchHighTiltRad = Math.atan2(bladeCenterZ - stabNomZ, -yBladeHighNom); // ~-10.8° -> radial toward ring center (+Y, slightly -Z)
+  const dzHigh = stabZ - bladeCenterZ;
+  const yBladeHigh = -Math.sqrt(Math.max(1, bladePitchR * bladePitchR - dzHigh * dzHigh));
+  const pinchHighTiltRad = Math.atan2(bladeCenterZ - stabZ, -yBladeHigh); // Exact radial normal to ring blade at stabZ!
   const highCos = Math.cos(pinchHighTiltRad);
   const highSin = Math.sin(pinchHighTiltRad);
-  const stabTanY = -highSin; // Tangent unit vector pointing UP-AND-REARWARD along the circular blade
+  const stabTanY = -highSin;
   const stabTanZ = highCos;
 
   const stabStandoffY = 1.5;      // Raised Ø5.86 mm inner-race standoffs pointing FORWARD (-radial) toward 624ZZ bearings!
   const stabThickY = 8.7;         // 3.5 mm solid ABS-GF clamping wall + 5.2 mm rear captive M4 Nyloc channel -> exact 15.9 mm grip on M4×16 Hex!
-  const stabNylocRecessD = 5.2;   // Seats verified 4.9 mm M4 Nyloc nut 0.3 mm sub-flush behind 15b!
+  const stabNylocRecessD = 5.2;   // Seats verified 4.9 mm M4 Nyloc nut 0.3 mm sub-flush behind yoke!
   const stabFrontWasherT = 1.0;   // Twin printed Ø5.86 × 1.0 mm front inner-race cap washers under low-profile 3.0 mm M4×16 Hex heads!
   const stabAxisToRear = stabThickY + stabStandoffY + pinchBearingW * 0.5; // 12.7 mm behind blade centerline!
-  const stabSlideMinS = (stabMinZ - stabNomZ) / highCos;
-  const stabSlideMaxS = (stabMaxZ - stabNomZ) / highCos;
-  const stabSlideS = (stabZ - stabNomZ) / highCos;
 
-  // Rear face of 15b plate sits at +stabAxisToRear along +radial (BEHIND blade, inside the open ring!)
-  const stabOriginNomY = yBladeHighNom + stabAxisToRear * highCos;
-  const stabOriginNomZ = stabNomZ + stabAxisToRear * highSin;
+  const stabBearingCenterY = yBladeHigh;
+  const stabOriginY = yBladeHigh + stabAxisToRear * highCos;
+  const stabOriginZ = stabZ + stabAxisToRear * highSin;
 
-  const stabBearingCenterY = yBladeHighNom + stabSlideS * stabTanY;
-  const stabOriginY = stabOriginNomY + stabSlideS * stabTanY;
-  const stabOriginZ = stabOriginNomZ + stabSlideS * stabTanZ;
+  // Compact FIXED mount on 03_cframe_drive_spine (100% INVARIANT to stabilizerHeightMm — tucked high near inner C-arch!):
+  const stabMountDeg = ((p6.theta * 180) / Math.PI) - 14.0; // 118° @ P6=132°, 122° @ P6=136°, 110° @ P6=124°
+  const stabMountRad = (stabMountDeg * Math.PI) / 180;
+  const stabMountR = Number((55.5 * (bladeR / 73.025)).toFixed(2)); // +3.95 mm clear inside 06's 66.65 mm inner-C liner!
+  const stabClampY = Number((Math.cos(stabMountRad) * stabMountR).toFixed(3));
+  const stabClampZ = Number((bladeCenterZ + Math.sin(stabMountRad) * stabMountR).toFixed(3));
+  const stabMountAxisAng = stabMountRad - Math.PI * 0.5; // 12×8 mm anti-rotation socket runs tangent to inner C-arch!
 
-  // Compact sleek ONE-PIECE sculpted swan-neck upper stabilizer (merges former 15b + 15a into 15_upper_stabilizer.stl!)
-  // Mounts directly onto 03_cframe_drive_spine's -X inner guide track (ZERO +X wrap-around bulk, can NEVER fall out!)
-  // strictly INSIDE 06's tight inner-C liner (r <= 63.0 mm < 66.65 mm) and >= 24 mm clear of P6!
-  const stabArmSpanS = Number(Math.max(29.0, Math.min(37.0, 34.0 * (bladeR / 73.025))).toFixed(2));
-  const stabSlotRearOffset = Number(Math.max(16.0, Math.min(23.0, 19.5 * (bladeR / 73.025))).toFixed(2));
-  const stabHeadNomRearY = stabOriginNomY + stabArmSpanS * stabTanY;
-  const stabHeadNomRearZ = stabOriginNomZ + stabArmSpanS * stabTanZ;
+  // Project fixed mount (stabClampY, stabClampZ) into the yoke's local (T_hat, -R_hat) frame so ANY height arm connects cleanly!
+  const stabDyM = stabClampY - stabOriginY;
+  const stabDzM = stabClampZ - stabOriginZ;
+  const stabArmSpanS = Number((stabDyM * stabTanY + stabDzM * stabTanZ).toFixed(3));
+  const stabSlotRearOffset = Number((stabDyM * highCos + stabDzM * highSin).toFixed(3));
+  // Local rotation of the 11.4×7.4 mm anti-rotation key & M4 hex pocket so it ALWAYS aligns to 0.000° with 03's fixed socket!
+  const stabKeyAxisU = Math.cos(stabMountAxisAng) * stabTanY + Math.sin(stabMountAxisAng) * stabTanZ;
+  const stabKeyAxisV = -(Math.cos(stabMountAxisAng) * highCos + Math.sin(stabMountAxisAng) * highSin);
+  const stabKeyLocalRot = Math.atan2(stabKeyAxisV, stabKeyAxisU);
 
-  const stabSlotNomY = stabHeadNomRearY + stabSlotRearOffset * highCos;
-  const stabSlotNomZ = stabHeadNomRearZ + stabSlotRearOffset * highSin;
-
-  const stabSlotMinS = stabSlideMinS - 1.5;
-  const stabSlotMaxS = stabSlideMaxS + 1.5;
-  const stabSlotMinY = stabSlotNomY + stabSlotMinS * stabTanY;
-  const stabSlotMinZ = stabSlotNomZ + stabSlotMinS * stabTanZ;
-  const stabSlotMaxY = stabSlotNomY + stabSlotMaxS * stabTanY;
-  const stabSlotMaxZ = stabSlotNomZ + stabSlotMaxS * stabTanZ;
-
-  const stabClampY = stabSlotNomY + stabSlideS * stabTanY;
-  const stabClampZ = stabSlotNomZ + stabSlideS * stabTanZ;
+  const stabSlotMinY = stabClampY;
+  const stabSlotMinZ = stabClampZ;
+  const stabSlotMaxY = stabClampY;
+  const stabSlotMaxZ = stabClampZ;
 
   const pinchLow = {
     z: pinchLowZ,
@@ -1238,10 +1254,14 @@ export function computeSawKinematics(rawParams) {
 
   const pinchHigh = {
     rearReaching: true,
+    fixedMount: true,
     z: stabZ,
     minZ: stabMinZ,
     maxZ: stabMaxZ,
-    nomZ: stabNomZ,
+    nomZ: stabZ,
+    wheelGapMm: stabWheelGapMm,
+    minGapMm: stabMinGapMm,
+    maxGapMm: stabMaxGapMm,
     xLeft: -pinchAxisX,
     xRight: pinchAxisX,
     tiltRad: pinchHighTiltRad,
@@ -1264,6 +1284,11 @@ export function computeSawKinematics(rawParams) {
     thickY: stabThickY,
     standoffY: stabStandoffY,
     bearingCenterY: stabBearingCenterY,
+    mountDeg: stabMountDeg,
+    mountRad: stabMountRad,
+    mountR: stabMountR,
+    mountAxisAng: stabMountAxisAng,
+    keyLocalRot: stabKeyLocalRot,
     slotY: stabClampY,
     slotMinY: stabSlotMinY,
     slotMinZ: stabSlotMinZ,
@@ -2731,15 +2756,29 @@ export function computeSawKinematics(rawParams) {
   const sgY2 = Number((rStartY + rearPinT * (rEndY - rStartY) + clipBeltClearRear * nxR).toFixed(2));
   const sgZ2 = Number((rStartZ + rearPinT * (rEndZ - rStartZ) + clipBeltClearRear * nzR).toFixed(2));
 
-  // Pin #4 (Rear-Lower Tapered Alignment Dowel): registers the bottom-rear shroud wall cleanly behind P8!
-  const sgRearEarMaxY = Number(Math.min(cradleMinYRef - 1.2, Math.max(shroudBootOutY, shroudRearOutY + 4.4)).toFixed(2));
-  const sgY3 = Number((sgRearEarMaxY - dowelBaseR - 2.4).toFixed(2));
-  const sgZ3Min = Math.max(tableBottomZ + dowelBaseR + 6.5, shroudBootStepZ + dowelBaseR + 3.2);
-  const sgZ3Max = gt2RecessZMin - dowelBaseR - 4.0;
-  const sgZ3 = Number(Math.min(sgZ3Max, Math.max(sgZ3Min, 0.5 * (sgZ3Min + sgZ3Max))).toFixed(2));
-  const sgPin3ClearMotor = Math.hypot((motorY - motorSlotTravel) - sgY3, motorZ - sgZ3) >= (motorRecessR + dowelBaseR + 3.2);
-  const sgPin3ClearP8 = Math.hypot(sgY3 - p8.y, sgZ3 - p8.z) >= (p8.rFlange + dowelBaseR + 1.4);
-  const hasRearLowerPin = (sgZ3Max >= sgZ3Min) && sgPin3ClearMotor && sgPin3ClearP8 && (sgY3 > p8.y + 12.0);
+  // Pin #4 (Rear-Lower 45° Snap-Latch Pin): identical to Pins #1–#3 (same 45° detent pin + twin-jaw snap clip)
+  // positioned in the open pocket behind P8 and ahead of the 775 motor, well above 01b's rear curb & below GT2!
+  const rearClipBossN = Number((3.70 + (fullSplashShroud.bayonet.beamThick || 1.40) + (fullSplashShroud.bayonet.reliefGap || 1.25) + 2.5).toFixed(2)); // 8.85 mm
+  const rearClipBossBack = Number(((fullSplashShroud.bayonet.beamLen || 15.0) + 3.2).toFixed(2)); // 18.20 mm (+Z root)
+  const rearClipBossFwd = 8.40; // 5.20 mm tip relief + 3.20 mm solid wall (-Z tip)
+  const sgZ3Min = Math.max(tableBottomZ + 6.0 + rearClipBossFwd, shroudBootStepZ + 5.2 + rearClipBossFwd);
+  const sgZ3Max = gt2RecessZMin - rearClipBossBack - 2.5;
+  const sgZ3 = Number(Math.min(sgZ3Max, Math.max(sgZ3Min, 144.0)).toFixed(2));
+  const p8OverlapsRearClipZ = (p8.z - p8.rFlange) < (sgZ3 + rearClipBossBack - 1.0);
+  const sgY3Min = p8OverlapsRearClipZ
+    ? (p8.y + p8.rFlange + 1.0 + rearClipBossN)
+    : Math.max(shroudRearInY - 3.0, p8.y + 13.0) + rearClipBossN;
+  const motorFrontAtMaxSlideY = (motorY - motorSlotTravel) - (p.motorFluxRingOD || p.motorOD) * 0.5;
+  const sgY3Max = Math.min(
+    motorFrontAtMaxSlideY - 2.0 - rearClipBossN,
+    (motorY - motorSlotTravel) - motorRecessR - snapPinHeadR - 3.2
+  );
+  const sgY3 = Number((0.5 * (sgY3Min + sgY3Max)).toFixed(2));
+  const sgPin3ClearMotor = Math.hypot((motorY - motorSlotTravel) - sgY3, motorZ - sgZ3) >= (motorRecessR + snapPinHeadR + 3.2);
+  const sgPin3ClearP8 = !p8OverlapsRearClipZ
+    ? (Math.hypot((sgY3 - rearClipBossN) - p8.y, (sgZ3 + rearClipBossBack) - p8.z) >= (p8.rFlange + 1.5))
+    : ((sgY3 - rearClipBossN) >= (p8.y + p8.rFlange + 0.8));
+  const hasRearLowerPin = (sgZ3Max >= sgZ3Min) && (sgY3Max >= sgY3Min - 0.5) && sgPin3ClearMotor && sgPin3ClearP8;
   const hasRearUpperPin = (sgZ2 < cframeTopZ - 7.5) && (sgY2 > p5.y + primaryTensSlotW * 0.5 + 14.0);
 
   const visorStartAngle = p6.theta - (6 * Math.PI) / 180;
@@ -2766,8 +2805,34 @@ export function computeSawKinematics(rawParams) {
     { y: sgY0, z: sgZ0, role: 'front_low',  type: 'snap',  tx: txF, ty: tzF, nx: nxF, ny: nzF },
     { y: sgY1, z: sgZ1, role: 'front_high', type: 'snap',  tx: txF, ty: tzF, nx: nxF, ny: nzF },
     ...(hasRearUpperPin ? [{ y: sgY2, z: sgZ2, role: 'rear_upper', type: 'snap',  tx: txR, ty: tzR, nx: nxR, ny: nzR }] : []),
-    ...(hasRearLowerPin ? [{ y: sgY3, z: sgZ3, role: 'rear_lower', type: 'dowel', tx: 0, ty: -1, nx: 1, ny: 0 }] : [])
+    ...(hasRearLowerPin ? [{ y: sgY3, z: sgZ3, role: 'rear_lower', type: 'snap', tx: 0, ty: -1, nx: 1, ny: 0 }] : [])
   ];
+
+  // Front-Side Universal Vertical M4 Accessory Slot on 03_cframe_drive_spine (right +X outside face!):
+  // M4 Hex / SHCS bolts pass left-to-right (-X -> +X) with heads recessed 100% flush inside 03's anti-rotation
+  // 7.35 × 4.2 mm -X channel (zero belt interference), exposing a clean 4.4 mm vertical slot on the +X outside!
+  const accY = Number((0.5 * (sgY0 + sgY1) + 0.5).toFixed(2));
+  const accTOnB0B1 = (accY - sgY0) / Math.max(1e-3, sgY1 - sgY0);
+  const accZOnB0B1 = sgZ0 + accTOnB0B1 * (sgZ1 - sgZ0);
+  const accSlotW = Number((m4HoleR * 2).toFixed(2));      // 4.40 mm M4 vertical through-slot on +X outside face
+  const accTrackW = Number((m4HexAF + 0.10).toFixed(2));  // 7.35 mm flush anti-rotation M4 hex-head/SHCS/nut channel on -X
+  const accZTopFull = Number((accZOnB0B1 - 2.0).toFixed(2));
+  const accInnerArchR = Math.max(40.0, bladeInnerR - 7.0);
+  const accInnerArchZ = bladeCenterZ + Math.sqrt(Math.max(0, accInnerArchR * accInnerArchR - accY * accY));
+  const accClearStabZ = stabClampZ + Math.sqrt(Math.max(0, 17.5 * 17.5 - (accY - stabClampY) * (accY - stabClampY)));
+  const accZBot = Number(Math.max(accInnerArchZ + 11.5, accClearStabZ, p6.z + 4.5).toFixed(2));
+  // Trimmed 50% from the top (bottom end stays fixed)
+  const accZTop = Number((accZBot + 0.5 * (accZTopFull - accZBot)).toFixed(2));
+  const frontAccessorySlot = {
+    enabled: (accZTopFull - accZBot) >= 20.0,
+    y: accY,
+    zBot: accZBot,
+    zTop: accZTop,
+    travelMm: Number((accZTop - accZBot).toFixed(1)),
+    slotW: accSlotW,
+    trackW: accTrackW,
+    trackDepth: wCore0
+  };
 
   const beltCoverBolts = [
     { y: coverRearBoltY, z: coverRearTopZ },
@@ -3261,7 +3326,7 @@ export function computeSawKinematics(rawParams) {
     idlerPocketDepth, idlerBearingRightOffset,
     vGuidePocketDepth, vGuideBearingRightOffset,
     useIdlerBushing, idlerBoltDia, idlerAxleClearanceR, idlerHexAF, idlerHexCircumR, idlerSocketDia, idlerSocketR, idlerPulleyBoreR,
-    motorCradleBolts, splashGuardBolts, splashGuardWallT, splashGuardInterlock, beltCoverBolts, beltCoverInterlock,
+    motorCradleBolts, splashGuardBolts, splashGuardWallT, splashGuardInterlock, frontAccessorySlot, beltCoverBolts, beltCoverInterlock,
     electronics,
     metrics: {
       motorLoadRpm,
@@ -3578,7 +3643,7 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     kin.pinchTire?.enabled
       ? `  8. Snap 2× thin TPU 95A pinch tire cases (14b/14c, Ø${kin.pinchTire.od.toFixed(1)} mm) onto 2× 624ZZ bearings, mount them onto 14_under_table_pinch_bridge.stl (snap-lip mouth toward 14's Ø5.86 mm bosses, closed 0.48 mm TPU shield toward rear M4 Nyloc nuts!), drop into the sump saddle notches, and adjust both slotted rollers to ~0.1 mm from the blade faces (zero metal-on-diamond contact!).`
       : '  8. Mount 2× 624ZZ pinch bearings onto 14_under_table_pinch_bridge.stl (Ø5.86 mm raised bosses clear 624ZZ shields!), drop into the sump saddle notches, and adjust the right slotted bearing to ~0.1 mm from the blade face.',
-    `  9. Click 06_full_splash_shroud.stl straight RIGHT (+X) onto 03's 3 rigid 45° snap-latch pins + rear-lower locating dowel until all 3 twin-jaw ABS clips audibly SNAP flush (ZERO downward slotting — skin-tight front visor & inner liner hug the blade within 1.15 mm!). Snap tapered 12_upper_belt_cover.stl onto the spine's 3 conical locating sockets and secure with 3× M4×${beltCoverBoltLenMm} SHCS into spine captive nuts at w=${kin.wCoverNut.toFixed(1)} mm; seat the sleek one-piece rear-reaching upper stabilizer (15_upper_stabilizer.stl w/ ${kin.pinchTire?.enabled ? '2× TPU-cased 624ZZ pinch rollers 15d/15e' : '2× 624ZZ pinch bearings'} + 15f/15g front inner-race washers + captive M4 hex nut) into 03's -X tangent track and lock flush from +X with press-on yellow 15c knob (M4×${Math.round(kin.stabLockBoltLen || 30)} SHCS + M4 flat washer).`,
+    `  9. Click 06_full_splash_shroud.stl straight RIGHT (+X) onto 03's ${kin.splashGuardBolts.length} identical rigid 45° snap-latch pins until all ${kin.splashGuardBolts.length} twin-jaw ABS clips audibly SNAP flush (ZERO downward slotting — skin-tight front visor & inner liner hug the blade within 1.15 mm!). Snap tapered 12_upper_belt_cover.stl onto the spine's 3 conical locating sockets and secure with 3× M4×${beltCoverBoltLenMm} SHCS into spine captive nuts at w=${kin.wCoverNut.toFixed(1)} mm; plug the swappable fixed-height one-piece upper stabilizer (15_upper_stabilizer_${Math.round(kin.pinchHigh.wheelGapMm)}mm.stl w/ ${kin.pinchTire?.enabled ? '2× TPU-cased 624ZZ pinch rollers 15d/15e' : '2× 624ZZ pinch bearings'} + 15f/15g front inner-race washers + captive M4 hex nut) into 03's compact fixed -X anti-rotation socket and lock flush from +X with press-on yellow 15c knob (M4×${Math.round(kin.stabLockBoltLen || 30)} SHCS + M4 flat washer).`,
     ` 10. Push ${kin.frontLegSupport?.enabled ? '6×' : '4×'} snap-in TPU 20_anti_slip_foot.stl feet into the base underside sockets${kin.frontLegSupport?.enabled ? ' (2× sump, 2× rear chassis, 2× under 02b_worktable_front_legs.stl)' : ''}. Screw rigid yellow 13b_sump_drain_handle.stl clockwise into squat oversized TPU 13_sump_drain_plug.stl until the Ø12.0 mm shoulder seats flush against the TPU collar, then push firmly into the front-left Ø10 mm drain port (dual Ø10.70 mm ribs lock tight!).${kin.frontLegSupport?.enabled ? ' Press 2× TPU 20c_leg_tpu_cap.stl vibration-damping caps onto the tops of 02b_worktable_front_legs.stl and slide 02b straight DOWN (-Z) onto the front 45° dovetail of 01_water_sump_base.stl until dead-flush on the bench (universal flat-resting leg tops — swap worktable sizes anytime!).' : ''} Install 02_removable_worktable.stl (rear 45° tongues first, then lower the front straight down flat onto the sump rim${kin.frontLegSupport?.enabled ? ' & TPU leg cushion caps' : ''}), drop 16_worktable_throat_insert.stl into the 45° seat, fill to the interior fill ledge, spin by hand, and test at low RPM!`,
     ...(params.includeElectronicsBay
       ? [

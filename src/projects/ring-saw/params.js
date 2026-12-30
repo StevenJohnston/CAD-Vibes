@@ -334,22 +334,22 @@ export const BEARING_SNAP_PRESETS = {
 
 export const THROAT_PRESETS = {
   'open-visibility': {
-    label: 'Open-View Low-Profile (GT2-1120mm Belt, Compact 624ZZ P6 @ 124°, Rear Stabilizer, >95° Sightline)',
+    label: 'Open-View Low-Profile (GT2-1140mm Belt, Compact 624ZZ P6 @ 132°, Swappable 32 mm Stabilizer)',
     throatPreset: 'open-visibility',
     includeUpperStabilizer: true,
-    stabilizerHeightMm: 12.5
+    stabilizerHeightMm: 32.0
   },
   'low-stabilized': {
-    label: 'Mid-Throat Low-Profile (GT2-1160mm Belt, Compact 624ZZ P6 @ 136°, Rear Stabilizer)',
+    label: 'Mid-Throat Low-Profile (GT2-1160mm Belt, Compact 624ZZ P6 @ 136°, Swappable 28 mm Stabilizer)',
     throatPreset: 'low-stabilized',
     includeUpperStabilizer: true,
-    stabilizerHeightMm: 12.5
+    stabilizerHeightMm: 28.0
   },
   'tall-1140': {
-    label: 'Open-View Legacy P_drive (GT2-1140mm Belt, Compact 624ZZ P6 @ 124°)',
+    label: 'Open-View Legacy P_drive (GT2-1140mm Belt, Compact 624ZZ P6 @ 124°, Swappable 40 mm Stabilizer)',
     throatPreset: 'tall-1140',
     includeUpperStabilizer: true,
-    stabilizerHeightMm: 14.0
+    stabilizerHeightMm: 40.0
   }
 };
 
@@ -455,7 +455,7 @@ export const DEFAULT_PARAMS = {
   pwmHeight: 32.0,            // Verified RioRand PWM metal case height (32 mm bottom-to-top, PCB flat horizontal!)
 
   // Lateral Blade-Centering & Stabilization (4x 624ZZ Pinch Bearings w/ Thin TPU Tires + Deep U-Channel Belt/Blade Arches)
-  stabilizerHeightMm: 12.5,   // Height of adjustable rear-reaching upper pinch stabilizer center above worktable (12.5 mm = ~5.0 mm TPU-tire bottom above table for 3–4.5 mm glass; adjusts 8–22 mm!)
+  stabilizerHeightMm: 32.0,   // Clear vertical gap (mm) from worktable top to bottom of swappable fixed-height upper stabilizer wheels (default 32 mm = 3.2 cm right below P6=132° visor; print 6, 15, 25, 32 mm arms for the SAME 03 spine!)
   bladeGuideClearance: 0.10,  // Per-side lateral pinch guide clearance from diamond blade face (mm)
   pinchTireWall: 1.00,        // Radial wall thickness of replaceable snap-on TPU 95A tire case encasing each 624ZZ lateral pinch bearing (1.00 mm -> Ø15.0 mm smooth diamond-safe OD; 0.00 = bare steel 624ZZ!)
   vGuideRadialGap: 0.35,      // Legacy param retained for config compatibility (TPU V-guides removed)
@@ -577,7 +577,7 @@ export function validateParams(raw = {}) {
   p.pwmLength = clamp(p.pwmLength, 72, 102, DEFAULT_PARAMS.pwmLength);
   p.pwmWidth = clamp(p.pwmWidth, 46, 68, DEFAULT_PARAMS.pwmWidth);
   p.pwmHeight = clamp(p.pwmHeight, 26, 44, DEFAULT_PARAMS.pwmHeight);
-  p.stabilizerHeightMm = clamp(p.stabilizerHeightMm, 8.0, 32.0, DEFAULT_PARAMS.stabilizerHeightMm);
+  p.stabilizerHeightMm = clamp(p.stabilizerHeightMm, 4.0, 40.0, DEFAULT_PARAMS.stabilizerHeightMm);
   p.bladeGuideClearance = clamp(p.bladeGuideClearance, 0.04, 0.30, DEFAULT_PARAMS.bladeGuideClearance);
   p.pinchTireWall = clamp(p.pinchTireWall, 0.00, 1.50, DEFAULT_PARAMS.pinchTireWall);
   p.vGuideRadialGap = clamp(p.vGuideRadialGap, 0.0, 1.0, DEFAULT_PARAMS.vGuideRadialGap);

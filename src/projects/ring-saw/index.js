@@ -67,7 +67,7 @@ export const ringSawProject = {
           paramKey: 'throatPreset',
           label: 'C-Frame Throat & Primary Belt Layout',
           options: THROAT_PRESETS,
-          hint: 'Open-View Low-Profile (GT2-1120mm belt, 274 mm frame height) pushes compact 624ZZ P6 back to 124° with a rear-reaching upper stabilizer and straight-on snap-fit splash guard for >95° unobstructed top-down blade visibility!'
+          hint: 'Open-View Low-Profile (GT2-1140mm belt, 271 mm frame height) positions compact 624ZZ P6 at 132° with a clean wide-open C-frame and swappable fixed-height one-piece upper stabilizers (32 mm default wheel gap)!'
         },
         {
           key: 'bearing',
@@ -124,12 +124,12 @@ export const ringSawProject = {
         { key: 'tableDepth', label: 'Worktable Depth (Front-Back)', min: 160, max: 336, step: 2, unit: 'mm', decimals: 0 },
         { key: 'wallThickness', label: 'Sump Wall Thickness', min: 3.2, max: 6.0, step: 0.2, unit: 'mm', decimals: 1 },
         { key: 'tableThickness', label: 'Worktable Deck Thickness', min: 4.5, max: 8.5, step: 0.5, unit: 'mm', decimals: 1 },
-        { key: 'stabilizerHeightMm', label: 'Upper Stabilizer Height', min: 8, max: 30, step: 0.5, unit: 'mm', decimals: 1 }
+        { key: 'stabilizerHeightMm', label: 'Swappable Stabilizer Wheel Gap', min: 4, max: 40, step: 1, unit: 'mm', decimals: 0 }
       ],
       toggles: [
         { key: 'includeSplashHood', label: 'Splash Hood' },
         { key: 'includeBeltCover', label: 'Belt Cover' },
-        { key: 'includeUpperStabilizer', label: 'Adjustable Upper Blade Stabilizer (2× 624ZZ)', spanFull: true, highlight: 'emerald' }
+        { key: 'includeUpperStabilizer', label: 'Swappable Fixed-Height Upper Stabilizer (2× 624ZZ)', spanFull: true, highlight: 'emerald' }
       ]
     },
     {
