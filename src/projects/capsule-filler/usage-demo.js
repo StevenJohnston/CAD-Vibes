@@ -139,7 +139,10 @@ export function buildCapsuleFillerUsageDemo(assembly) {
   const byId = makePartLookup(assembly);
   const isM4 = params.fastenerMode === 'm4-bolts';
   const zLift = params.includeTpuFeet ? L.footPadThick : 0;
-  const bodyTopZ = L.zBodyTop + zLift; // world top of the Body Plate deck
+  // World top of the Body Plate deck at the current Press / Lock
+  // Preview position: zBodyBot already includes currentGap, so this
+  // follows the plate whether Fill Ready or locked down.
+  const bodyTopZ = L.zBodyTop + zLift;
 
   const phases = [
     { id: 'build',   short: '1. Build Press',    title: 'Phase 1 · Build the Press (Exploded → Assembled)' },
@@ -593,6 +596,12 @@ export function buildCapsuleFillerUsageDemo(assembly) {
 
   if (byId.has('powder_spreader')) {
     const spreadWork = [0, spreaderY, bodyTopZ];
+    // Sweep must keep the card inside the guard chamber: on small
+    // grids the card nearly fills the chamber depth, so ±0.35H would
+    // bury its ends in the guard walls. The 2 mm margin also clears
+    // the guard's rounded inner corners, which curve inboard of the
+    // straight wall faces.
+    const sweepAmp = Math.max(0, Math.min(L.spreaderH * 0.35, L.guardInnerHalfY - L.spreaderH * 0.5 - 2.0));
     pushStep({
       id: 'demo-spread-powder',
       phaseId: 'fill',
@@ -610,10 +619,10 @@ export function buildCapsuleFillerUsageDemo(assembly) {
           [0, -24 * 1.15, spreadWork[2] + 30],
           [spreadWork[0], spreadWork[1], spreadWork[2] + 30],
           spreadWork,
-          [spreadWork[0], spreadWork[1] - L.spreaderH * 0.35, spreadWork[2]],
-          [spreadWork[0], spreadWork[1] + L.spreaderH * 0.35, spreadWork[2]],
-          [spreadWork[0], spreadWork[1] - L.spreaderH * 0.35, spreadWork[2]],
-          [spreadWork[0], spreadWork[1] + L.spreaderH * 0.35, spreadWork[2]],
+          [spreadWork[0], spreadWork[1] - sweepAmp, spreadWork[2]],
+          [spreadWork[0], spreadWork[1] + sweepAmp, spreadWork[2]],
+          [spreadWork[0], spreadWork[1] - sweepAmp, spreadWork[2]],
+          [spreadWork[0], spreadWork[1] + sweepAmp, spreadWork[2]],
           [spreadWork[0], spreadWork[1], spreadWork[2] + 30],
           // Translate to staging XY at height, then descend — a
           // direct diagonal home drags the card through the deck.
@@ -634,7 +643,11 @@ export function buildCapsuleFillerUsageDemo(assembly) {
   }
 
   if (byId.has('tamper_tool')) {
-    const pressDz = bodyTopZ - L.tamperPinH * 0.85;
+    // Pin tips land at the holder z when flipped (spin pivot at the
+    // bounds centre). Keep them 1 mm above the base top: at low
+    // currentGap the Body Plate is already bottomed and the old
+    // 0.85×pinH press drove the tips ~2 mm into the base.
+    const pressDz = Math.max(bodyTopZ - L.tamperPinH * 0.85, zLift + L.baseTopZ + 1.0);
     const tampWork = [0, -tamperY, pressDz];
     // Flip in place at height, translate at height, then descend —
     // the 'return' spin peaks (pins down) mid-clip, so the descent
@@ -858,6 +871,15 @@ export function buildCapsuleFillerUsageDemo(assembly) {
   }
 
   if (byId.has('cap_plate') && byId.has('middle_plate')) {
+    // Flip lift must clear the plate's half-width when vertical: a
+    // fixed 75 dipped the corners of large plates (half-width ~97)
+    // into the Middle Plate. The spin pivot is the mesh-bounds centre
+    // (align pins push it above the plate's own mid-thickness), so
+    // lift = middle top + margin + half-width + pivot z − holder z.
+    const capBounds = byId.get('cap_plate')?.bounds;
+    const capPivotZ = capBounds ? 0.5 * (capBounds.minZ + capBounds.maxZ) : L.capPlateThick * 0.5;
+    const middleTopWorld = (byId.get('middle_plate')?.assemblyTransform?.position?.[2] ?? 0) + L.midPlateThick;
+    const flipLift = Math.max(75, middleTopWorld + 3 + Math.max(L.plateHalfX, L.plateHalfY) + capPivotZ - (byId.get('cap_plate')?.assemblyTransform?.position?.[2] ?? 0));
     pushStep({
       id: 'demo-flip-seat',
       phaseId: 'caplock',
@@ -881,8 +903,8 @@ export function buildCapsuleFillerUsageDemo(assembly) {
           partId: 'cap_plate',
           waypoints: [
             [0, benchDy, benchHolderDz],
-            [0, benchDy, 75],
-            [0, 0, 75],
+            [0, benchDy, flipLift],
+            [0, 0, flipLift],
             [0, 0, 0]
           ],
           spin: { axis: 'y', turns: 0.5 },

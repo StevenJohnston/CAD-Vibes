@@ -361,8 +361,15 @@ function surfacePenetration(src, dst, samples, contactTolMm, depthStride = 8) {
     // fits), or the origin lands outside the other solid and depths
     // inflate to the far wall.
     const probeOrigin = (d) => [point[0] + d[0] * 0.004 + 0.002, point[1] + d[1] * 0.004 + 0.003, point[2] + d[2] * 0.004 + 0.001];
-    const exitPlus = dst.nearestHit(probeOrigin(normal), normal);
-    const exitMinus = dst.nearestHit(probeOrigin([-normal[0], -normal[1], -normal[2]]), [-normal[0], -normal[1], -normal[2]]);
+    // Guard: if the nudge lands the origin past a thin destination wall
+    // (sample sitting on a press-fit flank), nearestHit would report the
+    // far outer boundary instead of the wall and inflate the depth.
+    // A genuinely buried sample keeps both probe origins inside.
+    const originPlus = probeOrigin(normal);
+    const originMinus = probeOrigin([-normal[0], -normal[1], -normal[2]]);
+    if (!dst.pointInside(originPlus) || !dst.pointInside(originMinus)) continue;
+    const exitPlus = dst.nearestHit(originPlus, normal);
+    const exitMinus = dst.nearestHit(originMinus, [-normal[0], -normal[1], -normal[2]]);
     if (exitPlus === Infinity || exitMinus === Infinity
       || exitPlus <= contactTolMm || exitMinus <= contactTolMm) continue;
     inside++;

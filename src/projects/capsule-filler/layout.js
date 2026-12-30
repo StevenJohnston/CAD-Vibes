@@ -217,7 +217,11 @@ export function computeFillerLayout(params) {
   const tamperBaseH = 9.0;
   const spreaderMargin = guardInnerHalfX < 18.0 ? 2.4 : 5.0;
   const spreaderW = round2(Math.max(9.0, guardInnerHalfX * 2 - spreaderMargin));
-  const spreaderH = round2(Math.max(32.0, Math.min(46.0, spreaderW * 2.2)));
+  // Height must fit the guard chamber with sweep room to spare: at
+  // 2.2x width (the old rule) a 2x3 card was 46 mm tall in a 20 mm
+  // chamber and its ends buried in the guard walls. Cap at the
+  // chamber half-depth (the demo sweep adds a corner margin on top).
+  const spreaderH = round2(Math.max(9.0, Math.min(46.0, spreaderW * 2.2, guardInnerHalfY)));
   const spreaderT = 3.2;
 
   // Precompute gridRows × gridCols hole centers once

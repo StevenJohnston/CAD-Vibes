@@ -592,7 +592,10 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
         // Exploded: hangs below the dropped base (base explodes to
         // zLift - 18) and outboard of the thumb caps, so neither the
         // shank nor the head intersects the plate or the cap socket.
-        explodedOffset: [sc.x * 0.32, sc.y * 0.32, -72],
+        // Drop is length-aware: bolt top must clear the exploded cap
+        // bottom (capAtZ - 42) by 2 mm for every auto-selected bolt
+        // length (a fixed -72 grazed the cap socket on short bolts).
+        explodedOffset: [sc.x * 0.32, sc.y * 0.32, -(45.4 + boltRef.headH + boltRef.shankLen)],
         printOrientationNote: 'Standard on-hand M4 steel hardware — excluded from STL export.'
       }));
 

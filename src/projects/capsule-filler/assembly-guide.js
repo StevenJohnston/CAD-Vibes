@@ -36,7 +36,7 @@ function buildClips(stageSpecs, byId, fallbackActiveIds) {
           label: p?.name || pid,
           tStart: s,
           tEnd: e,
-          waypoints: [startVec, [0, 0, 0]],
+          waypoints: Array.isArray(spec.fromPath) ? spec.fromPath : [startVec, [0, 0, 0]],
           spin: spec.spin || null,
           showTrail: true
         });
@@ -235,7 +235,10 @@ export function buildCapsuleFillerAssemblyGuide(assembly) {
       stages: [
         { ids: ['ref_m4_nut_1', 'ref_m4_nut_2', 'ref_m4_nut_3', 'ref_m4_nut_4'], from: [0, 0, 34], stagger: 0.14 },
         { ids: ['ref_m4_bolt_1', 'ref_m4_bolt_2', 'ref_m4_bolt_3', 'ref_m4_bolt_4'], from: [0, 0, -34], spin: { axis: 'z', turns: 2.0 }, stagger: 0.14 },
-        { ids: ['m4_thumb_cap_1', 'm4_thumb_cap_2', 'm4_thumb_cap_3', 'm4_thumb_cap_4'], from: [0, 0, -48], stagger: 0.14 }
+        // 3-point rise like the demo: a single 2-point ease crawls
+        // through press-fit tooth engagement and spikes the measured
+        // depth past the pair-rule cap on small grids.
+        { ids: ['m4_thumb_cap_1', 'm4_thumb_cap_2', 'm4_thumb_cap_3', 'm4_thumb_cap_4'], fromPath: [[0, 0, -40], [0, 0, -14], [0, 0, 0]], stagger: 0.14 }
       ],
       cameraDir: [1.15, -0.75, 0.55],
       hardware: [

@@ -305,7 +305,9 @@ export function buildPowderSpreader(params, L) {
   const outerPoly = makeRoundedRect2D(0, 0, W, H, outerCR, 6);
 
   // Lower flat half (0 .. bladeT) + upper thickened ergonomic spine (bladeT .. T)
-  const spineH = H - 11.0;
+  // Floor at 3 mm so compact cards (H ≈ chamber depth) keep a real
+  // spine instead of a degenerate sliver.
+  const spineH = Math.max(3.0, H - 11.0);
   const spineCY = y1 - spineH * 0.5;
   const spineW = Math.max(W - 1.2, W * 0.85);
   const spineCR = Math.max(0.9, Math.min(3.2, spineW * 0.25));

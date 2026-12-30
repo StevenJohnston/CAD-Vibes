@@ -93,6 +93,24 @@ const checkOpts = {
       tolerance: { maxSurfacePct: 8, maxVolumePctSmaller: 1.0, maxDepthMm: 0.2 },
       reason: 'designed radial press-fit of socket teeth on bolt head'
     },
+    // 45° throat/pocket flare grazing contact at rest: the cap-plate
+    // pocket cones sit ~0.2 mm into the middle-plate throat flares
+    // (vol 0.00% measured; the flares are designed to catch caps during
+    // the flip). Depth capped at 0.25 mm — a real seating error flags.
+    {
+      a: 'middle_plate', b: 'cap_plate',
+      tolerance: { maxSurfacePct: 0.5, maxVolumePctSmaller: 0.1, maxDepthMm: 0.25 },
+      reason: '45° throat/pocket flare grazing contact at rest'
+    },
+    // Press bottoming: body-plate bottom face is coplanar with the base
+    // deck and its guide-bore chamfers graze the column bases (vol
+    // 0.00% measured). On small grids the same absolute contact area is
+    // a larger % of the smaller plate. Depth capped at the rigid limit.
+    {
+      a: 'base_plate', b: 'body_plate',
+      tolerance: { maxSurfacePct: 0.75, maxVolumePctSmaller: 0.1, maxDepthMm: 0.3 },
+      reason: 'press bottoming deck contact + guide-bore chamfer graze'
+    },
     // The bellows is modelled at free height; the body plate compresses
     // it by design (preload + press stroke). Surface/volume are not
     // meaningful for a rigid model of a compressing spring, so only the
