@@ -71,14 +71,28 @@ function buildPinchBearingBody(mb, outerPoly, opts) {
     bossR = 2.93, // Verified <= Ø5.86 mm clears 624ZZ Ø6.10 mm inner-race land (zero shield rub!)
     slotHalfTravel = 1.5,
     tanTilt = 0,
-    skipEdgeMatch = null
+    skipEdgeMatch = null,
+    saddleBand = null
   } = opts;
 
+  // Optional bridge-only saddle band: saddleBand.lowerPoly (y < yLo, carrying all bearing
+  // slots/bosses) and saddleBand.bandPoly (y >= yLo, the top flange sitting in the printed
+  // sump saddle notch) are the two exact rectangles the stepped outline is composed of.
+  // The band is built as a second layer proud of the main front/back faces by
+  // frontProud/backProud, so it grips the printed notch rims tightly instead of rocking
+  // on the shared 0.25 mm sliding clearance. The lower body is built exactly as before.
+  let lowerPoly = outerPoly;
+  let bandPoly = null;
+  if (saddleBand && saddleBand.lowerPoly && saddleBand.bandPoly) {
+    lowerPoly = saddleBand.lowerPoly;
+    bandPoly = saddleBand.bandPoly;
+  }
+
   const shiftY = (poly, dy) => Math.abs(dy) < 1e-7 ? poly : poly.map(p => ({ x: p.x, y: p.y + dy }));
-  const outer0 = outerPoly;
-  const outerHex = shiftY(outerPoly, -hexD * tanTilt);
-  const outerTop = shiftY(outerPoly, -thickY * tanTilt);
-  const hexChannelW = m4HexAF + 0.20; // 7.45 mm: slides M4 hex head or Nyloc smoothly anti-rotation & clears 7.0 mm SHCS!
+  const outer0 = lowerPoly;
+  const outerHex = shiftY(lowerPoly, -hexD * tanTilt);
+  const outerTop = shiftY(lowerPoly, -thickY * tanTilt);
+  const hexChannelW = m4HexAF + 0.20; // e.g. 7.45 mm upper stabilizer / 7.21 mm bridge: slides M4 hex head or Nyloc smoothly anti-rotation & clears 7.0 mm SHCS!
 
   const slotL = makeSlot2D(leftX - slotHalfTravel, bearingZ, leftX + slotHalfTravel, bearingZ, m4HoleR * 2, 10);
   const recessL = makeSlot2D(leftX - slotHalfTravel, bearingZ, leftX + slotHalfTravel, bearingZ, hexChannelW, 10);
@@ -93,6 +107,12 @@ function buildPinchBearingBody(mb, outerPoly, opts) {
     for (let i = 0; i < n; i++) {
       const nxt = (i + 1) % n;
       if (skipEdgeMatch && skipEdgeMatch(polyA[i], polyA[nxt])) continue;
+      // With a saddle band, the lower body's wall on the yLo interface edge is internal:
+      // the band's own front->back loft covers that wall across the full band thickness.
+      if (bandPoly) {
+        const yIf = saddleBand.yLo - zA * tanTilt;
+        if (Math.abs(polyA[i].y - yIf) < 1e-7 && Math.abs(polyA[nxt].y - yIf) < 1e-7) continue;
+      }
       const v00 = mb.addVertex(polyA[i].x, polyA[i].y, zA);
       const v01 = mb.addVertex(polyA[nxt].x, polyA[nxt].y, zA);
       const v11 = mb.addVertex(polyB[nxt].x, polyB[nxt].y, zB);
@@ -103,7 +123,7 @@ function buildPinchBearingBody(mb, outerPoly, opts) {
 
   // Layer 0 [0 .. hexD]: flat bed face with anti-rotation hex/Nyloc slot channels on BOTH sides
   mb.addTriangulatedZ(outer0, [recessL, recessR], 0, false);
-  if (skipEdgeMatch) addOuterWall(outer0, outerHex, 0, hexD);
+  if (skipEdgeMatch || bandPoly) addOuterWall(outer0, outerHex, 0, hexD);
   else if (Math.abs(tanTilt) > 1e-7) addLoftWallLoop(mb, outer0, outerHex, 0, hexD, false);
   else mb.addWallLoop(outer0, 0, hexD, false);
   mb.addWallLoop(recessL, 0, hexD, true);
@@ -114,7 +134,7 @@ function buildPinchBearingBody(mb, outerPoly, opts) {
   mb.addTriangulatedZ(recessR, [slotR], hexD, false);
 
   // Layer 1 [hexD .. thickY]: solid body with dual horizontal M4 adjustment slots
-  if (skipEdgeMatch) addOuterWall(outerHex, outerTop, hexD, thickY);
+  if (skipEdgeMatch || bandPoly) addOuterWall(outerHex, outerTop, hexD, thickY);
   else if (Math.abs(tanTilt) > 1e-7) addLoftWallLoop(mb, outerHex, outerTop, hexD, thickY, false);
   else mb.addWallLoop(outer0, hexD, thickY, false);
   mb.addWallLoop(slotL, hexD, thickY, true);
@@ -132,6 +152,87 @@ function buildPinchBearingBody(mb, outerPoly, opts) {
   mb.addWallLoop(bossRPoly, thickY, zTop, false);
   mb.addWallLoop(slotR, thickY, zTop, true);
   mb.addTriangulatedZ(bossRPoly, [slotR], zTop, true);
+
+  // Saddle-band cheeks (bridge-only): proud front/back faces on the y >= yLo flange only.
+  if (bandPoly) {
+    const frontProud = saddleBand.frontProud || 0;
+    const backProud = saddleBand.backProud || 0;
+    const zFront = -frontProud;
+    const zBack = thickY + backProud;
+    // Stem x-range along the yLo interface (lower body's top edge).
+    let stemXLo = -Infinity, stemXHi = Infinity;
+    for (let i = 0; i < lowerPoly.length; i++) {
+      const nxt = (i + 1) % lowerPoly.length;
+      if (Math.abs(lowerPoly[i].y - saddleBand.yLo) < 1e-7 && Math.abs(lowerPoly[nxt].y - saddleBand.yLo) < 1e-7) {
+        stemXLo = Math.min(lowerPoly[i].x, lowerPoly[nxt].x);
+        stemXHi = Math.max(lowerPoly[i].x, lowerPoly[nxt].x);
+      }
+    }
+    // Subdivide the band's bottom (yLo) edge at the stem x-range so front/back face
+    // triangulations and wall segments share identical vertices.
+    const bandPolySub = [];
+    for (let i = 0; i < bandPoly.length; i++) {
+      const nxt = (i + 1) % bandPoly.length;
+      const a = bandPoly[i], b = bandPoly[nxt];
+      bandPolySub.push({ x: a.x, y: a.y });
+      if (Math.abs(a.y - saddleBand.yLo) < 1e-7 && Math.abs(b.y - saddleBand.yLo) < 1e-7) {
+        const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x);
+        for (const sx of [stemXLo, stemXHi]) {
+          if (sx > x0 + 1e-7 && sx < x1 - 1e-7) bandPolySub.push({ x: sx, y: saddleBand.yLo });
+        }
+      }
+    }
+    const bandFront = shiftY(bandPolySub, -zFront * tanTilt);
+    const bandBack = shiftY(bandPolySub, -zBack * tanTilt);
+    mb.addTriangulatedZ(bandFront, [], zFront, false);
+    // Band side walls in the same z-bands as the lower body (zFront, 0, hexD, thickY,
+    // zBack) so wall end edges split exactly at the lower body's layer breaks and at
+    // the front/back step walls. The bottom-edge portion over the stem x-range is
+    // internal to the union, so those sub-segments get no wall.
+    const zBands = [[zFront, 0], [0, hexD], [hexD, thickY], [thickY, zBack]];
+    for (const [zA, zB] of zBands) {
+      if (zB - zA < 1e-7) continue;
+      const polyA = shiftY(bandPolySub, -zA * tanTilt);
+      const polyB = shiftY(bandPolySub, -zB * tanTilt);
+      const yBotA = saddleBand.yLo - zA * tanTilt;
+      for (let i = 0; i < polyA.length; i++) {
+        const nxt = (i + 1) % polyA.length;
+        const a = polyA[i], b = polyA[nxt];
+        if (Math.abs(a.y - yBotA) < 1e-7 && Math.abs(b.y - yBotA) < 1e-7) {
+          if (Math.min(a.x, b.x) >= stemXLo - 1e-7 && Math.max(a.x, b.x) <= stemXHi + 1e-7) continue;
+        }
+        mb.addQuadIdx(
+          mb.addVertex(a.x, a.y, zA), mb.addVertex(b.x, b.y, zA),
+          mb.addVertex(polyB[nxt].x, polyB[nxt].y, zB), mb.addVertex(polyB[i].x, polyB[i].y, zB)
+        );
+      }
+    }
+    mb.addTriangulatedZ(bandBack, [], zBack, true);
+
+    // Step walls along the lower body's yLo interface edges: connect the lower front
+    // (z=0) / back (z=thickY) faces to the proud band faces. Both steps face -y (outward
+    // toward the stem), so pick the quad winding whose normal has a negative y component.
+    const addStepWall = (a, b, aTop, bTop) => {
+      const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+      const vx = aTop.x - a.x, vy = aTop.y - a.y, vz = aTop.z - a.z;
+      const ny = uz * vx - ux * vz;
+      if (ny < 0) mb.addQuadIdx(mb.addVertex(a.x, a.y, a.z), mb.addVertex(b.x, b.y, b.z), mb.addVertex(bTop.x, bTop.y, bTop.z), mb.addVertex(aTop.x, aTop.y, aTop.z));
+      else mb.addQuadIdx(mb.addVertex(a.x, a.y, a.z), mb.addVertex(aTop.x, aTop.y, aTop.z), mb.addVertex(bTop.x, bTop.y, bTop.z), mb.addVertex(b.x, b.y, b.z));
+    };
+    for (let i = 0; i < lowerPoly.length; i++) {
+      const nxt = (i + 1) % lowerPoly.length;
+      const a = lowerPoly[i], b = lowerPoly[nxt];
+      if (Math.abs(a.y - saddleBand.yLo) > 1e-7 || Math.abs(b.y - saddleBand.yLo) > 1e-7) continue;
+      addStepWall(
+        { x: a.x, y: a.y, z: 0 }, { x: b.x, y: b.y, z: 0 },
+        { x: a.x, y: a.y - zFront * tanTilt, z: zFront }, { x: b.x, y: b.y - zFront * tanTilt, z: zFront }
+      );
+      addStepWall(
+        { x: a.x, y: a.y - thickY * tanTilt, z: thickY }, { x: b.x, y: b.y - thickY * tanTilt, z: thickY },
+        { x: a.x, y: a.y - zBack * tanTilt, z: zBack }, { x: b.x, y: b.y - zBack * tanTilt, z: zBack }
+      );
+    }
+  }
 }
 
 export function buildPinchTpuTireMesh(kin) {
@@ -187,8 +288,11 @@ export function buildBladeGuides(params, kin) {
     const pl = kin.pinchLow;
 
     const xOuterL = kin.sumpLeftOuterX + 0.15;
-    const xInnerL = kin.sumpInnerMinX + tol;
-    const xInnerR = kin.sumpInnerMaxX - tol;
+    // Bridge-only: the hanging stem runs in the printed sump's inner walls, so use a
+    // tighter 0.12 mm/side X clearance (vs shared slidingClearance) to stop yaw/rock.
+    const stemTol = 0.12;
+    const xInnerL = kin.sumpInnerMinX + stemTol;
+    const xInnerR = kin.sumpInnerMaxX - stemTol;
     const xOuterR = kin.sumpRightOuterX - 0.15;
 
     const yAtFront = (zWorld) => (zWorld - pl.originZ) / pl.cos;
@@ -207,6 +311,23 @@ export function buildBladeGuides(params, kin) {
       { x: -xOuterR, y: ySaddle0 }
     ]);
 
+    // Bridge-only tightening (printed housing/kinematics untouched):
+    //   - hex trap channel 7.21 mm (helper adds +0.20) vs 6.9 mm M4 head: 0.31 mm total
+    //     anti-rotation play instead of 0.55 mm, so the bridge cannot spin about the bolts.
+    //   - M4 bore Ø4.10 mm (r = 2.0 + 0.05) instead of shared Ø4.40 mm sliding bore.
+    //   - Saddle-band cheeks 0.14 mm proud front & back on the flange only: the printed
+    //     notch keeps 0.25 mm/side, so the band grips it to 0.11 mm/side and cannot rock.
+    const cheekProud = 0.14;
+    // Exact rectangle halves of the stepped bridgePoly: hanging stem (below the saddle)
+    // and top flange (in the printed saddle notch).
+    const stemPoly = ensureCCW2D([
+      { x: -xInnerR, y: yBot0 }, { x: -xInnerL, y: yBot0 },
+      { x: -xInnerL, y: ySaddle0 }, { x: -xInnerR, y: ySaddle0 }
+    ]);
+    const flangePoly = ensureCCW2D([
+      { x: -xOuterR, y: ySaddle0 }, { x: -xOuterL, y: ySaddle0 },
+      { x: -xOuterL, y: yTop0 }, { x: -xOuterR, y: yTop0 }
+    ]);
     buildPinchBearingBody(mb, bridgePoly, {
       thickY: pl.bridgeThickY,
       standoffY: pl.standoffY,
@@ -214,12 +335,67 @@ export function buildBladeGuides(params, kin) {
       leftX: -pl.xLeft,
       rightX: -pl.xRight,
       bearingZ: 0,
-      m4HoleR: kin.m4HoleR,
-      m4HexAF: kin.m4BoltHexAF || kin.m4HexAF,
+      m4HoleR: 2.05,
+      m4HexAF: (kin.m4BoltHexAF || kin.m4HexAF) - 0.24,
       bossR: kin.miniBearingSafeLandR,
       slotHalfTravel: 1.5,
-      tanTilt: pl.tan
+      tanTilt: pl.tan,
+      saddleBand: { yLo: ySaddle0, lowerPoly: stemPoly, bandPoly: flangePoly, frontProud: cheekProud, backProud: cheekProud }
     });
+    // Anti-rotation wings (bridge-only): two plates running OUTSIDE the sump outer
+    // walls, 30 mm forward and 30 mm rearward of the flange, with their tops 0.10 mm
+    // below the worktable underside. The 0.12 mm inner-face gap to the sump walls and
+    // the long lever arms stop yaw/rocking: any rotation drives a wing tip into the
+    // sump wall or lifts it into the seated worktable. A short root rib in the flange
+    // Y-band ties each wing to the flange (the forward/rearward extents stay strictly
+    // outboard of the housing rims). Boxes are placed in world (X,Y,Z) and converted
+    // into the bridge-local frame; added before the cheek translate so the assembly
+    // compensation below leaves world positions unchanged.
+    const addWorldBox = (x0, x1, y0, y1, z0, z1) => {
+      const toLocal = (X, Y, Z) => ({
+        x: -X,
+        y: -pl.sin * (Y - pl.originY) + pl.cos * (Z - pl.originZ),
+        z: pl.cos * (Y - pl.originY) + pl.sin * (Z - pl.originZ)
+      });
+      const c = toLocal(0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (z0 + z1));
+      const C = {};
+      for (const [kX, X] of [['0', x0], ['1', x1]])
+        for (const [kY, Y] of [['0', y0], ['1', y1]])
+          for (const [kZ, Z] of [['0', z0], ['1', z1]]) C[kX + kY + kZ] = toLocal(X, Y, Z);
+      const quad = (keys) => {
+        const [a, b, cc, d] = keys.map(k => C[k]);
+        const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+        const vx = d.x - a.x, vy = d.y - a.y, vz = d.z - a.z;
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const gx = 0.25 * (a.x + b.x + cc.x + d.x) - c.x;
+        const gy = 0.25 * (a.y + b.y + cc.y + d.y) - c.y;
+        const gz = 0.25 * (a.z + b.z + cc.z + d.z) - c.z;
+        const ordered = nx * gx + ny * gy + nz * gz < 0 ? [a, d, cc, b] : [a, b, cc, d];
+        mb.addQuadIdx(...ordered.map(v => mb.addVertex(v.x, v.y, v.z)));
+      };
+      quad(['000', '010', '110', '100']); // x0
+      quad(['100', '110', '111', '101']); // x1
+      quad(['000', '100', '101', '001']); // y0
+      quad(['010', '011', '111', '110']); // y1
+      quad(['000', '001', '011', '010']); // z0
+      quad(['001', '101', '111', '011']); // z1
+    };
+    const wingTopZ = kin.tableBottomZ - 0.10;
+    const wingBotZ = wingTopZ - 3.0;
+    const wingYFront = pl.frontYAtTop - 30.0;
+    const wingYBack = pl.backYAtSaddle + 30.0;
+    for (const side of [-1, 1]) {
+      const wallX = side < 0 ? kin.sumpLeftOuterX : kin.sumpRightOuterX; // ±34.5 / ±35.5
+      const flangeEdgeX = side < 0 ? xOuterL : xOuterR;                  // ±34.35 / ±35.35 (world X = -local x)
+      const innerFaceX = wallX + side * 0.12;                            // 0.12 mm outboard of wall
+      const outerX = wallX + side * 7.0;                                 // ±41.5 / ±42.5
+      const rootInX = flangeEdgeX - side * 0.93;                         // overlaps flange by 0.93
+      addWorldBox(Math.min(innerFaceX, outerX), Math.max(innerFaceX, outerX), wingYFront, wingYBack, wingBotZ, wingTopZ);
+      addWorldBox(Math.min(rootInX, innerFaceX), Math.max(rootInX, innerFaceX), pl.frontYAtTop, pl.backYAtSaddle, wingBotZ, wingTopZ);
+    }
+    // Put the proud front cheek on the bed (minZ = 0); compensate the assembly position
+    // along the local +z world direction so every world position is unchanged.
+    mb.translate(0, 0, cheekProud);
     mb.ensureOutwardWinding();
 
     parts.push(createPart({
@@ -232,11 +408,11 @@ export function buildBladeGuides(params, kin) {
       qty: 1,
       ...partFilamentSpec('ABS_GF_RED', 'Maximum glass-fiber stiffness keeps the 0.10 mm lateral pinch-bearing gap rock-solid under heavy side cutting loads with zero wet creep.'),
       assemblyTransform: {
-        position: [0, pl.originY, pl.originZ],
+        position: [0, pl.originY - cheekProud * pl.cos, pl.originZ - cheekProud * pl.sin],
         rotation: [-Math.PI * 0.5 + pl.tiltRad, 0, Math.PI]
       },
       explodedOffset: [0, -48, -14],
-      printOrientationNote: `ABS-GF — Red (41200). Print flat on Z=0 (4 walls, 35% gyroid, front face down, raised bearing standoffs UP — ZERO supports!). Outer walls slope ${pl.tiltDeg.toFixed(1)}° so the 624ZZ axles point directly at the ring center for pure-tangent zero-friction rolling.`
+      printOrientationNote: `ABS-GF — Red (41200). Print flat on Z=0 (4 walls, 35% gyroid, front face down, raised bearing standoffs UP — ZERO supports!). Outer walls slope ${pl.tiltDeg.toFixed(1)}° so the 624ZZ axles point directly at the ring center for pure-tangent zero-friction rolling. Saddle-band cheeks grip the printed sump notch to 0.11 mm/side and the hanging stem runs 0.12 mm/side in the sump walls, so the bridge no longer rocks or spins unweighted. Twin wings run 30 mm forward and 30 mm rearward outside the sump walls, 0.12 mm clear of them and 0.10 mm below the worktable, so any rotation drives a wing tip into the sump wall or lifts it into the seated table.`
     }));
   }
 
