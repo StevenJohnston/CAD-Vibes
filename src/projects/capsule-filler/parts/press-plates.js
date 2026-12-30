@@ -16,9 +16,10 @@ import {
 } from '../../../cad/geom2d.js';
 import { addLoftRingWall, addStackedZLayers } from '../../../cad/primitives.js';
 import {
-  buildStencilTextLoops,
-  addEngravedStencilPockets
-} from '../../../cad/stencil-text.js';
+  buildNormalTextShapes,
+  measureNormalTextBox,
+  addEngravedNormalText
+} from '../../../cad/normal-text.js';
 
 const HOLE_SEGS = 24;
 const PIN_SEGS = 24;
@@ -217,18 +218,39 @@ function addLayeredPlateWithTopExtras(mb, layers, extraTopHoles = []) {
 }
 
 /**
- * Generates the smooth ergonomic winged perimeter polygon shared by Base Plate & Body Plate.
+ * Generates normal (non-split) sans-serif text shapes auto-scaled to fit cleanly within
+ * `maxWidth` (prevents overlap with front Poka-Yoke alignment pins on compact 1×1 / 2×2 grids).
  */
-export function makeWingedPlatePoly(L) {
-  return makeRoundedRect2D(0, 0, L.wingOuterX * 2, L.squareHalf * 2, L.wingCornerR, 8);
+function buildFittedLabelShapes(text, cx, cy, maxWidth, charW, charH, stroke, gap) {
+  const box = measureNormalTextBox(text, charW, charH, stroke, gap);
+  let s = 1.0;
+  if (box.width > maxWidth && box.width > 1e-3) {
+    s = maxWidth / box.width;
+  }
+  return buildNormalTextShapes(
+    text,
+    cx,
+    cy,
+    charW * s,
+    charH * s,
+    Math.max(0.36, stroke * s),
+    gap * s
+  );
 }
 
 /**
- * Generates the central square plate perimeter shared by Middle Plate, Cap Plate,
+ * Generates the smooth ergonomic winged perimeter polygon shared by Base Plate & Body Plate.
+ */
+export function makeWingedPlatePoly(L) {
+  return makeRoundedRect2D(0, 0, L.wingOuterX * 2, L.plateHalfY * 2, L.wingCornerR, 8);
+}
+
+/**
+ * Generates the central rectangular plate perimeter shared by Middle Plate, Cap Plate,
  * Powder Guard, and Alignment Tray.
  */
 export function makeSquarePlatePoly(L) {
-  return makeRoundedRect2D(0, 0, L.squareHalf * 2, L.squareHalf * 2, L.squareCornerR, 8);
+  return makeRoundedRect2D(0, 0, L.plateHalfX * 2, L.plateHalfY * 2, L.squareCornerR, 8);
 }
 
 // =========================================================================
@@ -293,11 +315,13 @@ export function buildBasePlate(params, L) {
 
   // Crisp engraved size + "BASE" label on front center apron (outside capsule zone!)
   const labelText = `BASE ${L.cap.stencil}`;
-  const labelY = -L.squareHalf + 4.4;
-  const textLoops = buildStencilTextLoops(labelText, 0, labelY, 2.3, 3.6, 0.52, 0.45);
+  const labelY = -L.plateHalfY + 4.4;
+  const maxLabelW = Math.max(12.0, 2 * (L.alignX - L.alignPinLargeR - 2.2));
+  const textShapes = buildFittedLabelShapes(labelText, 0, labelY, maxLabelW, 2.3, 3.6, 0.56, 0.45);
+  const textOuters = textShapes.map(s => s.outer);
 
-  addLayeredPlateWithTopExtras(mb, layers, [...colBaseHoles, ...textLoops]);
-  addEngravedStencilPockets(mb, textLoops, zTop, 0.65, true);
+  addLayeredPlateWithTopExtras(mb, layers, [...colBaseHoles, ...textOuters]);
+  addEngravedNormalText(mb, textShapes, zTop, 0.65, true);
 
   for (const gc of L.guideCols) {
     addStitchedTopPin(mb, gc.x, gc.y, zTop, gc.r, L.guideColH, {
@@ -397,8 +421,10 @@ export function buildBodyPlate(params, L) {
 
   // Engraved size + "BODY" label on front center margin (strictly clear of holes & pins)
   const labelText = `BODY ${L.cap.stencil}`;
-  const labelY = -L.squareHalf + 4.4;
-  const textLoops = buildStencilTextLoops(labelText, 0, labelY, 2.3, 3.6, 0.52, 0.45);
+  const labelY = -L.plateHalfY + 4.4;
+  const maxLabelW = Math.max(12.0, 2 * (L.alignX - L.alignPinLargeR - 2.2));
+  const textShapes = buildFittedLabelShapes(labelText, 0, labelY, maxLabelW, 2.3, 3.6, 0.56, 0.45);
+  const textOuters = textShapes.map(s => s.outer);
 
   // Outer perimeter wall + bottom & top caps
   mb.addWallLoop(outerPoly, 0, T, false);
@@ -410,11 +436,11 @@ export function buildBodyPlate(params, L) {
   );
   mb.addTriangulatedZ(
     outerPoly,
-    [...bodyTopLoops, ...guideBorePolys, ...socketPolys, ...wingTopHoles, ...bodyPinBaseHoles, ...textLoops],
+    [...bodyTopLoops, ...guideBorePolys, ...socketPolys, ...wingTopHoles, ...bodyPinBaseHoles, ...textOuters],
     T,
     true
   );
-  addEngravedStencilPockets(mb, textLoops, T, 0.55, true);
+  addEngravedNormalText(mb, textShapes, T, 0.55, true);
 
   for (const p of bodyPinSpecs) {
     addStitchedTopPin(mb, p.x, p.y, T, p.r, L.alignPinHeight, {
@@ -468,13 +494,15 @@ export function buildMiddlePlate(params, L) {
 
   // Engraved orientation label on Cap-facing top face so user NEVER flips it upside down!
   const labelText = `CAP UP ${L.cap.stencil}`;
-  const labelY = -L.squareHalf + 4.4;
-  const textLoops = buildStencilTextLoops(labelText, 0, labelY, 2.2, 3.4, 0.50, 0.42);
+  const labelY = -L.plateHalfY + 4.4;
+  const maxLabelW = Math.max(12.0, 2 * (L.alignX - L.alignPinLargeR - 2.2));
+  const textShapes = buildFittedLabelShapes(labelText, 0, labelY, maxLabelW, 2.2, 3.4, 0.54, 0.42);
+  const textOuters = textShapes.map(s => s.outer);
 
   mb.addWallLoop(outerPoly, 0, T, false);
   mb.addTriangulatedZ(outerPoly, [...botHoles, ...alignHoles], 0, false);
-  mb.addTriangulatedZ(outerPoly, [...topHoles, ...alignHoles, ...textLoops], T, true);
-  addEngravedStencilPockets(mb, textLoops, T, 0.55, true);
+  mb.addTriangulatedZ(outerPoly, [...topHoles, ...alignHoles, ...textOuters], T, true);
+  addEngravedNormalText(mb, textShapes, T, 0.55, true);
 
   mb.ensureOutwardWinding();
   return mb;
@@ -530,20 +558,33 @@ export function buildCapPlate(params, L) {
     .map(p => ({ ...p, lx: -p.x, ly: p.y }));
   const capPinBaseHoles = capPinSpecs.map(p => makeCircle2D(p.lx, p.ly, p.r + pinFillet, PIN_SEGS));
 
-  // Engraved size + "CAP" label on front center lip
+  // Engraved size + "CAP" label on front center lip (inner pocket side, Z = T)
   const labelText = `CAP ${L.cap.stencil}`;
-  const labelY = -L.squareHalf + 4.4;
-  const textLoops = buildStencilTextLoops(labelText, 0, labelY, 2.3, 3.6, 0.52, 0.45);
+  const labelY = -L.plateHalfY + 4.4;
+  const maxLabelW = Math.max(12.0, 2 * (L.alignX - L.alignPinLargeR - 2.2));
+  const textShapes = buildFittedLabelShapes(labelText, 0, labelY, maxLabelW, 2.3, 3.6, 0.56, 0.45);
+  const textOuters = textShapes.map(s => s.outer);
+
+  // Engraved step-by-step operating instructions on the solid outer back (Z = 0 in print frame),
+  // which becomes the TOP exterior face when Cap Plate is book-flipped (rotY = PI) onto the stack!
+  // Uses mirrorX = true so left-to-right text un-mirrors cleanly when flipped onto the assembled press.
+  const backInstructionShapes = params.includeTopInstructions
+    ? buildTopPlateInstructionShapes(L)
+    : [];
+  const backInstructionOuters = backInstructionShapes.map(s => s.outer);
 
   mb.addWallLoop(outerPoly, 0, T, false);
-  mb.addTriangulatedZ(outerPoly, socketHoles, 0, false);
+  mb.addTriangulatedZ(outerPoly, [...socketHoles, ...backInstructionOuters], 0, false);
+  if (backInstructionShapes.length > 0) {
+    addEngravedNormalText(mb, backInstructionShapes, 0, 0.50, false);
+  }
   mb.addTriangulatedZ(
     outerPoly,
-    [...pocketMouthHoles, ...socketHoles, ...capPinBaseHoles, ...textLoops],
+    [...pocketMouthHoles, ...socketHoles, ...capPinBaseHoles, ...textOuters],
     T,
     true
   );
-  addEngravedStencilPockets(mb, textLoops, T, 0.55, true);
+  addEngravedNormalText(mb, textShapes, T, 0.55, true);
 
   for (const p of capPinSpecs) {
     addStitchedTopPin(mb, p.lx, p.ly, T, p.r, L.alignPinHeight, {
@@ -555,4 +596,134 @@ export function buildCapPlate(params, L) {
 
   mb.ensureOutwardWinding();
   return mb;
+}
+
+/**
+ * Generates watertight normal (non-split) sans-serif instruction shapes (plus title divider bar)
+ * for the outer top face of the Cap Plate (printed at Z = 0 with mirrorX = true so rotY = PI
+ * renders upright left-to-right text on top of the assembled press). Automatically picks full,
+ * medium, or compact wording so every glyph stays crisp on a 0.4 mm nozzle from 1×1 to 12×12.
+ */
+function buildTopPlateInstructionShapes(L) {
+  // Unobstructed central canvas strictly inside straight outer edges & clear of corner sockets
+  const sideMargin = Math.max(4.5, L.plateHalfX * 0.085);
+  const availW = Math.max(24.0, 2 * (L.plateHalfX - sideMargin));
+  const availH = Math.max(24.0, 2 * (L.alignY - L.alignPinLargeR - 2.6));
+  const gridTag = `${L.gridRows}X${L.gridCols}`;
+
+  let title;
+  let steps;
+  if (availW >= 84.0) {
+    title = `CAPSULE FILLER  ${L.cap.stencil}  ${gridTag}`;
+    steps = [
+      '1. TRAY ON CAP - LOAD CAPS',
+      '2. TRAY ON BODY - LOAD BODIES',
+      '3. GUARD ON BODY - FILL + TAMP',
+      '4. MID CAP-UP FACE DOWN ON CAP',
+      '5. BOOK-FLIP BOTH ONTO BODY',
+      '6. PRESS DOWN FLAT TO LOCK',
+      '7. LIFT TOP PLATES TO EJECT'
+    ];
+  } else if (availW >= 58.0) {
+    title = `GUIDE  ${L.cap.stencil}  ${gridTag}`;
+    steps = [
+      '1. LOAD CAPS IN CAP',
+      '2. LOAD BODIES IN BODY',
+      '3. FILL + TAMP BODIES',
+      '4. MID CAP-UP TO CAP',
+      '5. FLIP BOTH ON BODY',
+      '6. PRESS FLAT + LIFT'
+    ];
+  } else {
+    title = `GUIDE  ${L.cap.stencil} ${gridTag}`;
+    steps = [
+      '1. LOAD CAPS',
+      '2. LOAD BODIES',
+      '3. FILL + TAMP',
+      '4. MID TO CAP',
+      '5. FLIP TO BODY',
+      '6. PRESS + LIFT'
+    ];
+  }
+
+  // Base proportional sans-serif typography
+  const nomCharW = 3.2;
+  const nomCharH = 5.0;
+  const nomStroke = 0.72;
+  const nomGap = 0.68;
+  const titleScale = 1.08;
+
+  const titleBoxNom = measureNormalTextBox(
+    title,
+    nomCharW * titleScale,
+    nomCharH * titleScale,
+    nomStroke * titleScale,
+    nomGap * titleScale
+  );
+  let maxStepWNom = 0;
+  for (const line of steps) {
+    const b = measureNormalTextBox(line, nomCharW, nomCharH, nomStroke, nomGap);
+    if (b.width > maxStepWNom) maxStepWNom = b.width;
+  }
+  const maxBlockWNom = Math.max(titleBoxNom.width, maxStepWNom);
+
+  // Vertical layout in nominal units: title + divider gap + N step rows
+  const titleHNom = nomCharH * titleScale;
+  const dividerGapNom = nomCharH * 0.85;
+  const stepPitchNom = nomCharH * 1.48;
+  const totalHNom = titleHNom + dividerGapNom + (steps.length - 1) * stepPitchNom + nomCharH;
+
+  // Uniform scale to fit comfortably within availW × availH (capped so huge 12×12 plates stay refined)
+  const sW = availW / Math.max(1e-3, maxBlockWNom);
+  const sH = availH / Math.max(1e-3, totalHNom);
+  const s = Math.min(1.45, sW, sH);
+
+  const cW = nomCharW * s;
+  const cH = nomCharH * s;
+  const st = Math.max(0.44, nomStroke * s);
+  const gp = nomGap * s;
+
+  const tW = cW * titleScale;
+  const tH = cH * titleScale;
+  const tSt = Math.max(0.48, st * titleScale);
+  const tGp = gp * titleScale;
+
+  const divGap = dividerGapNom * s;
+  const stepPitch = stepPitchNom * s;
+  const totalH = tH + divGap + (steps.length - 1) * stepPitch + cH;
+
+  // Measure actual scaled step block width for crisp left-alignment in world (+X mirrored) space
+  let blockW = measureNormalTextBox(title, tW, tH, tSt, tGp).width;
+  const stepWidths = steps.map(line => {
+    const w = measureNormalTextBox(line, cW, cH, st, gp).width;
+    if (w > blockW) blockW = w;
+    return w;
+  });
+  const blockHalfW = blockW * 0.5;
+
+  const shapes = [];
+
+  // Title centered at top (+Y)
+  const yTop = totalH * 0.5;
+  const yTitle = yTop - tH * 0.5;
+  for (const sh of buildNormalTextShapes(title, 0, yTitle, tW, tH, tSt, tGp, 0, true)) {
+    shapes.push(sh);
+  }
+
+  // Thin horizontal divider rule beneath title
+  const yDivider = yTop - tH - divGap * 0.48;
+  const divThick = Math.max(0.48, st * 0.82);
+  shapes.push({ outer: makeRect2D(0, yDivider, blockW, divThick), holes: [] });
+
+  // Numbered steps left-aligned along world X = -blockHalfW (local cx = blockHalfW - lineW / 2)
+  const yFirstStep = yTop - tH - divGap - cH * 0.5;
+  for (let i = 0; i < steps.length; i++) {
+    const yLine = yFirstStep - i * stepPitch;
+    const cxLocal = blockHalfW - stepWidths[i] * 0.5;
+    for (const sh of buildNormalTextShapes(steps[i], cxLocal, yLine, cW, cH, st, gp, 0, true)) {
+      shapes.push(sh);
+    }
+  }
+
+  return shapes;
 }

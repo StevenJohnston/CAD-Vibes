@@ -3,6 +3,7 @@ Thumbs.db
 node_modules/
 .vscode/
 *.log
+clip-report-*.json
 
 # Local-only private projects (loaded optionally if present)
 src/projects/local/

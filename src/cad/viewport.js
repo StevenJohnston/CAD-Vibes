@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-function easeInOutCubic(t) {
+export function easeInOutCubic(t) {
   const u = Math.max(0, Math.min(1, t));
   return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) * 0.5;
 }
@@ -27,7 +27,7 @@ function easeInOutCubic(t) {
  * proportionally across segments (with a minimum segment floor so short locking drops remain clear)
  * and eases each stage distinctly so every mechanical motion reads clearly.
  */
-function evalWaypointPath(waypoints, u) {
+export function evalWaypointPath(waypoints, u) {
   if (!Array.isArray(waypoints) || waypoints.length === 0) return [0, 0, 0];
   if (waypoints.length === 1) return [waypoints[0][0] || 0, waypoints[0][1] || 0, waypoints[0][2] || 0];
   const clamped = Math.max(0, Math.min(1, u));
@@ -54,7 +54,9 @@ function evalWaypointPath(waypoints, u) {
     const a = waypoints[i];
     const b = waypoints[i + 1];
     const len = Math.hypot((b[0] - a[0]) || 0, (b[1] - a[1]) || 0, (b[2] - a[2]) || 0);
-    const w = Math.max(len, 18); // ensure short locking drops get clear visual time
+    // Dwells (duplicate waypoints) get a clear pause; real moves keep a small
+    // floor so short shakes/presses stay snappy instead of mushy.
+    const w = len === 0 ? 14 : Math.max(len, 6);
     segWeights.push(w);
     totalW += w;
   }
@@ -111,6 +113,7 @@ export class CADViewport {
     this._pickableMeshes = [];
     this._partMeshesById = new Map();
     this._partEntries = []; // [{ part, holder, spinGroup, mesh, mat, parent, leaderLine, forceOpaque, isGuideActive, guideClip }]
+    this._guideExtraObjects = []; // extraCadObjects from the last guide renderScene (progress-animated overlays hook in here)
     this._selectionLines = [];
     this._guideHighlightLines = [];
     this._movingHighlightLines = [];
@@ -142,6 +145,11 @@ export class CADViewport {
 
   requestRender() {
     this._needsRender = true;
+  }
+
+  /** 'guide' (Build Guide) and 'demo' (Usage Demonstration) share one engine. */
+  isGuideMode(mode = this.mode) {
+    return mode === 'guide' || mode === 'demo';
   }
 
   _initScene() {
@@ -332,7 +340,7 @@ export class CADViewport {
     if (this.guideState) {
       this.guideState.progress = p;
     }
-    if (this.mode !== 'guide') {
+    if (!this.isGuideMode()) {
       this._needsRender = true;
       return { activeClipLabel: '', activePartIds: [] };
     }
@@ -386,7 +394,13 @@ export class CADViewport {
       if (guideClip.spin && spinGroup) {
         const turns = Number(guideClip.spin.turns) || 0;
         const axis = guideClip.spin.axis || 'z';
-        const angle = (1 - easeInOutCubic(localU)) * turns * Math.PI * 2;
+        const angle = guideClip.spin.mode === 'return'
+          ? Math.sin(Math.max(0, Math.min(1, localU)) * Math.PI) * turns * Math.PI * 2
+          : guideClip.spin.mode === 'hold'
+            ? easeInOutCubic(Math.max(0, Math.min(1, localU))) * turns * Math.PI * 2
+            : guideClip.spin.mode === 'pre'
+              ? turns * Math.PI * 2 // already flipped: stay at full angle for the whole clip
+              : (1 - easeInOutCubic(localU)) * turns * Math.PI * 2;
         spinGroup.rotation.set(
           axis === 'x' ? angle : 0,
           axis === 'y' ? angle : 0,
@@ -435,6 +449,8 @@ export class CADViewport {
       this._refreshMovingHighlights();
     }
 
+    this._updateGuideExtras(p);
+
     if (stopSeq && this.onGuideSequenceState) {
       this.onGuideSequenceState({
         phase: p >= 0.999 ? 'done' : 'idle',
@@ -469,7 +485,7 @@ export class CADViewport {
     margin = 1.24,
     minDist = 92
   } = {}) {
-    if (this.mode !== 'guide') return;
+    if (!this.isGuideMode()) return;
 
     const onlySet = (onlyPartIds && onlyPartIds.length > 0)
       ? new Set(onlyPartIds)
@@ -539,12 +555,41 @@ export class CADViewport {
   }
 
   /**
+   * Drives progress-animated overlay objects (e.g. sample capsules that
+   * pour into the Alignment Tray, shake with it, then flip/settle). The
+   * overlay's `userData.updateSamplePose(progress, trayOffset)` receives
+   * the Alignment Tray's current clip offset (holder − assemblyTransform),
+   * or null when no tray entry is rendered.
+   */
+  _updateGuideExtras(p) {
+    if (!this._guideExtraObjects || this._guideExtraObjects.length === 0) return;
+    let trayOffset = null;
+    for (let i = 0; i < this._partEntries.length; i++) {
+      const entry = this._partEntries[i];
+      if (entry.part && entry.part.id === 'alignment_tray' && entry.holder) {
+        const at = entry.part.assemblyTransform || { position: [0, 0, 0] };
+        trayOffset = [
+          entry.holder.position.x - (at.position[0] || 0),
+          entry.holder.position.y - (at.position[1] || 0),
+          entry.holder.position.z - (at.position[2] || 0)
+        ];
+        break;
+      }
+    }
+    for (const obj of this._guideExtraObjects) {
+      if (obj && obj.userData && typeof obj.userData.updateSamplePose === 'function') {
+        obj.userData.updateSamplePose(p, trayOffset);
+      }
+    }
+  }
+
+  /**
    * Toggles ghosting of previously installed parts in Build Guide mode in place (zero scene rebuild).
    */
   setGuideGhostPrior(enabled) {
     if (!this.guideState) return;
     this.guideState.ghostPrior = Boolean(enabled);
-    if (this.mode !== 'guide') return;
+    if (!this.isGuideMode()) return;
     for (let i = 0; i < this._partEntries.length; i++) {
       const { part, mat, isGuideActive } = this._partEntries[i];
       if (isGuideActive) continue;
@@ -603,7 +648,7 @@ export class CADViewport {
     for (let i = 0; i < this._partEntries.length; i++) {
       const { part, mat, forceOpaque, isGuideActive } = this._partEntries[i];
       if (forceOpaque) continue;
-      if (this.mode === 'guide') {
+      if (this.isGuideMode()) {
         if (isGuideActive) continue;
         const isGhost = Boolean(this.guideState?.ghostPrior) || (this.cutaway && part.cutawayGroup);
         const baseOpacity = isGhost ? Math.min(part.opacity, 0.24) : part.opacity;
@@ -721,7 +766,7 @@ export class CADViewport {
 
   _refreshMovingHighlights() {
     this._clearMovingHighlights();
-    if (this.mode !== 'guide' || this._movingPartIds.size === 0 || this.showWireframe) return;
+    if (!this.isGuideMode() || this._movingPartIds.size === 0 || this.showWireframe) return;
 
     for (let i = 0; i < this._partEntries.length; i++) {
       const entry = this._partEntries[i];
@@ -748,7 +793,7 @@ export class CADViewport {
 
   _refreshGuideHighlights() {
     this._clearGuideHighlights();
-    if (this.mode !== 'guide' || this.showWireframe) return;
+    if (!this.isGuideMode() || this.showWireframe) return;
 
     for (let i = 0; i < this._partEntries.length; i++) {
       const entry = this._partEntries[i];
@@ -822,7 +867,7 @@ export class CADViewport {
       entry.parent.add(edgeLine);
       this._selectionLines.push(edgeLine);
 
-      if (this.mode === 'assembled' || this.mode === 'exploded' || this.mode === 'guide') {
+      if (this.mode === 'assembled' || this.mode === 'exploded' || this.isGuideMode()) {
         const xrayLine = new THREE.LineSegments(
           edgeGeo,
           new THREE.LineBasicMaterial({
@@ -1319,8 +1364,8 @@ export class CADViewport {
     } = payload;
 
     this.mode = mode;
-    this.guideState = mode === 'guide' ? guideState : null;
-    if (mode !== 'guide') {
+    this.guideState = this.isGuideMode(mode) ? guideState : null;
+    if (!this.isGuideMode(mode)) {
       this._guideSeq = null;
       this._movingPartIds.clear();
     }
@@ -1343,6 +1388,7 @@ export class CADViewport {
     this._clearHoverOutlines();
     this._disposeGroup(this.partsGroup, true);
     this._disposeGroup(this.overlayGroup, false);
+    this._guideExtraObjects = [];
     this._animatedEntries = [];
     this._pickableMeshes = [];
     this._partMeshesById.clear();
@@ -1445,7 +1491,7 @@ export class CADViewport {
         const box = this._computeVisiblePartsBox();
         this.fitCameraToBox(box, new THREE.Vector3(0.92, 0.72, 1.15), 1.18, minCameraDist);
       }
-    } else if (mode === 'guide') {
+    } else if (this.isGuideMode(mode)) {
       const gs = guideState || {
         visibleIds: new Set(),
         activeIds: new Set(),
@@ -1509,7 +1555,13 @@ export class CADViewport {
         if (guideClip?.spin) {
           const turns = Number(guideClip.spin.turns) || 0;
           const axis = guideClip.spin.axis || 'z';
-          const angle = (1 - easeInOutCubic(localU)) * turns * Math.PI * 2;
+          const angle = guideClip.spin.mode === 'return'
+            ? Math.sin(Math.max(0, Math.min(1, localU)) * Math.PI) * turns * Math.PI * 2
+            : guideClip.spin.mode === 'hold'
+              ? easeInOutCubic(Math.max(0, Math.min(1, localU))) * turns * Math.PI * 2
+              : guideClip.spin.mode === 'pre'
+                ? turns * Math.PI * 2 // already flipped: stay at full angle for the whole clip
+                : (1 - easeInOutCubic(localU)) * turns * Math.PI * 2;
           spinGroup.rotation.set(
             axis === 'x' ? angle : 0,
             axis === 'y' ? angle : 0,
@@ -1591,6 +1643,8 @@ export class CADViewport {
       if (extraCadObjects && extraCadObjects.length > 0) {
         extraCadObjects.forEach(obj => this.overlayGroup.add(obj));
       }
+      this._guideExtraObjects = Array.isArray(extraCadObjects) ? extraCadObjects : [];
+      this._updateGuideExtras(pInit);
 
       this._refreshGuideHighlights();
       this._refreshMovingHighlights();
@@ -1965,7 +2019,7 @@ export class CADViewport {
         this._needsRender = true;
       }
 
-      if (this._guideSeq && this.mode === 'guide') {
+      if (this._guideSeq && this.isGuideMode()) {
         const seq = this._guideSeq;
         if (seq.phase === 'rotating') {
           if (!this._cameraTween) {
@@ -2019,7 +2073,7 @@ export class CADViewport {
         }
       }
 
-      if (this.animateParts && (this.mode === 'assembled' || this.mode === 'exploded' || this.mode === 'guide')) {
+      if (this.animateParts && (this.mode === 'assembled' || this.mode === 'exploded' || this.isGuideMode())) {
         for (let i = 0; i < this._animatedEntries.length; i++) {
           const e = this._animatedEntries[i];
           const step = dt * this.animationSpeed * e.speedMultiplier;

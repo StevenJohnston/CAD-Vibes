@@ -120,8 +120,10 @@ let selectedGaugePartId = null;
 let selectedGaugePartIds = [];
 let returnToGaugeBoardIndex = null;
 let returnToGuideStepIndex = null;
-let activeGuide = null;
-let guideStepIndex = 0;
+let activeGuide = null; // Current tour (Build Guide or Usage Demo) data
+let activeGuideKind = 'build'; // 'build' | 'demo'
+const tourStepIndices = { build: 0, demo: 0 };
+let guideStepIndex = 0; // Working index for activeGuideKind (stashed on kind switch)
 let guideProgressPct = 0;
 let guideGhostPrior = true;
 let guideShowFullContext = false;
@@ -129,7 +131,7 @@ let guideOutlineOpen = false;
 let guideSpinActive = false;
 let guideSeqState = { phase: 'idle', progress: 0, pauseRemaining: 0, pauseDuration: 0.5, activeClipLabel: '', activePartIds: [], onlyPartIds: null };
 const expandedGuideGroups = new Set();
-let activeRightTab = 'design'; // 'design' | 'parts' | 'guide'
+let activeRightTab = 'design'; // 'design' | 'parts' | 'guide' | 'demo'
 const guideProgressStore = loadGuideProgressStore();
 let selectedPartIds = [];
 let inspectPartId = null;
@@ -291,6 +293,7 @@ const els = {
   closeSidebarBtn: document.getElementById('btn-close-sidebar'),
   modeTabs: Array.from(document.querySelectorAll('.mode-tab')),
   tabModeGuide: document.getElementById('tab-mode-guide'),
+  tabModeDemo: document.getElementById('tab-mode-demo'),
   tabModeGauge: document.getElementById('tab-mode-gauge'),
   camBtns: Array.from(document.querySelectorAll('.cam-btn')),
 
@@ -411,10 +414,13 @@ const els = {
   stabDesign: document.getElementById('stab-design'),
   stabParts: document.getElementById('stab-parts'),
   stabGuide: document.getElementById('stab-guide'),
+  stabDemo: document.getElementById('stab-demo'),
   panelDesign: document.getElementById('panel-design'),
   panelParts: document.getElementById('panel-parts'),
   panelGuide: document.getElementById('panel-guide'),
   btnOpenGuideFromBom: document.getElementById('btn-open-guide-from-bom'),
+  btnOpenDemoFromBom: document.getElementById('btn-open-demo-from-bom'),
+  guideProgressHeading: document.getElementById('guide-progress-heading'),
   guideProgressText: document.getElementById('guide-progress-text'),
   guideProgressBar: document.getElementById('guide-progress-bar'),
   btnGuideToggleOutline: document.getElementById('btn-guide-toggle-outline'),
@@ -509,7 +515,7 @@ const viewport = new CADViewport(els.viewportWrap, {
       ? pickMeta.nextSelectedIds
       : (partId ? [partId] : []);
 
-    if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') {
+    if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || (currentMode === 'guide' || currentMode === 'demo')) {
       const validIds = rawNextIds.filter(id => Boolean(getPartById(id)));
       selectedPartIds = validIds;
       const primaryId = (partId && validIds.includes(partId))
@@ -976,7 +982,7 @@ function getActiveEditableParts() {
     const p = getPartById(inspectPartId);
     return p ? [p] : [];
   }
-  if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') {
+  if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || (currentMode === 'guide' || currentMode === 'demo')) {
     return selectedPartIds.map(getPartById).filter(Boolean);
   }
   return [];
@@ -1018,7 +1024,7 @@ function updateSelectedPartActionBar(partsInput) {
     currentMode === 'exploded' ||
     currentMode === 'part' ||
     currentMode === 'bed' ||
-    currentMode === 'guide'
+    (currentMode === 'guide' || currentMode === 'demo')
   );
 
   els.infoBannerActions.classList.toggle('hidden', !showActions);
@@ -1026,7 +1032,7 @@ function updateSelectedPartActionBar(partsInput) {
 
   const printableSel = assemblyParts.filter(p => p.printable);
   const showInspectBtn =
-    (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') &&
+    (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || (currentMode === 'guide' || currentMode === 'demo')) &&
     printableSel.length > 0;
   if (els.btnInspectSelected) {
     els.btnInspectSelected.classList.toggle('hidden', !showInspectBtn);
@@ -1086,7 +1092,7 @@ function updatePieceOverridesUI() {
   const isAsmOrExp = currentMode === 'assembled' || currentMode === 'exploded';
 
   // Toolbar visibility & badge
-  const showTools = currentMode !== 'gauge' && currentMode !== 'guide';
+  const showTools = currentMode !== 'gauge' && !isTourMode(currentMode);
   els.ctxPieceTools.classList.toggle('hidden', !showTools);
   els.btnToggleHiddenParts.classList.toggle('hidden', !isAsmOrExp);
   if (els.ctxPartSearch) {
@@ -2042,21 +2048,23 @@ function selectProject(projectId, initialRawParams = null, options = {}) {
   }
 
   const hasGuide = typeof project.buildAssemblyGuide === 'function';
+  const hasDemo = typeof project.buildUsageDemo === 'function';
   els.tabModeGuide.classList.toggle('hidden', !hasGuide);
   els.stabGuide.classList.toggle('hidden', !hasGuide);
   els.btnOpenGuideFromBom.classList.toggle('hidden', !hasGuide);
-  if (!hasGuide && currentMode === 'guide') {
-    currentMode = 'assembled';
-  }
-  if (!hasGuide && activeRightTab === 'guide') {
-    setRightSidebarTab('design', { syncMode: false });
-  }
-  if (hasGuide) {
-    const saved = getGuideProgress(project.id);
-    guideStepIndex = Math.max(0, saved.stepIndex || 0);
-  } else {
-    guideStepIndex = 0;
-  }
+  if (els.tabModeDemo) els.tabModeDemo.classList.toggle('hidden', !hasDemo);
+  if (els.stabDemo) els.stabDemo.classList.toggle('hidden', !hasDemo);
+  if (els.btnOpenDemoFromBom) els.btnOpenDemoFromBom.classList.toggle('hidden', !hasDemo);
+  if (!hasGuide && currentMode === 'guide') currentMode = 'assembled';
+  if (!hasDemo && currentMode === 'demo') currentMode = 'assembled';
+  if (!hasGuide && activeRightTab === 'guide') setRightSidebarTab('design', { syncMode: false });
+  if (!hasDemo && activeRightTab === 'demo') setRightSidebarTab('design', { syncMode: false });
+  tourStepIndices.build = 0;
+  tourStepIndices.demo = 0;
+  if (hasGuide) tourStepIndices.build = Math.max(0, getGuideProgress(project.id, 'build').stepIndex || 0);
+  if (hasDemo) tourStepIndices.demo = Math.max(0, getGuideProgress(project.id, 'demo').stepIndex || 0);
+  activeGuideKind = currentMode === 'demo' && hasDemo ? 'demo' : 'build';
+  guideStepIndex = tourStepIndices[activeGuideKind];
 
   // Load params (explicit override -> session cache -> defaults)
   if (initialRawParams) {
@@ -2149,7 +2157,7 @@ function rebuildAssembly(refitCamera = false) {
   syncParamHighlights();
   if (currentMode === 'part') {
     viewport.setSelectedParts(isCustomPlateActive() ? customPlateFocusIds : (inspectPartId ? [inspectPartId] : []));
-  } else if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') {
+  } else if (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || (currentMode === 'guide' || currentMode === 'demo')) {
     viewport.setSelectedParts(selectedPartIds);
   }
 
@@ -2165,7 +2173,7 @@ function rebuildAssembly(refitCamera = false) {
   updateGaugeControls();
   updatePieceOverridesUI();
   syncPartSearchUI();
-  if (currentMode === 'guide' || activeRightTab === 'guide') {
+  if (isTourMode(currentMode) || activeRightTab === 'guide' || activeRightTab === 'demo') {
     renderGuidePanel();
   }
   renderCurrentView(refitCamera);
@@ -2789,7 +2797,7 @@ function renderBannerSelectionChips({ mode = 'selection', items = [], focusedIds
 
 function showBannerLayerBadgeIfApplicable(targetPartId = null) {
   const showLayerBadge =
-    (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'guide' || isKitMiniAssemblyActive()) &&
+    (currentMode === 'assembled' || currentMode === 'exploded' || (currentMode === 'guide' || currentMode === 'demo') || isKitMiniAssemblyActive()) &&
     lastPickMeta &&
     Array.isArray(lastPickMeta.hitStack) &&
     lastPickMeta.hitStack.length > 1 &&
@@ -3069,11 +3077,11 @@ function renderCurrentView(refitCamera = false, { animateGuideCamera = false, sk
   const activePlate = currentMode === 'bed'
     ? (assembly.packedPlates.plates[activePlateIndex] || assembly.packedBed)
     : null;
-  const currentGuideStep = currentMode === 'guide' ? getActiveGuideStep() : null;
+  const currentGuideStep = (currentMode === 'guide' || currentMode === 'demo') ? getActiveGuideStep() : null;
   const extraCadObjects =
-    ((currentMode === 'assembled' && showExtraOverlay) || (currentMode === 'guide' && currentGuideStep?.showWater)) &&
+    ((currentMode === 'assembled' && showExtraOverlay) || (isTourMode(currentMode) && (currentGuideStep?.showExtraOverlay ?? currentGuideStep?.showWater))) &&
     typeof assembly.createExtraOverlays === 'function'
-      ? assembly.createExtraOverlays()
+      ? assembly.createExtraOverlays(isTourMode(currentMode) ? (currentGuideStep?.sampleStage || 'both') : 'both', isTourMode(currentMode) ? (currentGuideStep?.sampleOptions || null) : null)
       : [];
 
   const allGaugeParts = currentMode === 'gauge' ? (assembly.gauge?.parts || []) : [];
@@ -3109,21 +3117,23 @@ function renderCurrentView(refitCamera = false, { animateGuideCamera = false, sk
       colorOverrides: new Map(),
       minCameraDist: 65
     });
-  } else if (currentMode === 'guide' && currentGuideStep) {
+  } else if ((currentMode === 'guide' || currentMode === 'demo') && currentGuideStep) {
     const baseCtx = guideShowFullContext ? currentGuideStep.fullContextIds : currentGuideStep.contextIds;
     const highlightIds = new Set(currentGuideStep.highlightIds || currentGuideStep.activeIds);
     const visibleIds = new Set([...baseCtx, ...currentGuideStep.activeIds, ...highlightIds]);
     const activeIds = new Set(currentGuideStep.activeIds);
-    const focusIds = currentGuideStep.cameraFocus === 'active'
-      ? (highlightIds.size > 0 ? highlightIds : visibleIds)
-      : visibleIds;
+    const focusIds = (Array.isArray(currentGuideStep.focusIds) && currentGuideStep.focusIds.length > 0)
+      ? new Set(currentGuideStep.focusIds)
+      : (currentGuideStep.cameraFocus === 'active'
+        ? (highlightIds.size > 0 ? highlightIds : visibleIds)
+        : visibleIds);
 
     viewport.cutaway = false;
     viewport.showHardware = true;
     viewport.animateParts = Boolean(guideSpinActive && currentGuideStep.spinDemo);
 
     viewport.renderScene({
-      mode: 'guide',
+      mode: currentMode,
       parts: assembly.parts,
       packedBed: null,
       gaugeParts: [],
@@ -3131,7 +3141,7 @@ function renderCurrentView(refitCamera = false, { animateGuideCamera = false, sk
         visibleIds,
         activeIds,
         highlightIds,
-        ghostPrior: guideGhostPrior,
+        ghostPrior: currentGuideStep.ghostPrior !== undefined ? currentGuideStep.ghostPrior : guideGhostPrior,
         progress: guideProgressPct / 100,
         clips: currentGuideStep.clips || [],
         cameraDir: currentGuideStep.cameraDir,
@@ -3182,11 +3192,13 @@ function syncModeChrome(mode) {
   currentMode = mode;
   els.modeTabs.forEach(btn => {
     const active = btn.dataset.mode === mode;
-    if (btn.dataset.mode === 'guide') {
+    if (btn.dataset.mode === 'guide' || btn.dataset.mode === 'demo') {
+      const isDemoTab = btn.dataset.mode === 'demo';
       btn.className = active
-        ? 'mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl bg-emerald-600 text-white shadow-sm transition inline-flex items-center gap-1'
-        : 'mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl text-emerald-300 hover:text-white hover:bg-emerald-950/60 transition inline-flex items-center gap-1';
-      if (!activeProject || typeof activeProject.buildAssemblyGuide !== 'function') {
+        ? `mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl ${isDemoTab ? 'bg-cyan-600' : 'bg-emerald-600'} text-white shadow-sm transition inline-flex items-center gap-1`
+        : `mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl ${isDemoTab ? 'text-cyan-300 hover:text-white hover:bg-cyan-950/60' : 'text-emerald-300 hover:text-white hover:bg-emerald-950/60'} transition inline-flex items-center gap-1`;
+      const builder = btn.dataset.mode === 'demo' ? activeProject?.buildUsageDemo : activeProject?.buildAssemblyGuide;
+      if (typeof builder !== 'function') {
         btn.classList.add('hidden');
       }
       return;
@@ -3197,7 +3209,7 @@ function syncModeChrome(mode) {
   });
 
   const isAsmOrExp = mode === 'assembled' || mode === 'exploded';
-  const isGuide = mode === 'guide';
+  const isGuide = isTourMode(mode);
   els.ctxAssembled.classList.toggle('hidden', !isAsmOrExp);
   els.ctxExplode.classList.toggle('hidden', mode !== 'exploded');
   els.ctxGuide.classList.toggle('hidden', !isGuide);
@@ -3232,7 +3244,7 @@ function setMode(mode, refitCamera = true) {
   lastPickMeta = null;
   activeColorUndoSession = null;
   viewport.setHoveredParts([]);
-  if (mode !== 'guide') {
+  if (!isTourMode(mode)) {
     guideSpinActive = false;
     viewport.stopGuideSequence();
   }
@@ -3251,9 +3263,9 @@ function setMode(mode, refitCamera = true) {
     if (inspectDropdownDirty) syncInspectPartDropdown();
     else updateInspectControls();
     viewport.setSelectedParts(isCustomPlateActive() ? customPlateFocusIds : (inspectPartId ? [inspectPartId] : []));
-  } else if (mode === 'guide') {
-    if (!activeGuide) rebuildActiveGuide();
-    setRightSidebarTab('guide', { syncMode: false });
+  } else if (isTourMode(mode)) {
+    switchTourKind(mode === 'demo' ? 'demo' : 'build');
+    setRightSidebarTab(mode, { syncMode: false });
     guideProgressPct = 0;
     viewport.setSelectedParts(selectedPartIds);
     renderGuidePanel();
@@ -3268,7 +3280,7 @@ function setMode(mode, refitCamera = true) {
     }
   }
 
-  if (mode !== 'guide' && activeRightTab === 'guide') {
+  if (!isTourMode(mode) && (activeRightTab === 'guide' || activeRightTab === 'demo')) {
     setRightSidebarTab(mode === 'part' ? 'parts' : 'design', { syncMode: false });
   }
 
@@ -3280,10 +3292,10 @@ function setMode(mode, refitCamera = true) {
   syncParamHighlights();
   renderCurrentView(refitCamera, {
     animateGuideCamera: false,
-    skipGuideCameraFit: mode === 'guide'
+    skipGuideCameraFit: isTourMode(mode)
   });
 
-  if (mode === 'guide') {
+  if (isTourMode(mode)) {
     playCurrentStepSequence({ rotateCamera: true });
   } else if (mode === 'part' && !isCustomPlateActive()) {
     els.selectInspectPart.focus({ preventScroll: true });
@@ -3941,7 +3953,7 @@ window.addEventListener('keydown', (e) => {
       e.preventDefault();
       clearActiveSelection();
     } else if (
-      (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || currentMode === 'guide') &&
+      (currentMode === 'assembled' || currentMode === 'exploded' || currentMode === 'bed' || (currentMode === 'guide' || currentMode === 'demo')) &&
       selectedPartIds.length > 0
     ) {
       e.preventDefault();
@@ -4085,12 +4097,13 @@ els.btnDownloadInspectStl.addEventListener('click', downloadInspectOrCustomPlate
 // Right Sidebar Tabs
 function setRightSidebarTab(tab, { syncMode = true } = {}) {
   const hasGuide = Boolean(activeProject && typeof activeProject.buildAssemblyGuide === 'function');
-  const nextTab = (tab === 'guide' && !hasGuide) ? 'design' : tab;
+  const hasDemo = Boolean(activeProject && typeof activeProject.buildUsageDemo === 'function');
+  const nextTab = (tab === 'guide' && !hasGuide) || (tab === 'demo' && !hasDemo) ? 'design' : tab;
   activeRightTab = nextTab;
 
   els.panelDesign.classList.toggle('hidden', nextTab !== 'design');
   els.panelParts.classList.toggle('hidden', nextTab !== 'parts');
-  els.panelGuide.classList.toggle('hidden', nextTab !== 'guide');
+  els.panelGuide.classList.toggle('hidden', nextTab !== 'guide' && nextTab !== 'demo');
 
   els.stabDesign.className = nextTab === 'design'
     ? 'flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg bg-sky-600 text-white whitespace-nowrap truncate transition'
@@ -4102,14 +4115,21 @@ function setRightSidebarTab(tab, { syncMode = true } = {}) {
     ? 'flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg bg-emerald-600 text-white whitespace-nowrap truncate transition'
     : 'flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg text-emerald-300/90 hover:text-white whitespace-nowrap truncate transition';
   if (!hasGuide) els.stabGuide.classList.add('hidden');
+  if (els.stabDemo) {
+    els.stabDemo.className = nextTab === 'demo'
+      ? 'flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg bg-cyan-600 text-white whitespace-nowrap truncate transition'
+      : 'flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg text-cyan-300/90 hover:text-white whitespace-nowrap truncate transition';
+    if (!hasDemo) els.stabDemo.classList.add('hidden');
+  }
 
   if (nextTab === 'parts' && partsBomDirty) {
     updatePartsAndBomPanel();
   }
-  if (nextTab === 'guide') {
-    if (syncMode && currentMode !== 'guide') {
-      setMode('guide', true);
+  if (nextTab === 'guide' || nextTab === 'demo') {
+    if (syncMode && currentMode !== nextTab) {
+      setMode(nextTab, true);
     } else {
+      switchTourKind(nextTab === 'demo' ? 'demo' : 'build');
       renderGuidePanel();
     }
   }
@@ -4118,17 +4138,29 @@ function setRightSidebarTab(tab, { syncMode = true } = {}) {
 els.stabDesign.addEventListener('click', () => setRightSidebarTab('design'));
 els.stabParts.addEventListener('click', () => setRightSidebarTab('parts'));
 els.stabGuide.addEventListener('click', () => setRightSidebarTab('guide'));
+els.stabDemo?.addEventListener('click', () => setRightSidebarTab('demo'));
+els.btnOpenDemoFromBom?.addEventListener('click', () => setMode('demo', true));
 els.btnOpenGuideFromBom?.addEventListener('click', () => setMode('guide', true));
 
 // =========================================================================
 // Interactive 3D Build Guide Controller
 // =========================================================================
-function getGuideProgress(projectId = activeProject?.id) {
+function isTourMode(mode) {
+  return mode === 'guide' || mode === 'demo';
+}
+
+function tourProgressKey(projectId, kind = activeGuideKind) {
+  // Build-guide progress keeps its legacy plain-projectId key; demo gets its own.
+  return kind === 'demo' ? `${projectId}::demo` : projectId;
+}
+
+function getGuideProgress(projectId = activeProject?.id, kind = activeGuideKind) {
   if (!projectId) return { stepIndex: 0, completedStepIds: [], checkedSubsteps: {} };
-  let entry = guideProgressStore[projectId];
+  const key = tourProgressKey(projectId, kind);
+  let entry = guideProgressStore[key];
   if (!entry || typeof entry !== 'object') {
     entry = { stepIndex: 0, completedStepIds: [], checkedSubsteps: {} };
-    guideProgressStore[projectId] = entry;
+    guideProgressStore[key] = entry;
   }
   if (!Array.isArray(entry.completedStepIds)) entry.completedStepIds = [];
   if (!entry.checkedSubsteps || typeof entry.checkedSubsteps !== 'object') entry.checkedSubsteps = {};
@@ -4139,15 +4171,37 @@ function persistGuideProgress() {
   saveGuideProgressStore(guideProgressStore);
 }
 
+function tourBuilderFor(kind) {
+  if (kind === 'demo') return typeof activeProject?.buildUsageDemo === 'function' ? activeProject.buildUsageDemo : null;
+  return typeof activeProject?.buildAssemblyGuide === 'function' ? activeProject.buildAssemblyGuide : null;
+}
+
 function rebuildActiveGuide() {
-  if (!activeProject || !assembly || typeof activeProject.buildAssemblyGuide !== 'function') {
+  const builder = tourBuilderFor(activeGuideKind);
+  if (!activeProject || !assembly || !builder) {
     activeGuide = null;
     return;
   }
-  activeGuide = activeProject.buildAssemblyGuide(assembly);
+  activeGuide = builder(assembly);
   if (guideStepIndex >= activeGuide.steps.length) {
     guideStepIndex = Math.max(0, activeGuide.steps.length - 1);
   }
+  tourStepIndices[activeGuideKind] = guideStepIndex;
+}
+
+// Switch the active tour kind, preserving each tour's own step position.
+function switchTourKind(kind) {
+  if (kind === activeGuideKind && activeGuide) return;
+  tourStepIndices[activeGuideKind] = guideStepIndex;
+  activeGuideKind = kind;
+  // A demo is a story: always start at the beginning. Build Guide resumes.
+  guideStepIndex = kind === 'demo' ? 0 : (tourStepIndices[kind] || 0);
+  activeGuide = null;
+  rebuildActiveGuide();
+}
+
+function getTourCompletionToast() {
+  return activeGuide?.completionToast || 'All steps complete — happy stained glass cutting!';
 }
 
 function getActiveGuideStep() {
@@ -4157,7 +4211,7 @@ function getActiveGuideStep() {
 }
 
 function updateGuideStatusPill(st) {
-  if (!els.guideStatusPill || currentMode !== 'guide') return;
+  if (!els.guideStatusPill || !isTourMode(currentMode)) return;
   els.guideStatusPill.classList.remove('hidden');
 
   const phase = st?.phase || 'idle';
@@ -4218,13 +4272,15 @@ function updateGuideStatusPill(st) {
 
 function playCurrentStepSequence({ rotateCamera = true } = {}) {
   const step = getActiveGuideStep();
-  if (!step || currentMode !== 'guide') return;
+  if (!step || !isTourMode(currentMode)) return;
   const baseCtx = guideShowFullContext ? step.fullContextIds : step.contextIds;
   const highlightIds = new Set(step.highlightIds || step.activeIds);
   const visibleIds = new Set([...baseCtx, ...step.activeIds, ...highlightIds]);
-  const focusIds = step.cameraFocus === 'active'
-    ? (highlightIds.size > 0 ? highlightIds : visibleIds)
-    : visibleIds;
+  const focusIds = (Array.isArray(step.focusIds) && step.focusIds.length > 0)
+    ? new Set(step.focusIds)
+    : (step.cameraFocus === 'active'
+      ? (highlightIds.size > 0 ? highlightIds : visibleIds)
+      : visibleIds);
 
   guideProgressPct = 0;
   if (els.sliderGuideApproach) els.sliderGuideApproach.value = '0';
@@ -4246,7 +4302,7 @@ function playCurrentStepSequence({ rotateCamera = true } = {}) {
 
 function playSingleGuideParts(partIds) {
   const step = getActiveGuideStep();
-  if (!step || currentMode !== 'guide') return;
+  if (!step || !isTourMode(currentMode)) return;
   const validIds = (Array.isArray(partIds) ? partIds : [partIds]).filter(Boolean);
   if (validIds.length === 0) return;
 
@@ -4294,7 +4350,7 @@ function goToGuideStep(nextIdx, { playAnim = true, animateCam = true } = {}) {
   guideProgressPct = playAnim ? 0 : 100;
   renderGuidePanel();
 
-  if (currentMode === 'guide') {
+  if (isTourMode(currentMode)) {
     renderCurrentView(true, {
       animateGuideCamera: animateCam,
       skipGuideCameraFit: playAnim
@@ -4303,7 +4359,7 @@ function goToGuideStep(nextIdx, { playAnim = true, animateCam = true } = {}) {
       playCurrentStepSequence({ rotateCamera: animateCam });
     }
   } else {
-    setMode('guide', true);
+    setMode(activeGuideKind === 'demo' ? 'demo' : 'guide', true);
   }
 
   // Smoothly scroll the guide panel back to top so the user sees the new step header immediately
@@ -4412,7 +4468,7 @@ function updateGuideToolbarAndBottomBar(step) {
   els.btnGuideNextTop.disabled = isLast;
   els.sliderGuideApproach.value = String(guideProgressPct);
   els.valGuideApproach.textContent = `${guideProgressPct}%`;
-  els.chkGuideGhost.checked = guideGhostPrior;
+  els.chkGuideGhost.checked = step.ghostPrior !== undefined ? step.ghostPrior : guideGhostPrior;
   els.wrapGuideFullCtx.classList.toggle('hidden', !step.hasIsolatedContext);
   els.chkGuideFullCtx.checked = guideShowFullContext;
 
@@ -4428,9 +4484,11 @@ function updateGuideToolbarAndBottomBar(step) {
   els.guideBarSub.textContent = step.subassemblyLabel || step.phaseShort;
   els.btnGuidePrevBar.disabled = isFirst;
   if (isLast) {
-    els.btnGuideDoneNextBar.textContent = isDone ? '✓ Build Complete!' : '✓ Finish Build!';
+    els.btnGuideDoneNextBar.textContent = isDone
+      ? (activeGuideKind === 'demo' ? '✓ Demo Complete!' : '✓ Build Complete!')
+      : (activeGuideKind === 'demo' ? '✓ Finish Demo!' : '✓ Finish Build!');
   } else {
-    els.btnGuideDoneNextBar.textContent = isDone ? 'Next Step ▶' : '✓ Done & Next ▶';
+    els.btnGuideDoneNextBar.textContent = isDone ? 'Next Step ▶' : (activeGuideKind === 'demo' ? '✓ Next ▶' : '✓ Done & Next ▶');
   }
 
   // Timeline dots grouped subtly by phase (compact for 57 granular steps + auto-centered active pill)
@@ -4483,6 +4541,9 @@ function renderGuidePanel() {
   updateGuideToolbarAndBottomBar(step);
 
   // Progress bar & phase pills
+  if (els.guideProgressHeading) {
+    els.guideProgressHeading.textContent = activeGuideKind === 'demo' ? 'Usage Demo Progress' : 'Assembly Progress';
+  }
   els.guideProgressText.textContent = `${doneCount} / ${total} steps completed (${pct}%)`;
   els.guideProgressBar.style.width = `${pct}%`;
   els.btnGuideToggleOutline.textContent = guideOutlineOpen ? 'All Steps ▴' : 'All Steps ▾';
@@ -4658,10 +4719,10 @@ function renderGuidePanel() {
       mPlayBtn.addEventListener('click', () => playSingleGuideParts(marryAnimIds));
 
       mCard.addEventListener('mouseenter', () => {
-        if (currentMode === 'guide') viewport.setHoveredParts(marryAnimIds);
+        if ((currentMode === 'guide' || currentMode === 'demo')) viewport.setHoveredParts(marryAnimIds);
       });
       mCard.addEventListener('mouseleave', () => {
-        if (currentMode === 'guide') viewport.setHoveredParts([]);
+        if ((currentMode === 'guide' || currentMode === 'demo')) viewport.setHoveredParts([]);
       });
 
       mCard.append(mLeft, mPlayBtn);
@@ -4771,13 +4832,13 @@ function renderGuidePanel() {
       actions.appendChild(inspectBtn);
 
       row.addEventListener('mouseenter', () => {
-        if (currentMode === 'guide') viewport.setHoveredParts([part.id]);
+        if ((currentMode === 'guide' || currentMode === 'demo')) viewport.setHoveredParts([part.id]);
       });
       row.addEventListener('mouseleave', () => {
-        if (currentMode === 'guide') viewport.setHoveredParts([]);
+        if ((currentMode === 'guide' || currentMode === 'demo')) viewport.setHoveredParts([]);
       });
       row.addEventListener('click', (e) => {
-        if (currentMode !== 'guide') return;
+        if (!isTourMode(currentMode)) return;
         if (e.shiftKey || e.ctrlKey || e.metaKey) {
           togglePartInMultiSelection(part.id);
           return;
@@ -4886,10 +4947,10 @@ function renderGuidePanel() {
       actions.appendChild(toggleBtn);
 
       grpRow.addEventListener('mouseenter', () => {
-        if (currentMode === 'guide') viewport.setHoveredParts(grp.ids);
+        if ((currentMode === 'guide' || currentMode === 'demo')) viewport.setHoveredParts(grp.ids);
       });
       grpRow.addEventListener('mouseleave', () => {
-        if (currentMode === 'guide') viewport.setHoveredParts([]);
+        if ((currentMode === 'guide' || currentMode === 'demo')) viewport.setHoveredParts([]);
       });
       grpRow.addEventListener('click', toggleGroupExpand);
 
@@ -4948,13 +5009,13 @@ function renderGuidePanel() {
       glowBtn.className = 'text-[9px] text-amber-300/90 hover:text-amber-200 underline';
       glowBtn.textContent = 'Glow';
       glowBtn.addEventListener('mouseenter', () => {
-        if (currentMode === 'guide') viewport.setHoveredParts(stepHwIds);
+        if ((currentMode === 'guide' || currentMode === 'demo')) viewport.setHoveredParts(stepHwIds);
       });
       glowBtn.addEventListener('mouseleave', () => {
-        if (currentMode === 'guide') viewport.setHoveredParts([]);
+        if ((currentMode === 'guide' || currentMode === 'demo')) viewport.setHoveredParts([]);
       });
       glowBtn.addEventListener('click', () => {
-        if (currentMode === 'guide') viewport.setHoveredParts(stepHwIds);
+        if ((currentMode === 'guide' || currentMode === 'demo')) viewport.setHoveredParts(stepHwIds);
       });
       hdrActions.appendChild(glowBtn);
       hdr.appendChild(hdrActions);
@@ -5041,13 +5102,13 @@ function renderGuidePanel() {
           }
 
           row.addEventListener('mouseenter', () => {
-            if (currentMode === 'guide') viewport.setHoveredParts([hwPart.id]);
+            if ((currentMode === 'guide' || currentMode === 'demo')) viewport.setHoveredParts([hwPart.id]);
           });
           row.addEventListener('mouseleave', () => {
-            if (currentMode === 'guide') viewport.setHoveredParts([]);
+            if ((currentMode === 'guide' || currentMode === 'demo')) viewport.setHoveredParts([]);
           });
           row.addEventListener('click', (e) => {
-            if (currentMode !== 'guide') return;
+            if (!isTourMode(currentMode)) return;
             if (e.shiftKey || e.ctrlKey || e.metaKey) {
               togglePartInMultiSelection(hwPart.id);
               return;
@@ -5112,10 +5173,10 @@ function renderGuidePanel() {
 
       if (validIds.length > 0) {
         row.addEventListener('mouseenter', () => {
-          if (currentMode === 'guide') viewport.setHoveredParts(validIds);
+          if ((currentMode === 'guide' || currentMode === 'demo')) viewport.setHoveredParts(validIds);
         });
         row.addEventListener('mouseleave', () => {
-          if (currentMode === 'guide') viewport.setHoveredParts([]);
+          if ((currentMode === 'guide' || currentMode === 'demo')) viewport.setHoveredParts([]);
         });
       }
 
@@ -5157,14 +5218,14 @@ function renderGuidePanel() {
   nextBtn.className = 'py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow-md transition';
   const isLast = step.index === total - 1;
   nextBtn.textContent = isLast
-    ? (isStepDone ? '✓ Completed!' : '✓ Finish Build!')
-    : (isStepDone ? 'Next Step ▶' : '✓ Done & Next ▶');
+    ? (isStepDone ? '✓ Completed!' : (activeGuideKind === 'demo' ? '✓ Finish Demo!' : '✓ Finish Build!'))
+    : (isStepDone ? 'Next Step ▶' : (activeGuideKind === 'demo' ? '✓ Next ▶' : '✓ Done & Next ▶'));
   nextBtn.addEventListener('click', () => {
     if (!isStepDone) toggleGuideStepCompleted(step.id, true);
     if (!isLast) {
       goToGuideStep(step.index + 1);
     } else {
-      showToast('All steps complete — happy stained glass cutting!');
+      showToast(getTourCompletionToast());
     }
   });
 
@@ -5186,12 +5247,12 @@ els.btnGuideDoneNextBar?.addEventListener('click', () => {
   if (step.index < activeGuide.steps.length - 1) {
     goToGuideStep(step.index + 1);
   } else {
-    showToast('All steps complete — happy stained glass cutting!');
+    showToast(getTourCompletionToast());
   }
 });
 
 els.btnGuideReplay?.addEventListener('click', () => {
-  if (currentMode !== 'guide') return;
+  if (!isTourMode(currentMode)) return;
   playCurrentStepSequence({ rotateCamera: true });
 });
 
@@ -5213,13 +5274,15 @@ els.chkGuideFullCtx?.addEventListener('change', () => {
 
 els.btnGuideRefocus?.addEventListener('click', () => {
   const step = getActiveGuideStep();
-  if (!step || currentMode !== 'guide') return;
+  if (!step || !isTourMode(currentMode)) return;
   const baseCtx = guideShowFullContext ? step.fullContextIds : step.contextIds;
   const highlightIds = new Set(step.highlightIds || step.activeIds);
   const visibleIds = new Set([...baseCtx, ...step.activeIds, ...highlightIds]);
-  const focusIds = step.cameraFocus === 'active'
-    ? (highlightIds.size > 0 ? highlightIds : visibleIds)
-    : visibleIds;
+  const focusIds = (Array.isArray(step.focusIds) && step.focusIds.length > 0)
+    ? new Set(step.focusIds)
+    : (step.cameraFocus === 'active'
+      ? (highlightIds.size > 0 ? highlightIds : visibleIds)
+      : visibleIds);
   const dir = Array.isArray(step.cameraDir) ? step.cameraDir : [0.92, 0.72, 1.15];
   viewport.focusCameraOnPartIds(focusIds, dir, { animate: true, duration: 0.7, margin: 1.24, minDist: 92, ensureVisibleRotation: false });
 });
@@ -5239,15 +5302,15 @@ els.btnGuideToggleOutline?.addEventListener('click', () => {
 
 els.btnGuideResetProgress?.addEventListener('click', () => {
   if (!activeProject) return;
-  guideProgressStore[activeProject.id] = { stepIndex: 0, completedStepIds: [], checkedSubsteps: {} };
+  guideProgressStore[tourProgressKey(activeProject.id)] = { stepIndex: 0, completedStepIds: [], checkedSubsteps: {} };
   persistGuideProgress();
   goToGuideStep(0);
-  showToast('Reset Build Guide progress');
+  showToast(activeGuideKind === 'demo' ? 'Reset Usage Demo progress' : 'Reset Build Guide progress');
 });
 
 // Keyboard Shortcuts in Build Guide Mode (← / → step, Space replay, R refocus, Enter complete & next)
 window.addEventListener('keydown', (e) => {
-  if (currentMode !== 'guide' || !activeGuide) return;
+  if (!isTourMode(currentMode) || !activeGuide) return;
   const tag = (document.activeElement?.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button') return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;

@@ -240,6 +240,7 @@
             <button data-mode="assembled" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Assembled</button>
             <button data-mode="exploded" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Exploded</button>
             <button data-mode="guide" id="tab-mode-guide" class="hidden mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition inline-flex items-center gap-1">Build Guide</button>
+            <button data-mode="demo" id="tab-mode-demo" class="hidden mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition inline-flex items-center gap-1">▶ Demo</button>
             <button data-mode="part" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Part Inspector</button>
             <button data-mode="bed" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Print Bed</button>
             <button data-mode="gauge" id="tab-mode-gauge" class="mode-tab px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition">Tolerance Gauge</button>
@@ -587,6 +588,7 @@
           <button id="stab-design" class="flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg bg-sky-600 text-white whitespace-nowrap truncate transition">Parameters</button>
           <button id="stab-parts" class="flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg text-slate-400 hover:text-slate-200 whitespace-nowrap truncate transition">Parts &amp; BOM</button>
           <button id="stab-guide" class="hidden flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg text-slate-400 hover:text-slate-200 whitespace-nowrap truncate transition">Build Guide</button>
+          <button id="stab-demo" class="hidden flex-1 min-w-0 px-1.5 py-1.5 text-[11px] font-semibold rounded-lg text-slate-400 hover:text-slate-200 whitespace-nowrap truncate transition">▶ Demo</button>
         </div>
         <button id="btn-reset" class="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] border border-slate-700 shrink-0 transition">Reset</button>
         <button id="btn-close-sidebar" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white shrink-0">✕</button>
@@ -622,6 +624,16 @@
           <span class="text-emerald-300 font-mono text-[11px]">Start →</span>
         </button>
 
+        <button id="btn-open-demo-from-bom" type="button" class="hidden w-full py-2.5 px-3 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/45 text-cyan-200 font-semibold text-xs transition flex items-center justify-between gap-2">
+          <span class="flex items-center gap-2">
+            <svg class="w-4 h-4 text-cyan-400 shrink-0" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5">
+              <path stroke-linejoin="round" d="M8 5.5v13l11-6.5-11-6.5z"></path>
+            </svg>
+            <span>Watch Usage Demonstration</span>
+          </span>
+          <span class="text-cyan-300 font-mono text-[11px]">Play →</span>
+        </button>
+
         <section class="space-y-2">
           <div class="flex items-center justify-between">
             <span class="text-[10px] font-bold uppercase tracking-wider text-cyan-400">Printable STL Parts</span>
@@ -642,7 +654,7 @@
         <section class="bg-slate-950/75 border border-slate-800 rounded-xl p-3 space-y-2">
           <div class="flex items-center justify-between gap-2">
             <div>
-              <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Assembly Progress</div>
+              <div id="guide-progress-heading" class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Assembly Progress</div>
               <div id="guide-progress-text" class="text-[11px] font-mono text-slate-200 mt-0.5">0 / 57 steps completed (0%)</div>
             </div>
             <div class="flex items-center gap-1">

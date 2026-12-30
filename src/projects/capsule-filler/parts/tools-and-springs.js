@@ -26,28 +26,31 @@ import {
   addCylinder
 } from '../../../cad/primitives.js';
 import {
-  buildStencilTextLoops,
-  addEngravedStencilPockets
-} from '../../../cad/stencil-text.js';
+  buildNormalTextShapes,
+  measureNormalTextBox,
+  addEngravedNormalText
+} from '../../../cad/normal-text.js';
 import { makeSquarePlatePoly } from './press-plates.js';
 
 const HOLE_SEGS = 24;
 
 /**
  * Generates paired 1-to-1 inner & outer rounded-rectangle loops with identical vertex count
- * and angular correspondence so a sculpted variable-height spill/shaker wall stitches cleanly.
+ * and angular correspondence so a sculpted variable-height spill/shaker wall stitches cleanly
+ * for both square (2×2, 10×10) and rectangular (2×4, 4×6) grids.
  */
-function makePairedRoundedRectLoops(innerHalf, outerHalf, innerR, outerR, edgeSegs = 8, cornerSegs = 6) {
-  const sampleRounded = (half, r) => {
-    const cr = Math.max(0.5, Math.min(r, half - 0.5));
-    const straight = half - cr;
+function makePairedRoundedRectLoops(innerHalfX, innerHalfY, outerHalfX, outerHalfY, innerR, outerR, edgeSegs = 8, cornerSegs = 6) {
+  const sampleRounded = (halfX, halfY, r) => {
+    const cr = Math.max(0.5, Math.min(r, halfX - 0.5, halfY - 0.5));
+    const sx = halfX - cr;
+    const sy = halfY - cr;
     const pts = [];
-    // Walk CCW starting from front-right corner start (+straight, -half)
+    // Walk CCW starting from front-right corner start (+sx, -halfY)
     const corners = [
-      { cx:  straight, cy: -straight, a0: -Math.PI * 0.5, a1: 0 },
-      { cx:  straight, cy:  straight, a0: 0,              a1: Math.PI * 0.5 },
-      { cx: -straight, cy:  straight, a0: Math.PI * 0.5,  a1: Math.PI },
-      { cx: -straight, cy: -straight, a0: Math.PI,        a1: Math.PI * 1.5 }
+      { cx:  sx, cy: -sy, a0: -Math.PI * 0.5, a1: 0 },
+      { cx:  sx, cy:  sy, a0: 0,              a1: Math.PI * 0.5 },
+      { cx: -sx, cy:  sy, a0: Math.PI * 0.5,  a1: Math.PI },
+      { cx: -sx, cy: -sy, a0: Math.PI,        a1: Math.PI * 1.5 }
     ];
     for (let c = 0; c < 4; c++) {
       const cor = corners[c];
@@ -69,8 +72,8 @@ function makePairedRoundedRectLoops(innerHalf, outerHalf, innerR, outerR, edgeSe
   };
 
   return {
-    inner: sampleRounded(innerHalf, innerR),
-    outer: sampleRounded(outerHalf, outerR)
+    inner: sampleRounded(innerHalfX, innerHalfY, innerR),
+    outer: sampleRounded(outerHalfX, outerHalfY, outerR)
   };
 }
 
@@ -78,7 +81,7 @@ function makePairedRoundedRectLoops(innerHalf, outerHalf, innerR, outerR, edgeSe
  * Emits a watertight variable-height perimeter wall ring rising from `zBase` with a smooth
  * cosine-eased front-center pouring spout dip (at X = 0, Y < 0).
  */
-function addSculptedWallRing(mb, innerPoly, outerPoly, zBase, wallH, spoutDipZ, spoutHalfW = 16.0) {
+function addSculptedWallRing(mb, innerPoly, outerPoly, zBase, wallH, spoutDipZ, spoutHalfW = 16.0, frontEdgeThreshY = -2.0) {
   const n = innerPoly.length;
   const zTopArr = new Array(n);
 
@@ -86,7 +89,7 @@ function addSculptedWallRing(mb, innerPoly, outerPoly, zBase, wallH, spoutDipZ, 
     const p = innerPoly[i];
     let zT = zBase + wallH;
     // Smooth cosine pour-spout valley centered on front edge (-Y)
-    if (p.y < -10 && Math.abs(p.x) < spoutHalfW) {
+    if (p.y <= frontEdgeThreshY && Math.abs(p.x) < spoutHalfW) {
       const u = Math.abs(p.x) / spoutHalfW; // 0 at center -> 1 at spout edge
       const blend = 0.5 * (1 + Math.cos(Math.PI * u)); // 1 at center -> 0 at edge
       zT = zBase + wallH - (wallH - spoutDipZ) * blend;
@@ -116,11 +119,15 @@ function addSculptedWallRing(mb, innerPoly, outerPoly, zBase, wallH, spoutDipZ, 
 export function buildPowderGuard(params, L) {
   const mb = new ManifoldMeshBuilder();
   const outerPoly = makeSquarePlatePoly(L);
+  const innerR = Math.max(1.2, Math.min(5.0, Math.min(L.guardInnerHalfX, L.guardInnerHalfY) - 1.5));
+  const outerR = innerR + 2.8;
   const { inner: wallIn, outer: wallOut } = makePairedRoundedRectLoops(
-    L.guardInnerHalf,
-    L.guardWallOuterHalf,
-    5.0,
-    7.8,
+    L.guardInnerHalfX,
+    L.guardInnerHalfY,
+    L.guardWallOuterHalfX,
+    L.guardWallOuterHalfY,
+    innerR,
+    outerR,
     10,
     6
   );
@@ -145,23 +152,29 @@ export function buildPowderGuard(params, L) {
   mb.addTriangulatedZ(outerPoly, [wallOut, ...pinHoles], zF, true);
 
   // Sculpted perimeter spill wall rising straight up from wallIn..wallOut with smooth front pour chute!
-  addSculptedWallRing(mb, wallIn, wallOut, zF, L.guardWallH, 2.2, 16.5);
+  const spoutHalfW = Math.min(16.5, Math.max(4.0, L.guardInnerHalfX - innerR + 0.5));
+  const frontThreshY = -(L.guardInnerHalfY - Math.min(1.5, innerR * 0.5));
+  addSculptedWallRing(mb, wallIn, wallOut, zF, L.guardWallH, 2.2, spoutHalfW, frontThreshY);
 
   mb.ensureOutwardWinding();
   return mb;
 }
 
 // =========================================================================
-// 06. 10×10 FUNNEL ALIGNMENT LOADER TRAY
+// 06. FUNNEL ALIGNMENT LOADER TRAY (N×M)
 // =========================================================================
 export function buildAlignmentTray(params, L) {
   const mb = new ManifoldMeshBuilder();
   const outerPoly = makeSquarePlatePoly(L);
+  const innerR = Math.max(1.2, Math.min(5.0, Math.min(L.guardInnerHalfX, L.guardInnerHalfY) - 1.5));
+  const outerR = innerR + 2.8;
   const { inner: wallIn, outer: wallOut } = makePairedRoundedRectLoops(
-    L.guardInnerHalf,
-    L.guardWallOuterHalf,
-    5.0,
-    7.8,
+    L.guardInnerHalfX,
+    L.guardInnerHalfY,
+    L.guardWallOuterHalfX,
+    L.guardWallOuterHalfY,
+    innerR,
+    outerR,
     10,
     6
   );
@@ -169,7 +182,7 @@ export function buildAlignmentTray(params, L) {
   const zF = L.trayFloorT;
   const zFunnelStart = 0.65; // short straight exit collar -> wide 45° self-orienting funnel!
 
-  // 100 wide 45° self-orienting capsule funnels
+  // N×M wide 45° self-orienting capsule funnels
   const botHoles = [];
   const topHoles = [];
   for (let i = 0; i < L.gridCenters.length; i++) {
@@ -194,34 +207,42 @@ export function buildAlignmentTray(params, L) {
   mb.addTriangulatedZ(outerPoly, [...botHoles, ...alignHoles], 0, false);
 
   // Top face split cleanly along wallIn / wallOut (zero coplanar overlaps!)
-  //   1. Inner funnel floor: wallIn minus 100 funnel mouths
+  //   1. Inner funnel floor: wallIn minus funnel mouths
   mb.addTriangulatedZ(wallIn, topHoles, zF, true);
   //   2. Outer alignment flange: outerPoly minus wallOut & 4 alignment holes
   mb.addTriangulatedZ(outerPoly, [wallOut, ...alignHoles], zF, true);
 
   // Sculpted shaker rim wall with smooth front-center excess-capsule pour chute!
-  addSculptedWallRing(mb, wallIn, wallOut, zF, L.trayWallH, 2.0, 18.0);
+  const spoutHalfW = Math.min(18.0, Math.max(4.0, L.guardInnerHalfX - innerR + 0.5));
+  const frontThreshY = -(L.guardInnerHalfY - Math.min(1.5, innerR * 0.5));
+  addSculptedWallRing(mb, wallIn, wallOut, zF, L.trayWallH, 2.0, spoutHalfW, frontThreshY);
 
   mb.ensureOutwardWinding();
   return mb;
 }
 
 // =========================================================================
-// 07. 10×10 MONOLITHIC EASY-CLEAN POWDER TAMPER
+// 07. MONOLITHIC EASY-CLEAN POWDER TAMPER (N×M)
 // =========================================================================
 export function buildTamperTool(params, L) {
   const mb = new ManifoldMeshBuilder();
 
-  // Ergonomic chamfered palm plate prints flat back-down on Z=0, 100 pins rise straight UP!
-  // Crisp corner radii stay strictly outside the 4 corner tamper pin base collars across all 10 sizes (000 -> 5).
-  const half = L.tamperPlateHalf;
+  // Ergonomic chamfered palm plate prints flat back-down on Z=0, pins rise straight UP!
+  // Crisp corner radii stay strictly outside the corner tamper pin base collars across all sizes (000 -> 5).
+  const halfX = L.tamperPlateHalfX;
+  const halfY = L.tamperPlateHalfY;
   const h = L.tamperBaseH;
-  const gripBevel = 1.6;
+  const minHalf = Math.min(halfX, halfY);
+  const gripBevel = Math.min(1.6, Math.max(0.6, minHalf * 0.25));
   const topInset = 0.55;
 
-  const botPoly = makeRoundedRect2D(0, 0, (half - gripBevel) * 2, (half - gripBevel) * 2, 2.6, 6);
-  const midPoly = makeRoundedRect2D(0, 0, half * 2, half * 2, 3.6, 6);
-  const topPoly = makeRoundedRect2D(0, 0, (half - topInset) * 2, (half - topInset) * 2, 3.0, 6);
+  const botCR = Math.max(0.6, Math.min(2.6, minHalf - gripBevel - 0.5));
+  const midCR = Math.max(0.8, Math.min(3.6, minHalf - 0.5));
+  const topCR = Math.max(0.7, Math.min(3.0, minHalf - topInset - 0.5));
+
+  const botPoly = makeRoundedRect2D(0, 0, (halfX - gripBevel) * 2, (halfY - gripBevel) * 2, botCR, 6);
+  const midPoly = makeRoundedRect2D(0, 0, halfX * 2, halfY * 2, midCR, 6);
+  const topPoly = makeRoundedRect2D(0, 0, (halfX - topInset) * 2, (halfY - topInset) * 2, topCR, 6);
 
   // 100 single-shell stitched tamper pins with 45° strengthening base collars & domed tips
   const pinSegs = 20;
@@ -277,31 +298,56 @@ export function buildPowderSpreader(params, L) {
   const H = L.spreaderH;
   const T = L.spreaderT;
   const bladeT = 1.0;
-  const y0 = -H * 0.5;
   const y1 = H * 0.5;
-  const yTaper = y0 + 13.0; // smooth 13 mm wedge taper to crisp 1.0 mm scraping edge
 
-  // Build watertight lofted profile in YZ extruded along X, then flat on Z=0
-  // Even cleaner: build flat on Z=0 with rounded corners and tapered front scraping lip!
-  const outerPoly = makeRoundedRect2D(0, 0, W, H, 4.0, 6);
-  const hangHole = makeCircle2D(0, y1 - 8.5, 3.2, 24);
-  const labelText = `SCRAPER ${L.cap.stencil}`;
-  const textLoops = buildStencilTextLoops(labelText, 0, 2.0, 2.6, 4.2, 0.58, 0.50);
+  // Build flat on Z=0 with rounded corners and tapered front scraping lip
+  const outerCR = Math.max(1.2, Math.min(4.0, W * 0.25));
+  const outerPoly = makeRoundedRect2D(0, 0, W, H, outerCR, 6);
 
   // Lower flat half (0 .. bladeT) + upper thickened ergonomic spine (bladeT .. T)
   const spineH = H - 11.0;
   const spineCY = y1 - spineH * 0.5;
-  const spinePoly = makeRoundedRect2D(0, spineCY, W - 1.2, spineH - 0.8, 3.2, 6);
+  const spineW = Math.max(W - 1.2, W * 0.85);
+  const spineCR = Math.max(0.9, Math.min(3.2, spineW * 0.25));
+  const spinePoly = makeRoundedRect2D(0, spineCY, spineW, spineH - 0.8, spineCR, 6);
+
+  // Optional hang hole (scales down / omits automatically on ultra-narrow 1-col blades)
+  const hangHoleR = spineW >= 14.0 ? 3.2 : (spineW >= 10.5 ? 2.0 : 0);
+  const hangHoles = hangHoleR > 0 ? [makeCircle2D(0, y1 - 8.5, hangHoleR, 24)] : [];
+
+  // Auto-fitted normal sans-serif label on the ergonomic spine (shortens to size code on compact 2×2 scrapers!)
+  const availTextW = spineW - 4.0;
+  let textShapes = [];
+  if (availTextW >= 8.0) {
+    const fullLabel = `SCRAPER ${L.cap.stencil}`;
+    const fullBox = measureNormalTextBox(fullLabel, 2.6, 4.2, 0.60, 0.50);
+    const shortLabel = `${L.cap.stencil}`;
+    const useFull = fullBox.width <= availTextW * 1.25;
+    const labelText = useFull ? fullLabel : shortLabel;
+    const nomBox = measureNormalTextBox(labelText, 2.6, 4.2, 0.60, 0.50);
+    const s = nomBox.width > availTextW ? (availTextW / nomBox.width) : 1.0;
+    const textY = hangHoleR > 0 ? Math.min(2.0, spineCY - 2.5) : spineCY;
+    textShapes = buildNormalTextShapes(
+      labelText,
+      0,
+      textY,
+      2.6 * s,
+      4.2 * s,
+      Math.max(0.38, 0.60 * s),
+      0.50 * s
+    );
+  }
+  const textOuters = textShapes.map(s => s.outer);
 
   // Bottom face (flat on Z=0)
-  mb.addTriangulatedZ(outerPoly, [hangHole], 0, false);
+  mb.addTriangulatedZ(outerPoly, hangHoles, 0, false);
   mb.addWallLoop(outerPoly, 0, bladeT, false);
   // Step ledge from outerPoly to slightly inset ergonomic grip spine
   mb.addTriangulatedZ(outerPoly, [spinePoly], bladeT, true);
   mb.addWallLoop(spinePoly, bladeT, T, false);
-  mb.addWallLoop(hangHole, 0, T, true);
-  mb.addTriangulatedZ(spinePoly, [hangHole, ...textLoops], T, true);
-  addEngravedStencilPockets(mb, textLoops, T, 0.55, true);
+  for (const hh of hangHoles) mb.addWallLoop(hh, 0, T, true);
+  mb.addTriangulatedZ(spinePoly, [...hangHoles, ...textOuters], T, true);
+  if (textShapes.length > 0) addEngravedNormalText(mb, textShapes, T, 0.55, true);
 
   mb.ensureOutwardWinding();
   return mb;
@@ -468,6 +514,15 @@ export function buildBayonetLockPin(params, L) {
 
   mb.addExtrudedPolygon(profile2D, 0, flatT);
   mb.shiftToBedOrigin(true);
+  // Centre the 3.4 mm thickness on Z=0: the assembly holder rotation
+  // (Rx π/2) maps local Z onto world Y, so an uncentred extrusion
+  // (z 0..3.4) sat the whole pin 1.7 mm off the corner centre and its
+  // edges buried in the 8.4×4.0 keyhole slot walls.
+  {
+    const p = mb.positions;
+    for (let i = 2; i < p.length; i += 3) p[i] -= flatT * 0.5;
+    mb._rebuildVertexMap();
+  }
   mb.ensureOutwardWinding();
   return { mesh: mb, gripH, totalLen: y3, flatT };
 }

@@ -1,0 +1,16 @@
+{
+  "name": "cad-vibes",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Static CAD studio (browser, via CDN importmap). package.json exists only for headless Node tooling / tests; the app itself has no build step.",
+  "scripts": {
+    "test:clip": "node --test tests/clip/clip-test.test.mjs",
+    "clip:check": "node scripts/clip-check.mjs",
+    "clip:check:demo": "node scripts/clip-check.mjs --tour demo",
+    "clip:check:guide": "node scripts/clip-check.mjs --tour guide"
+  },
+  "devDependencies": {
+    "three": "0.164.1"
+  }
+}

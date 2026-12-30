@@ -23,15 +23,16 @@ import {
 } from './params.js';
 import { buildCapsuleFillerAssembly } from './assembly.js';
 import { buildCapsuleFillerAssemblyGuide } from './assembly-guide.js';
+import { buildCapsuleFillerUsageDemo } from './usage-demo.js';
 
 export const capsuleFillerProject = {
   id: 'capsule-filler',
-  version: '1.0.0',
-  name: '10×10 Medical Capsule Filler',
+  version: '1.1.0',
+  name: 'Parametric Medical Capsule Filler',
   shortName: 'Capsule Filler',
-  subtitle: 'Minimal-Hardware 100-Hole Capsule Press with Bambu TPU Bellows Springs, Easy-Clean Teardown & Configurable Size Gauge (Z-up mm)',
+  subtitle: 'Minimal-Hardware Configurable Grid Capsule Press (1×1 → 12×12) with Bambu TPU Bellows Springs, Easy-Clean Teardown & Size Gauge (Z-up mm)',
   category: 'Medical & Lab',
-  tagline: '10×10 all-sizes (000→5), TPU springs, tool-free rinse & custom gauge',
+  tagline: 'Custom N×M grid (2×2 → 12×12), all sizes (000→5), TPU springs & gauge',
   accent: 'emerald',
   defaultHidden: false,
   iconSvg: `
@@ -48,13 +49,13 @@ export const capsuleFillerProject = {
   applyPreset,
   encodeParamsToString,
   decodeParamsFromString,
-  resetMessage: 'Reset to Size 00 (0.91 mL), 4× M4 + TPU bellows springs, Bambu H2S & Popular Trio (00, 0, 1) gauge defaults',
+  resetMessage: 'Reset to 10×10 Size 00 (0.91 mL), 4× M4 + TPU bellows springs, Bambu H2S & Popular Trio (00, 0, 1) gauge defaults',
 
   features: {
     hasAnimation: false,
     animateLabel: '',
     hasExtraOverlay: true,
-    extraOverlayLabel: 'Sample Capsules (100×)',
+    extraOverlayLabel: 'Sample Capsules',
     hasGauge: true,
     defaultInspectPartId: 'body_plate'
   },
@@ -75,7 +76,7 @@ export const capsuleFillerProject = {
 
   controls: [
     {
-      title: 'Capsule Size & Printer',
+      title: 'Capsule Size, Grid & Printer',
       titleColor: 'text-emerald-400',
       presets: [
         {
@@ -84,7 +85,7 @@ export const capsuleFillerProject = {
           label: 'Standard Capsule Size (000 Largest → 5 Smallest)',
           options: CAPSULE_SIZES,
           refitOnChange: true,
-          hint: 'Automatically scales all 100 hole diameters, plate thicknesses, locking stroke, TPU spring height, tamper pins, and M4 bolt length.'
+          hint: 'Automatically scales all hole diameters, plate thicknesses, locking stroke, TPU spring height, tamper pins, and M4 bolt length.'
         },
         {
           key: 'printer',
@@ -95,6 +96,8 @@ export const capsuleFillerProject = {
         }
       ],
       sliders: [
+        { key: 'gridRows', label: 'Grid Rows (Front–Back · Y)', min: 1, max: 12, step: 1, unit: 'rows', decimals: 0 },
+        { key: 'gridCols', label: 'Grid Columns (Left–Right · X)', min: 1, max: 12, step: 1, unit: 'cols', decimals: 0 },
         { key: 'pressStrokePct', label: '3D Press / Lock Preview (0% Fill → 100% Lock)', min: 0, max: 100, step: 5, unit: '%', decimals: 0 }
       ]
     },
@@ -168,9 +171,10 @@ export const capsuleFillerProject = {
       title: 'Bench Accessories & Non-Slip Feet',
       titleColor: 'text-cyan-400',
       toggles: [
+        { key: 'includeTopInstructions', label: 'Engraved Top-Plate Instructions', spanFull: true, highlight: 'emerald' },
         { key: 'includeAlignmentTray', label: 'Funnel Alignment Tray' },
         { key: 'includePowderGuard', label: 'Powder Guard + Spout' },
-        { key: 'includeTamper', label: '10×10 Powder Tamper' },
+        { key: 'includeTamper', label: 'Matched Powder Tamper' },
         { key: 'includeSpreader', label: 'Powder Spreader Card' },
         { key: 'includeTpuFeet', label: '4× Bambu TPU Non-Slip Corner Feet', spanFull: true, highlight: 'emerald' }
       ]
@@ -183,6 +187,12 @@ export const capsuleFillerProject = {
 
   buildAssemblyGuide(assembly) {
     return buildCapsuleFillerAssemblyGuide(assembly);
+  },
+
+  // Usage demonstration (load / fill / cap / lock / unload / clean) — shown
+  // in the separate "Demo" tab, distinct from the assembly Build Guide.
+  buildUsageDemo(assembly) {
+    return buildCapsuleFillerUsageDemo(assembly);
   },
 
   getHudMetrics(assembly) {
@@ -211,7 +221,7 @@ export const capsuleFillerProject = {
       },
       {
         label: 'Footprint:',
-        value: `${L.maxPlateW.toFixed(0)} × ${L.maxPlateD.toFixed(0)} mm (10×10)`,
+        value: `${L.maxPlateW.toFixed(0)} × ${L.maxPlateD.toFixed(0)} mm (${L.gridLabel} · ${L.capsuleCount} caps)`,
         colorClass: 'text-sky-300'
       },
       {
@@ -228,18 +238,18 @@ export const capsuleFillerProject = {
   },
 
   exportConfig: {
-    stlHeaderPrefix: 'CapsuleFiller10x10',
+    stlHeaderPrefix: 'CapsuleFiller',
     plateStlHeader: (idx, total, plate) =>
-      `10x10 Capsule Filler Plate ${idx + 1}/${total}${plate?.plateLabel ? ` (${plate.plateLabel})` : ''} (mm)`,
+      `Capsule Filler Plate ${idx + 1}/${total}${plate?.plateLabel ? ` (${plate.plateLabel})` : ''} (mm)`,
     plateFilename: (idx, total, bb, plate) => {
       const mat = plate?.plateSlug ? `_${plate.plateSlug}` : '';
       return `capsule_filler_plate_${idx + 1}of${total}${mat}_${Math.round(bb.sizeX)}x${Math.round(bb.sizeY)}mm.stl`;
     },
     gaugeHeaderPrefix: 'CapsuleFiller Tolerance Gauge',
     zipFilename: (params) =>
-      `capsule_filler_10x10_size_${params.capsuleSize}_${params.fastenerMode}.zip`,
-    bedStlHeader: '10x10 Capsule Filler Print Plate',
-    jsonFilename: (params) => `capsule_filler_config_size_${params.capsuleSize}.json`,
+      `capsule_filler_${params.gridRows}x${params.gridCols}_size_${params.capsuleSize}_${params.fastenerMode}.zip`,
+    bedStlHeader: 'Capsule Filler Print Plate',
+    jsonFilename: (params) => `capsule_filler_config_${params.gridRows}x${params.gridCols}_size_${params.capsuleSize}.json`,
     packGap: 6.0
   }
 };

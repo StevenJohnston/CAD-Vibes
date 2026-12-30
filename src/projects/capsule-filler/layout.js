@@ -14,7 +14,10 @@ function round2(v) {
 
 export function computeFillerLayout(params) {
   const cap = CAPSULE_SIZES[params.capsuleSize] || CAPSULE_SIZES['00'];
-  const gridN = 10;
+  const gridRows = Math.max(1, Math.round(params.gridRows || 10));
+  const gridCols = Math.max(1, Math.round(params.gridCols || 10));
+  const capsuleCount = gridRows * gridCols;
+  const gridLabel = `${gridRows}×${gridCols}`;
 
   // Effective capsule dimensions (with optional brand length trim)
   const bodyOD = cap.bodyOD;
@@ -44,10 +47,12 @@ export function computeFillerLayout(params) {
   const trayBotDia = capHoleDia + 0.36;
   const trayBotR = trayBotDia * 0.5;
 
-  // 10×10 grid pitch (rounded to clean 0.5 mm increments with ≥ 2.4 mm solid bridge between holes)
+  // N×M grid pitch (rounded to clean 0.5 mm increments with ≥ 2.4 mm solid bridge between holes)
   const pitch = Math.max(8.5, Math.ceil((capOD + 3.2) * 2) / 2);
-  const gridSpan = (gridN - 1) * pitch;
-  const gridHalf = gridSpan * 0.5 + capHoleR;
+  const gridSpanX = (gridCols - 1) * pitch;
+  const gridSpanY = (gridRows - 1) * pitch;
+  const gridHalfX = gridSpanX * 0.5 + capHoleR;
+  const gridHalfY = gridSpanY * 0.5 + capHoleR;
 
   // Tray funnel top radius (strictly leaves ≥ 1.1 mm crisp crest between adjacent funnels)
   const trayTopR = Math.min(pitch * 0.5 - 0.55, trayBotR + 1.45);
@@ -122,41 +127,55 @@ export function computeFillerLayout(params) {
   const actualNutEngageZ = m4BoltLen - (wellFloorThick + springWellDepth + stroke + bodyNutFloorT);
 
   // =========================================================================
-  // XY PLANFORM LAYOUT (Central Square Plates + Left/Right Spring Wings)
+  // XY PLANFORM LAYOUT (Central Rectangular Plates + Left/Right Spring Wings)
   // =========================================================================
   const scrapeApron = 3.2;
-  const guardInnerHalf = round2(gridHalf + scrapeApron);
+  const guardInnerHalfX = round2(gridHalfX + scrapeApron);
+  const guardInnerHalfY = round2(gridHalfY + scrapeApron);
   const guardWallThick = 3.2;
-  const guardWallOuterHalf = round2(guardInnerHalf + guardWallThick);
+  const guardWallOuterHalfX = round2(guardInnerHalfX + guardWallThick);
+  const guardWallOuterHalfY = round2(guardInnerHalfY + guardWallThick);
 
   // 4 Book-Flip Symmetric Poka-Yoke Corner Alignment Pins (completely OUTSIDE spill/shaker wall!)
   //   Front pair (-Y): Ø7.2 mm (LARGE); Rear pair (+Y): Ø5.8 mm (SMALL) -> blocks 90°/180°/270° errors!
   //   Under a left-to-right book flip (x -> -x, y -> y) of Cap Plate + Middle Plate onto Body Plate:
-  //     - Face-up Body Plate pins at (-a,-a) Ø7.2 & (+a,+a) Ø5.8
-  //     - Face-up Cap Plate pins ALSO at local (-a,-a) Ø7.2 & (+a,+a) Ø5.8 -> ONE Alignment Tray fits BOTH!
-  //     - Flipped Cap Plate (rotY = π) puts pins at world (+a,-a) Ø7.2 & (-a,+a) Ø5.8 -> mates Body sockets!
+  //     - Face-up Body Plate pins at (-ax,-ay) Ø7.2 & (+ax,+ay) Ø5.8
+  //     - Face-up Cap Plate pins ALSO at local (-ax,-ay) Ø7.2 & (+ax,+ay) Ø5.8 -> ONE Alignment Tray fits BOTH!
+  //     - Flipped Cap Plate (rotY = π) puts pins at world (+ax,-ay) Ø7.2 & (-ax,+ay) Ø5.8 -> mates Body sockets!
+  //   Works identically for BOTH square (2×2, 10×10) and rectangular (2×4, 4×6) grids!
   const alignPinSmallR = 2.9;  // Ø5.8 mm rear pins (RL, RR)
   const alignPinLargeR = 3.6;  // Ø7.2 mm front keyed pins (FL, FR)
-  const alignXY = round2(guardWallOuterHalf + alignPinLargeR + 1.5);
-  const squareHalf = round2(alignXY + alignPinLargeR + 2.2);
+
+  // Minimum half-dimensions guarantee:
+  //   - plateHalfX >= 24.0 mm: room for front alignment pins, front labels, and 4 underside TPU feet
+  //   - plateHalfY >= 34.0 mm: room on side wings for 2× Ø22 mm spring wells (±20 mm) + central linear guide column
+  const minSpringY = 20.0;
+  const minPlateHalfX = 24.0;
+  const minPlateHalfY = round2(minSpringY + springWellR + 3.0); // 34.0 mm
+
+  const plateHalfX = round2(Math.max(minPlateHalfX, guardWallOuterHalfX + alignPinLargeR * 2 + 3.7));
+  const plateHalfY = round2(Math.max(minPlateHalfY, guardWallOuterHalfY + alignPinLargeR * 2 + 3.7));
+  const alignX = round2(plateHalfX - alignPinLargeR - 2.2);
+  const alignY = round2(plateHalfY - alignPinLargeR - 2.2);
   const squareCornerR = 8.0;
 
   // World assembled coordinates of the 4 corner pins:
   //   owner:'body' -> Body Plate pins (FL, RR); owner:'cap' -> Flipped Cap Plate pins (FR, RL)
   const alignPins = [
-    { id: 'FL', x: -alignXY, y: -alignXY, r: alignPinLargeR, owner: 'body' },
-    { id: 'FR', x:  alignXY, y: -alignXY, r: alignPinLargeR, owner: 'cap'  },
-    { id: 'RL', x: -alignXY, y:  alignXY, r: alignPinSmallR, owner: 'cap'  },
-    { id: 'RR', x:  alignXY, y:  alignXY, r: alignPinSmallR, owner: 'body' }
+    { id: 'FL', x: -alignX, y: -alignY, r: alignPinLargeR, owner: 'body' },
+    { id: 'FR', x:  alignX, y: -alignY, r: alignPinLargeR, owner: 'cap'  },
+    { id: 'RL', x: -alignX, y:  alignY, r: alignPinSmallR, owner: 'cap'  },
+    { id: 'RR', x:  alignX, y:  alignY, r: alignPinSmallR, owner: 'body' }
   ];
   const alignPinHeight = round2(midPlateThick + 3.0);
 
   // Left & Right Side Spring + Linear Guide Wings (Base Plate & Body Plate ONLY!)
-  // Strictly outside ±squareHalf so upper plates never touch springs or linear guide posts!
-  const wingX = round2(squareHalf + springWellR + 2.2);
+  // Strictly outside ±plateHalfX so upper plates never touch springs or linear guide posts!
+  const wingX = round2(plateHalfX + springWellR + 2.2);
   const wingOuterX = round2(wingX + springWellR + 3.0);
   const wingCornerR = 12.0;
-  const springY = round2(Math.max(28.0, squareHalf - 20.0));
+  const maxSpringY = round2(plateHalfY - (springWellR + 3.0));
+  const springY = round2(Math.max(minSpringY, Math.min(maxSpringY, plateHalfY - 20.0)));
 
   const springCorners = [
     { id: 'FL', x: -wingX, y: -springY },
@@ -172,14 +191,15 @@ export function computeFillerLayout(params) {
   ];
   const guideColH = round2(stroke + bodyWingThick + 3.5);
 
-  // 4× Snap-in TPU non-slip corner feet under central Base Plate square (well clear of spring pockets!)
+  // 4× Snap-in TPU non-slip corner feet under central Base Plate (well clear of spring pockets!)
   const footInset = 13.0;
-  const footXY = round2(squareHalf - footInset);
+  const footX = round2(Math.max(8.5, plateHalfX - footInset));
+  const footY = round2(Math.max(8.5, plateHalfY - footInset));
   const footCorners = [
-    { id: 'FL', x: -footXY, y: -footXY },
-    { id: 'FR', x:  footXY, y: -footXY },
-    { id: 'RL', x: -footXY, y:  footXY },
-    { id: 'RR', x:  footXY, y:  footXY }
+    { id: 'FL', x: -footX, y: -footY },
+    { id: 'FR', x:  footX, y: -footY },
+    { id: 'RL', x: -footX, y:  footY },
+    { id: 'RR', x:  footX, y:  footY }
   ];
   const footPlugSize = 12.4;
   const footPocketDepth = 1.5;
@@ -192,18 +212,20 @@ export function computeFillerLayout(params) {
   const trayWallH = 13.5;
 
   // Tamper & Spreader dimensions
-  const tamperPlateHalf = round2(guardInnerHalf - 1.0);
+  const tamperPlateHalfX = round2(guardInnerHalfX - 1.0);
+  const tamperPlateHalfY = round2(guardInnerHalfY - 1.0);
   const tamperBaseH = 9.0;
-  const spreaderW = round2(guardInnerHalf * 2 - 5.0);
-  const spreaderH = 46.0;
+  const spreaderMargin = guardInnerHalfX < 18.0 ? 2.4 : 5.0;
+  const spreaderW = round2(Math.max(9.0, guardInnerHalfX * 2 - spreaderMargin));
+  const spreaderH = round2(Math.max(32.0, Math.min(46.0, spreaderW * 2.2)));
   const spreaderT = 3.2;
 
-  // Precompute 10×10 hole centers once
+  // Precompute gridRows × gridCols hole centers once
   const gridCenters = [];
-  for (let r = 0; r < gridN; r++) {
-    const y = (r - (gridN - 1) * 0.5) * pitch;
-    for (let c = 0; c < gridN; c++) {
-      const x = (c - (gridN - 1) * 0.5) * pitch;
+  for (let r = 0; r < gridRows; r++) {
+    const y = (r - (gridRows - 1) * 0.5) * pitch;
+    for (let c = 0; c < gridCols; c++) {
+      const x = (c - (gridCols - 1) * 0.5) * pitch;
       gridCenters.push({ r, c, x, y });
     }
   }
@@ -234,8 +256,10 @@ export function computeFillerLayout(params) {
     );
   }
   const maxPlateW = wingOuterX * 2;
-  const maxPlateD = squareHalf * 2;
-  if (maxPlateW > Math.max(params.bedWidth, params.bedDepth) + 0.1) {
+  const maxPlateD = plateHalfY * 2;
+  const fitsBed = (maxPlateW <= params.bedWidth + 0.1 && maxPlateD <= params.bedDepth + 0.1) ||
+                  (maxPlateW <= params.bedDepth + 0.1 && maxPlateD <= params.bedWidth + 0.1);
+  if (!fitsBed) {
     warnings.push(
       `Base & Body Plates (${maxPlateW.toFixed(0)} × ${maxPlateD.toFixed(0)} mm) exceed selected printer bed (${params.bedWidth} × ${params.bedDepth} mm).`
     );
@@ -243,7 +267,10 @@ export function computeFillerLayout(params) {
 
   return {
     cap,
-    gridN,
+    gridRows,
+    gridCols,
+    capsuleCount,
+    gridLabel,
     gridCenters,
     bodyOD,
     capOD,
@@ -267,8 +294,10 @@ export function computeFillerLayout(params) {
     trayTopR,
 
     pitch,
-    gridSpan,
-    gridHalf,
+    gridSpanX,
+    gridSpanY,
+    gridHalfX,
+    gridHalfY,
     tamperPinDia,
     tamperPinR,
     tamperPinH,
@@ -310,13 +339,17 @@ export function computeFillerLayout(params) {
     actualNutEngageZ: round2(actualNutEngageZ),
 
     scrapeApron,
-    guardInnerHalf,
+    guardInnerHalfX,
+    guardInnerHalfY,
     guardWallThick,
-    guardWallOuterHalf,
+    guardWallOuterHalfX,
+    guardWallOuterHalfY,
     alignPinSmallR,
     alignPinLargeR,
-    alignXY,
-    squareHalf,
+    alignX,
+    alignY,
+    plateHalfX,
+    plateHalfY,
     squareCornerR,
     alignPins,
     alignPinHeight,
@@ -329,7 +362,8 @@ export function computeFillerLayout(params) {
     guideCols,
     guideColH,
 
-    footXY,
+    footX,
+    footY,
     footCorners,
     footPlugSize,
     footPocketDepth,
@@ -340,7 +374,8 @@ export function computeFillerLayout(params) {
     trayFloorT,
     trayWallH,
 
-    tamperPlateHalf,
+    tamperPlateHalfX,
+    tamperPlateHalfY,
     tamperBaseH,
     spreaderW,
     spreaderH,

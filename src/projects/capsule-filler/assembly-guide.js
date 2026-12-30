@@ -263,7 +263,9 @@ export function buildCapsuleFillerAssemblyGuide(assembly) {
       subassemblyLabel: 'Completed Zero-Hardware Spring Press',
       activeIds: ['bayonet_pin_1', 'bayonet_pin_2', 'bayonet_pin_3', 'bayonet_pin_4'],
       stages: [
-        { ids: ['bayonet_pin_1', 'bayonet_pin_2', 'bayonet_pin_3', 'bayonet_pin_4'], from: [0, 0, -40], spin: { axis: 'z', turns: 0.25 }, stagger: 0.18 }
+        // No spin: any twist while the head is in the 8.4×4.0 floor
+        // slot sweeps its corners through the slot walls.
+        { ids: ['bayonet_pin_1', 'bayonet_pin_2', 'bayonet_pin_3', 'bayonet_pin_4'], from: [0, 0, -40], stagger: 0.18 }
       ],
       cameraDir: [1.15, -0.75, 0.55],
       instructions: [
@@ -280,7 +282,7 @@ export function buildCapsuleFillerAssemblyGuide(assembly) {
     phaseId: 'plates',
     title: 'Align Stepped Middle Plate & Book-Flip Cap Plate',
     summary: 'Verify the book-flip Poka-Yoke pins lock Middle Plate and Cap Plate concentrically onto Body Plate.',
-    subassemblyLabel: 'Full 10×10 Locking Stack',
+    subassemblyLabel: `Full ${L.gridLabel} Locking Stack`,
     activeIds: ['middle_plate', 'cap_plate'],
     stages: [
       { id: 'middle_plate', from: [0, 0, 56] },
@@ -295,9 +297,9 @@ export function buildCapsuleFillerAssemblyGuide(assembly) {
     instructions: [
       { text: 'Place 03_middle_plate with "CAP UP" facing the Cap Plate (narrow throats toward the Body Plate).', partIds: ['middle_plate'] },
       { text: 'Book-flip 04_cap_plate left-to-right onto the stack — all 4 asymmetric pins (Front Ø7.2 / Rear Ø5.8) click cleanly into their mating sockets.', partIds: ['cap_plate'] },
-      { text: `Press straight down evenly with both palms until the Body Plate bottoms solidly onto the Base Plate (${L.stroke.toFixed(1)} mm stroke) — all 100 capsules click locked simultaneously!` }
+      { text: `Press straight down evenly with both palms until the Body Plate bottoms solidly onto the Base Plate (${L.stroke.toFixed(1)} mm stroke) — all ${L.capsuleCount} capsules click locked simultaneously!` }
     ],
-    verify: 'Try dragging the "Press / Lock Preview" slider to 100% with Sample Capsules ON to watch all 100 capsules lock cleanly!'
+    verify: `Try dragging the "Press / Lock Preview" slider to 100% with Sample Capsules ON to watch all ${L.capsuleCount} capsules lock cleanly!`
   });
 
   // Step 6: Bench Tools, Filling Workflow & Rapid Cleaning
@@ -307,8 +309,8 @@ export function buildCapsuleFillerAssemblyGuide(assembly) {
       id: 'bench-tools-workflow',
       phaseId: 'tools',
       title: 'Stage Bench Tools — Fill, Tamp, Lock & Quick-Clean',
-      summary: 'Alignment Loader Tray, Anti-Spill Powder Guard, 10×10 Monolithic Tamper, and Spreader Card complete the kit.',
-      subassemblyLabel: 'Complete 10×10 Capsule Filling Station',
+      summary: `Alignment Loader Tray, Anti-Spill Powder Guard, ${L.gridLabel} Monolithic Tamper, and Spreader Card complete the kit.`,
+      subassemblyLabel: `Complete ${L.gridLabel} Capsule Filling Station`,
       activeIds: toolIds,
       stages: [
         { ids: toolIds, from: [0, 0, 44], stagger: 0.20 }
@@ -316,11 +318,11 @@ export function buildCapsuleFillerAssemblyGuide(assembly) {
       cameraDir: [0.65, -1.05, 1.15],
       cameraFocus: 'all',
       instructions: [
-        { text: 'CAPS & BODIES: Drop 06_alignment_tray onto Cap Plate (load 100 caps, pour excess out front chute), then move it straight onto Body Plate (identical diagonal pins!) to load 100 bodies.', partIds: ['alignment_tray'] },
+        { text: `CAPS & BODIES: Drop 06_alignment_tray onto Cap Plate (load ${L.capsuleCount} caps, pour excess out front chute), then move it straight onto Body Plate (identical diagonal pins!) to load ${L.capsuleCount} bodies.`, partIds: ['alignment_tray'] },
         { text: 'FILL & TAMP: Drop 05_powder_guard onto Body Plate’s pins, sweep powder with 08_powder_spreader, compress evenly with 07_tamper_tool, re-scrape, and pour leftover powder back into your jar via the front spout!', partIds: ['powder_guard', 'powder_spreader', 'tamper_tool'] },
-        { text: 'EJECT & WASH: Lock caps with one firm downward press, lift Cap Plate & Middle Plate to pour out 100 finished capsules, then hand-unscrew the 4 corner caps/pins and rinse every open piece spotless!' }
+        { text: `EJECT & WASH: Lock caps with one firm downward press, lift Cap Plate & Middle Plate to pour out ${L.capsuleCount} finished capsules, then hand-unscrew the 4 corner caps/pins and rinse every open piece spotless!` }
       ],
-      verify: 'All 100 capsules locked evenly, zero spilled powder, and 10-second tool-free teardown for washing!'
+      verify: `All ${L.capsuleCount} capsules locked evenly, zero spilled powder, and 10-second tool-free teardown for washing!`
     });
   }
 
@@ -341,7 +343,7 @@ export function buildCapsuleFillerAssemblyGuide(assembly) {
     .filter(Boolean);
 
   return {
-    title: `10×10 Capsule Filler Guide (Size ${L.cap.code})`,
+    title: `${L.gridLabel} Capsule Filler Guide (Size ${L.cap.code})`,
     subtitle: `${steps.length} interactive steps • Minimal-hardware assembly, filling & easy cleaning`,
     phases: phaseSummary,
     steps

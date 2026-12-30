@@ -228,6 +228,8 @@ export function gaugeSizeKey(code) {
 
 export const DEFAULT_PARAMS = {
   capsuleSize: '00',
+  gridRows: 10,               // Number of capsule rows (front-to-back, Y axis: 1..12)
+  gridCols: 10,               // Number of capsule columns (left-to-right, X axis: 1..12)
   fastenerMode: 'm4-bolts',
   boltHeadType: 'shcs',
   printerPreset: 'bambu-h2s',
@@ -243,9 +245,10 @@ export const DEFAULT_PARAMS = {
   springWallThick: 1.35,      // Accordion wall thickness (thicker = stiffer rebound)
 
   // Accessories & ergonomic extras
-  includeAlignmentTray: true, // 10×10 self-orienting funnel shaker tray
+  includeTopInstructions: true, // Engraved step-by-step operating instructions on top of Cap Plate
+  includeAlignmentTray: true, // Funnel shaker alignment loader tray
   includePowderGuard: true,   // Anti-spill powder guard with corner pour-back spout
-  includeTamper: true,        // 10×10 monolithic easy-clean powder tamper
+  includeTamper: true,        // Monolithic easy-clean powder tamper
   includeSpreader: true,      // Matched powder scraper card
   includeTpuFeet: true,       // 4× snap-in TPU non-slip corner pads
 
@@ -294,6 +297,8 @@ export function validateParams(raw = {}) {
   const p = { ...DEFAULT_PARAMS, ...raw };
 
   if (!CAPSULE_SIZES[p.capsuleSize]) p.capsuleSize = DEFAULT_PARAMS.capsuleSize;
+  p.gridRows = Math.round(clamp(p.gridRows, 1, 12, DEFAULT_PARAMS.gridRows));
+  p.gridCols = Math.round(clamp(p.gridCols, 1, 12, DEFAULT_PARAMS.gridCols));
   if (!FASTENER_MODE_PRESETS[p.fastenerMode]) p.fastenerMode = DEFAULT_PARAMS.fastenerMode;
   if (!BOLT_HEAD_PRESETS[p.boltHeadType]) p.boltHeadType = DEFAULT_PARAMS.boltHeadType;
   if (!GAUGE_SELECTION_PRESETS[p.gaugePreset]) p.gaugePreset = DEFAULT_PARAMS.gaugePreset;
@@ -306,6 +311,7 @@ export function validateParams(raw = {}) {
   p.boltClearance = clamp(p.boltClearance, 0.08, 0.40, DEFAULT_PARAMS.boltClearance);
   p.springWallThick = clamp(p.springWallThick, 0.90, 2.00, DEFAULT_PARAMS.springWallThick);
 
+  p.includeTopInstructions = Boolean(p.includeTopInstructions);
   p.includeAlignmentTray = Boolean(p.includeAlignmentTray);
   p.includePowderGuard = Boolean(p.includePowderGuard);
   p.includeTamper = Boolean(p.includeTamper);

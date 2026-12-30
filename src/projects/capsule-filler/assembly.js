@@ -49,7 +49,18 @@ const COLORS = {
  * Renders realistic two-tone medical capsules inside the 10×10 grid so the user can inspect
  * exact flush seating, cap pocket depth, Middle-Plate step catch, and Press-Stroke locking!
  */
-function createSampleCapsulesOverlay(params, L, zLift) {
+/**
+ * stage: 'bodies' (bodies only, e.g. filling), 'caps' (caps only), or
+ * 'both' (default, assembled view). 'none' renders nothing.
+ * 'bench-caps': bodies in the press + caps seated dome-down in the face-up
+ * Cap Plate on the bench (Usage Demo step 13).
+ * 'load-bodies': progress-animated bodies for Usage Demo step 7 — pour
+ * into the tray funnels, shake, settle, manual flip of dome-up failures.
+ * 'load-caps': same choreography for caps into the face-up bench Cap
+ * Plate (Usage Demo step 13).
+ */
+function createSampleCapsulesOverlay(params, L, zLift, stage = 'both', sampleOptions = null) {
+  if (stage === 'none') return [];
   const objs = [];
   const bodyGeo = buildCapsuleHalfMesh(L.bodyOD, L.bodyLen, 0.14).toThreeBufferGeometry(false);
   const capGeo = buildCapsuleHalfMesh(L.capOD, L.capLen, 0.14).toThreeBufferGeometry(false);
@@ -74,10 +85,189 @@ function createSampleCapsulesOverlay(params, L, zLift) {
   const capInst = new THREE.InstancedMesh(capGeo, capMat, count);
 
   const dummy = new THREE.Object3D();
+
+  if (stage === 'load-bodies') {
+    // Usage Demo step 7: bodies are NOT pre-seated. They pour one by one
+    // into the Alignment Tray's funnels, ride it through the shake, settle
+    // into the Body Plate holes, and the few that landed dome-up are
+    // manually flipped dome-down. The pose is a pure function of step
+    // progress + the tray's current clip offset (viewport calls
+    // userData.updateSamplePose on every progress update).
+    const sideToolX = L.wingOuterX + L.plateHalfX + 24.0;
+    const trayAtX = -sideToolX; // alignment_tray assemblyTransform.position.x
+    const funnelLocalZ = 0.65; // tray funnel exit collar height
+    const seatedCentreZ = (zLift + L.baseTopZ) + L.bodyLen * 0.5;
+    const halfLen = L.bodyLen * 0.5;
+    const ph = sampleOptions && sampleOptions.loadBodies
+      ? sampleOptions.loadBodies
+      : { pourStart: 0.30, pourEnd: 0.44, shakeStart: 0.48, shakeEnd: 0.56, settleEnd: 0.62, flipStart: 0.68, flipEnd: 0.80 };
+    // Deterministic ~10% of bodies land dome-up ("failed") and need a flip.
+    const isFailed = i => ((i * 53 + 7) % 29) < 3;
+    const clamp01 = v => Math.max(0, Math.min(1, v));
+    const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+    const setBody = (i, x, y, centreZ, angleX, visible) => {
+      dummy.position.set(x, y + halfLen * Math.sin(angleX), centreZ - halfLen * Math.cos(angleX));
+      dummy.rotation.set(angleX, 0, 0);
+      dummy.scale.setScalar(visible ? 1 : 0.0001);
+      dummy.updateMatrix();
+      bodyInst.setMatrixAt(i, dummy.matrix);
+    };
+    bodyInst.userData.updateSamplePose = (progress, trayOffset) => {
+      const p = clamp01(Number(progress) || 0);
+      const ox = trayOffset ? trayOffset[0] : 0;
+      const oy = trayOffset ? trayOffset[1] : 0;
+      const oz = trayOffset ? trayOffset[2] : 0;
+      const trayX = trayAtX + ox, trayY = oy, trayZ = oz;
+      for (let i = 0; i < count; i++) {
+        const g = L.gridCenters[i];
+        const failed = isFailed(i);
+        if (p < ph.pourStart) {
+          setBody(i, g.x, g.y, seatedCentreZ, 0, false);
+        } else if (p < ph.pourEnd) {
+          // Pour: staggered drop from above the funnel into place.
+          const pourDur = Math.max(1e-4, ph.pourEnd - ph.pourStart);
+          const t = ease(clamp01((p - ph.pourStart - (i / Math.max(1, count)) * 0.55 * pourDur) / (0.45 * pourDur)));
+          const centreZ = trayZ + funnelLocalZ + halfLen + (1 - t) * 34;
+          const jitter = (1 - t) * 1.6 * Math.sin(i * 2.3);
+          setBody(i, trayX + g.x + jitter, trayY + g.y, centreZ, failed ? Math.PI * t : 0, t > 0.001);
+        } else if (p < ph.flipStart) {
+          // Ride the tray through the shake (funnel-relative), wobbling
+          // while shaking, then settle down through the funnel into the
+          // Body Plate hole during the re-seat dwell. Once settled the
+          // bodies stay world-fixed while the tray lifts off.
+          const shakeT = clamp01((p - ph.shakeStart) / Math.max(1e-4, ph.shakeEnd - ph.shakeStart));
+          const settleT = p >= ph.shakeEnd
+            ? ease(clamp01((p - ph.shakeEnd) / Math.max(1e-4, ph.settleEnd - ph.shakeEnd)))
+            : 0;
+          const wob = shakeT > 0 && shakeT < 1 ? Math.sin(shakeT * Math.PI * 6 + i * 1.7) * 1.1 : 0;
+          const funnelCentre = trayZ + funnelLocalZ + halfLen;
+          setBody(
+            i,
+            g.x + (trayX + wob) * (1 - settleT),
+            g.y + trayY * (1 - settleT),
+            funnelCentre * (1 - settleT) + seatedCentreZ * settleT,
+            failed ? Math.PI : 0,
+            true
+          );
+        } else if (p < ph.flipEnd) {
+          // Manual flip of the failed (dome-up) bodies, one or two at a
+          // time: lift clear of the neighbours, turn in the air, and
+          // drop back dome-down. The tray is parked at staging, so the
+          // deck is fully exposed.
+          if (!failed) {
+            setBody(i, g.x, g.y, seatedCentreZ, 0, true);
+          } else {
+            const flipDur = Math.max(1e-4, ph.flipEnd - ph.flipStart);
+            const t = ease(clamp01((p - ph.flipStart - (i / Math.max(1, count)) * 0.5 * flipDur) / (0.5 * flipDur)));
+            setBody(i, g.x, g.y, seatedCentreZ + Math.sin(Math.PI * t) * 16, Math.PI * (1 - t), true);
+          }
+        } else {
+          setBody(i, g.x, g.y, seatedCentreZ, 0, true);
+        }
+      }
+      bodyInst.instanceMatrix.needsUpdate = true;
+    };
+    bodyInst.userData.updateSamplePose(0, null);
+    return [bodyInst];
+  }
+
+  if (stage === 'load-caps') {
+    // Usage Demo step 13: caps are NOT pre-seated in the bench plate.
+    // They pour one by one into the tray funnels over the face-up Cap
+    // Plate, ride it through the shake, settle dome-down into the
+    // pockets, and the few that landed dome-up are manually flipped
+    // (tray parked at staging, bench plate exposed). Pose is a pure
+    // function of step progress + the tray's current clip offset.
+    const sideToolX = L.wingOuterX + L.plateHalfX + 24.0;
+    const trayAtX = -sideToolX; // alignment_tray assemblyTransform.position.x
+    const benchDy = L.plateHalfY * 2 + 28;
+    const benchHolderZ = zLift + L.capPlateThick + L.alignPinHeight;
+    const benchPocketFloor = benchHolderZ - (L.capPlateThick - L.capPocketDepth);
+    const funnelLocalZ = 0.65; // tray funnel exit collar height
+    const seatedCentreZ = benchPocketFloor + L.capLen * 0.5;
+    const halfLen = L.capLen * 0.5;
+    const ph = sampleOptions && sampleOptions.loadCaps
+      ? sampleOptions.loadCaps
+      : { pourStart: 0.30, pourEnd: 0.44, shakeStart: 0.48, shakeEnd: 0.56, settleEnd: 0.62, flipStart: 0.68, flipEnd: 0.80 };
+    // Deterministic ~10% of caps land dome-up ("failed") and need a flip.
+    const isFailed = i => ((i * 41 + 13) % 29) < 3;
+    const clamp01 = v => Math.max(0, Math.min(1, v));
+    const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+    const setCap = (i, x, y, centreZ, angleX, visible) => {
+      dummy.position.set(x, y + halfLen * Math.sin(angleX), centreZ - halfLen * Math.cos(angleX));
+      dummy.rotation.set(angleX, 0, 0);
+      dummy.scale.setScalar(visible ? 1 : 0.0001);
+      dummy.updateMatrix();
+      capInst.setMatrixAt(i, dummy.matrix);
+    };
+    capInst.userData.updateSamplePose = (progress, trayOffset) => {
+      const p = clamp01(Number(progress) || 0);
+      const ox = trayOffset ? trayOffset[0] : 0;
+      const oy = trayOffset ? trayOffset[1] : 0;
+      const oz = trayOffset ? trayOffset[2] : 0;
+      const trayX = trayAtX + ox, trayY = oy, trayZ = oz;
+      for (let i = 0; i < count; i++) {
+        const g = L.gridCenters[i];
+        const failed = isFailed(i);
+        if (p < ph.pourStart) {
+          setCap(i, g.x, benchDy + g.y, seatedCentreZ, 0, false);
+        } else if (p < ph.pourEnd) {
+          // Pour: staggered drop from above the funnel into place.
+          const pourDur = Math.max(1e-4, ph.pourEnd - ph.pourStart);
+          const t = ease(clamp01((p - ph.pourStart - (i / Math.max(1, count)) * 0.55 * pourDur) / (0.45 * pourDur)));
+          const centreZ = trayZ + funnelLocalZ + halfLen + (1 - t) * 30;
+          const jitter = (1 - t) * 1.6 * Math.sin(i * 2.1);
+          setCap(i, trayX + g.x + jitter, trayY + g.y, centreZ, failed ? Math.PI * t : 0, t > 0.001);
+        } else if (p < ph.flipStart) {
+          // Ride the tray through the shake (funnel-relative), then
+          // settle down through the funnel into the pocket during the
+          // re-seat dwell. Once settled, caps stay world-fixed while
+          // the tray lifts off to staging.
+          const shakeT = clamp01((p - ph.shakeStart) / Math.max(1e-4, ph.shakeEnd - ph.shakeStart));
+          const settleT = p >= ph.shakeEnd
+            ? ease(clamp01((p - ph.shakeEnd) / Math.max(1e-4, ph.settleEnd - ph.shakeEnd)))
+            : 0;
+          const wob = shakeT > 0 && shakeT < 1 ? Math.sin(shakeT * Math.PI * 6 + i * 1.9) * 1.1 : 0;
+          const funnelCentre = trayZ + funnelLocalZ + halfLen;
+          setCap(
+            i,
+            (trayX + g.x + wob) * (1 - settleT) + g.x * settleT,
+            (trayY + g.y) * (1 - settleT) + (benchDy + g.y) * settleT,
+            funnelCentre * (1 - settleT) + seatedCentreZ * settleT,
+            failed ? Math.PI : 0,
+            true
+          );
+        } else if (p < ph.flipEnd) {
+          // Manual flip of the failed (dome-up) caps, one or two at a
+          // time: lift clear of the neighbours, turn in the air, and
+          // drop back dome-down. The tray is parked at staging.
+          if (!failed) {
+            setCap(i, g.x, benchDy + g.y, seatedCentreZ, 0, true);
+          } else {
+            const flipDur = Math.max(1e-4, ph.flipEnd - ph.flipStart);
+            const t = ease(clamp01((p - ph.flipStart - (i / Math.max(1, count)) * 0.5 * flipDur) / (0.5 * flipDur)));
+            setCap(i, g.x, benchDy + g.y, seatedCentreZ + Math.sin(Math.PI * t) * 12, Math.PI * (1 - t), true);
+          }
+        } else {
+          setCap(i, g.x, benchDy + g.y, seatedCentreZ, 0, true);
+        }
+      }
+      capInst.instanceMatrix.needsUpdate = true;
+    };
+    capInst.userData.updateSamplePose(0, null);
+    return [capInst];
+  }
   // Capsule bodies rest dome-down on the stationary Base Plate top deck (zLift + L.baseTopZ)
   const zBodySeat = zLift + L.baseTopZ;
   // Capsule caps sit dome-up against the Cap Plate pocket floor (zLift + L.zCapPocketFloor), opening DOWN!
   const zCapDome = zLift + L.zCapPocketFloor;
+
+  // Bench cap plate (Usage Demo): face-up, pockets up. Holder sits at
+  // zLift + capPlateThick + alignPinHeight; pocket floor is one pocket
+  // depth below the plate's top face (local z flipped by Ry(π)).
+  const benchDy = L.plateHalfY * 2 + 28;
+  const benchHolderZ = zLift + L.capPlateThick + L.alignPinHeight;
+  const benchPocketFloor = benchHolderZ - (L.capPlateThick - L.capPocketDepth);
 
   for (let i = 0; i < count; i++) {
     const g = L.gridCenters[i];
@@ -88,16 +278,24 @@ function createSampleCapsulesOverlay(params, L, zLift) {
     dummy.updateMatrix();
     bodyInst.setMatrixAt(i, dummy.matrix);
 
-    // Cap inverted (dome at zCapDome -> open mouth pointing DOWN to zCapDome - capLen)
-    dummy.position.set(g.x, g.y, zCapDome);
-    dummy.rotation.set(Math.PI, 0, 0);
+    if (stage === 'bench-caps') {
+      // Cap dome-down in the face-up bench plate pocket (mouth up, ready
+      // to flip onto the filled bodies next step).
+      dummy.position.set(g.x, benchDy + g.y, benchPocketFloor);
+      dummy.rotation.set(0, 0, 0);
+    } else {
+      // Cap inverted (dome at zCapDome -> open mouth pointing DOWN to zCapDome - capLen)
+      dummy.position.set(g.x, g.y, zCapDome);
+      dummy.rotation.set(Math.PI, 0, 0);
+    }
     dummy.updateMatrix();
     capInst.setMatrixAt(i, dummy.matrix);
   }
 
   bodyInst.instanceMatrix.needsUpdate = true;
   capInst.instanceMatrix.needsUpdate = true;
-  objs.push(bodyInst, capInst);
+  if (stage !== 'caps') objs.push(bodyInst);
+  if (stage !== 'bodies') objs.push(capInst);
   return objs;
 }
 
@@ -156,11 +354,11 @@ function buildBomAndReadme(params, L, parts, validation) {
     ? [
         { qty: 4, item: `${headDesc} × ${L.m4BoltLen} mm (from on-hand M4 8–35 mm stock)` },
         { qty: 4, item: 'M4 Standard Hex Nut (7.0 mm AF × 3.0 mm H — drops into Body Plate wing pockets)' },
-        { qty: 100, item: `Empty Size ${L.cap.code} gelatin or HPMC vegetarian capsules (${L.cap.volMl.toFixed(2)} mL · ${L.cap.approxMg})` }
+        { qty: L.capsuleCount, item: `Empty Size ${L.cap.code} gelatin or HPMC vegetarian capsules (${L.cap.volMl.toFixed(2)} mL · ${L.cap.approxMg})` }
       ]
     : [
         { qty: 0, item: 'ZERO external screws, nuts, or metal springs required (100% 3D-printed + Bambu TPU springs!)' },
-        { qty: 100, item: `Empty Size ${L.cap.code} gelatin or HPMC vegetarian capsules (${L.cap.volMl.toFixed(2)} mL · ${L.cap.approxMg})` }
+        { qty: L.capsuleCount, item: `Empty Size ${L.cap.code} gelatin or HPMC vegetarian capsules (${L.cap.volMl.toFixed(2)} mL · ${L.cap.approxMg})` }
       ];
 
   const selectedGauge = getSelectedGaugeSizes(params);
@@ -168,10 +366,11 @@ function buildBomAndReadme(params, L, parts, validation) {
 
   const lines = [
     '========================================================================',
-    `  10×10 MEDICAL CAPSULE FILLER (SIZE ${L.cap.code}) — 3D PRINTABLE CAD`,
+    `  ${L.gridLabel} MEDICAL CAPSULE FILLER (SIZE ${L.cap.code}) — 3D PRINTABLE CAD`,
     '========================================================================',
     '',
     'CAPSULE SPECIFICATION:',
+    `  Grid Layout:       ${L.gridLabel} (${L.capsuleCount} capsules per batch)`,
     `  Active Size:       Size ${L.cap.code} (${L.cap.volMl.toFixed(2)} mL, approx. ${L.cap.approxMg})`,
     `  Body / Cap OD:     Ø${L.bodyOD.toFixed(2)} mm / Ø${L.capOD.toFixed(2)} mm`,
     `  Body / Cap Length: ${L.bodyLen.toFixed(2)} mm / ${L.capLen.toFixed(2)} mm (Locked: ${L.lockedLen.toFixed(2)} mm)`,
@@ -229,13 +428,15 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
 
   const parts = [];
 
+  const gridSlug = `${L.gridRows}x${L.gridCols}`;
+
   // 1. Base Plate (01)
   const baseMesh = buildBasePlate(params, L);
   parts.push(createPart({
     id: 'base_plate',
-    name: `01 · Spring Press Base Plate (Size ${L.cap.code})`,
+    name: `01 · Spring Press Base Plate ${L.gridLabel} (Size ${L.cap.code})`,
     category: 'plates',
-    filename: `01_base_plate_size_${L.cap.code}.stl`,
+    filename: `01_base_plate_${gridSlug}_size_${L.cap.code}.stl`,
     mesh: baseMesh,
     qty: 1,
     color: COLORS.basePlate,
@@ -290,13 +491,13 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
     }));
   });
 
-  // 4. Floating 10×10 Capsule Body Plate (02)
+  // 4. Floating Capsule Body Plate (02)
   const bodyMesh = buildBodyPlate(params, L);
   parts.push(createPart({
     id: 'body_plate',
-    name: `02 · Floating Body Plate 10×10 (Size ${L.cap.code})`,
+    name: `02 · Floating Body Plate ${L.gridLabel} (Size ${L.cap.code})`,
     category: 'plates',
-    filename: `02_body_plate_size_${L.cap.code}.stl`,
+    filename: `02_body_plate_${gridSlug}_size_${L.cap.code}.stl`,
     mesh: bodyMesh,
     qty: 1,
     color: COLORS.bodyPlate,
@@ -305,7 +506,7 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
     cutawayGroup: true,
     assemblyTransform: { position: [0, 0, zLift + L.zBodyBot], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 42],
-    printOrientationNote: 'UNFILLED Bambu PETG (or PLA Tough+). Print flat bottom-down on Z=0, ZERO supports, 0.16–0.20 mm layers, 3 walls, 20% gyroid infill. ENABLE TOP SURFACE IRONING so powder sweeps effortlessly across the 100 body holes!',
+    printOrientationNote: `UNFILLED Bambu PETG (or PLA Tough+). Print flat bottom-down on Z=0, ZERO supports, 0.16–0.20 mm layers, 3 walls, 20% gyroid infill. ENABLE TOP SURFACE IRONING so powder sweeps effortlessly across all ${L.capsuleCount} body holes!`,
     meta: { material: 'PETG', filament: 'Bambu PETG' }
   }));
 
@@ -313,9 +514,9 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
   const midMesh = buildMiddlePlate(params, L);
   parts.push(createPart({
     id: 'middle_plate',
-    name: `03 · Stepped Middle Plate (Size ${L.cap.code})`,
+    name: `03 · Stepped Middle Plate ${L.gridLabel} (Size ${L.cap.code})`,
     category: 'plates',
-    filename: `03_middle_plate_size_${L.cap.code}.stl`,
+    filename: `03_middle_plate_${gridSlug}_size_${L.cap.code}.stl`,
     mesh: midMesh,
     qty: 1,
     color: COLORS.middlePlate,
@@ -328,13 +529,13 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
     meta: { material: 'PETG', filament: 'Bambu PETG' }
   }));
 
-  // 6. 10×10 Capsule Cap Plate (04) — flips left-to-right (rotY = PI) onto Middle Plate!
+  // 6. Capsule Cap Plate (04) — flips left-to-right (rotY = PI) onto Middle Plate!
   const capMesh = buildCapPlate(params, L);
   parts.push(createPart({
     id: 'cap_plate',
-    name: `04 · Cap Plate 10×10 (Size ${L.cap.code})`,
+    name: `04 · Cap Plate ${L.gridLabel} (Size ${L.cap.code})`,
     category: 'plates',
-    filename: `04_cap_plate_size_${L.cap.code}.stl`,
+    filename: `04_cap_plate_${gridSlug}_size_${L.cap.code}.stl`,
     mesh: capMesh,
     qty: 1,
     color: COLORS.capPlate,
@@ -343,7 +544,7 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
     cutawayGroup: true,
     assemblyTransform: { position: [0, 0, zLift + L.zCapOuterTop], rotation: [0, Math.PI, 0] },
     explodedOffset: [0, 0, 134],
-    printOrientationNote: 'UNFILLED Bambu PETG (or PLA Tough+). Print flat solid-back DOWN on Z=0 with the 100 cap pockets and 2 keyed alignment pins rising straight up, ZERO supports. 0.16–0.20 mm layers, 3 walls.',
+    printOrientationNote: `UNFILLED Bambu PETG (or PLA Tough+). Print flat solid-back DOWN on Z=0 with all ${L.capsuleCount} cap pockets and 2 keyed alignment pins rising straight up, ZERO supports.${params.includeTopInstructions ? ' Engraved operating instructions print cleanly bridged on the Z=0 face (0.50 mm deep) and read upright when assembled!' : ''} 0.16–0.20 mm layers, 3 walls.`,
     meta: { material: 'PETG', filament: 'Bambu PETG' }
   }));
 
@@ -366,7 +567,10 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
         color: COLORS.thumbCap,
         roughness: 0.40,
         metalness: 0.10,
-        assemblyTransform: { position: [sc.x, sc.y, zSeatNow - L.thumbCapH], rotation: [0, 0, 0] },
+        // Socket floor top rests on the bolt-head bottom (headH + 1.4 mm
+        // socket floor, see buildM4ThumbCap). Sitting at zSeatNow - thumbCapH
+        // buried the SHCS head 0.4 mm into the floor.
+        assemblyTransform: { position: [sc.x, sc.y, zSeatNow - boltRef.headH - 1.4], rotation: [0, 0, 0] },
         explodedOffset: [sc.x * 0.16, sc.y * 0.16, -42],
         printOrientationNote: `PETG / PLA Tough+. Print closed-bottom DOWN on Z=0, ZERO supports, 4 walls. Press firmly onto your M4×${L.m4BoltLen} ${params.boltHeadType === 'hex' ? 'Hex' : 'SHCS'} screw head once for permanent tool-free hand disassembly during cleaning!`,
         meta: { material: 'PETG', filament: 'Bambu PETG' }
@@ -385,7 +589,10 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
         roughness: 0.28,
         metalness: 0.82,
         assemblyTransform: { position: [sc.x, sc.y, zSeatNow - boltRef.headH], rotation: [0, 0, 0] },
-        explodedOffset: [sc.x * 0.16, sc.y * 0.16, -26],
+        // Exploded: hangs below the dropped base (base explodes to
+        // zLift - 18) and outboard of the thumb caps, so neither the
+        // shank nor the head intersects the plate or the cap socket.
+        explodedOffset: [sc.x * 0.32, sc.y * 0.32, -72],
         printOrientationNote: 'Standard on-hand M4 steel hardware — excluded from STL export.'
       }));
 
@@ -422,12 +629,17 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
         color: COLORS.bayonetPin,
         roughness: 0.38,
         metalness: 0.08,
+        // Rx(π/2) maps local pin axis (Y) -> world Z and local
+        // thickness (Z) -> world -Y. The old extra Rz(π/2) mapped the
+        // axis onto world X, laying the pin flat through the base.
         assemblyTransform: {
           position: [sc.x, sc.y, pinPosZ],
-          rotation: [Math.PI * 0.5, 0, Math.PI * 0.5],
-          pivot: [0, 0, bay.flatT * 0.5]
+          rotation: [Math.PI * 0.5, 0, 0],
+          pivot: [0, 0, 0]
         },
-        explodedOffset: [sc.x * 0.16, sc.y * 0.16, -34],
+        // Exploded: hangs below the dropped base (base explodes to
+        // zLift - 18), so the pin does not stick through the plate.
+        explodedOffset: [sc.x * 0.16, sc.y * 0.16, -66],
         printOrientationNote: 'PETG or PLA Tough+. Prints FLAT on Z=0 so continuous filament strands carry tension (ZERO supports, 100% infill / 5 walls). Push up through Base Plate & TPU spring into Body Plate slot and twist 90° to lock!',
         meta: { material: 'PETG', filament: 'Bambu PETG' }
       }));
@@ -436,15 +648,15 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
 
   // 8. Bench-staged workflow accessories (zero overlap in Assembled view; clean hover in Exploded view!)
   const benchGap = 24.0;
-  const sideToolX = L.wingOuterX + L.squareHalf + benchGap;
+  const sideToolX = L.wingOuterX + L.plateHalfX + benchGap;
 
   if (params.includePowderGuard) {
     const guardMesh = buildPowderGuard(params, L);
     parts.push(createPart({
       id: 'powder_guard',
-      name: `05 · Anti-Spill Powder Guard + Pour Spout (Size ${L.cap.code})`,
+      name: `05 · Anti-Spill Powder Guard ${L.gridLabel} (Size ${L.cap.code})`,
       category: 'tools',
-      filename: `05_powder_guard_size_${L.cap.code}.stl`,
+      filename: `05_powder_guard_${gridSlug}_size_${L.cap.code}.stl`,
       mesh: guardMesh,
       qty: 1,
       color: COLORS.powderGuard,
@@ -461,9 +673,9 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
     const trayMesh = buildAlignmentTray(params, L);
     parts.push(createPart({
       id: 'alignment_tray',
-      name: `06 · 10×10 Funnel Alignment Loader Tray (Size ${L.cap.code})`,
+      name: `06 · ${L.gridLabel} Funnel Alignment Loader Tray (Size ${L.cap.code})`,
       category: 'tools',
-      filename: `06_alignment_tray_size_${L.cap.code}.stl`,
+      filename: `06_alignment_tray_${gridSlug}_size_${L.cap.code}.stl`,
       mesh: trayMesh,
       qty: 1,
       color: COLORS.alignmentTray,
@@ -471,19 +683,19 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
       metalness: 0.06,
       assemblyTransform: { position: [-sideToolX, 0, 0], rotation: [0, 0, 0] },
       explodedOffset: [-26, 0, 34],
-      printOrientationNote: 'UNFILLED Bambu PETG (or PLA Tough+). Print flat funnel-bottom DOWN on Z=0, ZERO supports (all 100 funnels flare cleanly upward at 45°!). Drops concentrically onto BOTH Cap Plate and Body Plate; shake gently so capsules fall dome-first, then pour excess out the front chute.',
+      printOrientationNote: `UNFILLED Bambu PETG (or PLA Tough+). Print flat funnel-bottom DOWN on Z=0, ZERO supports (all ${L.capsuleCount} funnels flare cleanly upward at 45°!). Drops concentrically onto BOTH Cap Plate and Body Plate; shake gently so capsules fall dome-first, then pour excess out the front chute.`,
       meta: { material: 'PETG', filament: 'Bambu PETG' }
     }));
   }
 
   if (params.includeTamper) {
     const tamperMesh = buildTamperTool(params, L);
-    const tamperY = L.squareHalf + L.tamperPlateHalf + benchGap;
+    const tamperY = L.plateHalfY + L.tamperPlateHalfY + benchGap;
     parts.push(createPart({
       id: 'tamper_tool',
-      name: `07 · 10×10 Monolithic Powder Tamper (Size ${L.cap.code})`,
+      name: `07 · ${L.gridLabel} Monolithic Powder Tamper (Size ${L.cap.code})`,
       category: 'tools',
-      filename: `07_tamper_tool_size_${L.cap.code}.stl`,
+      filename: `07_tamper_tool_${gridSlug}_size_${L.cap.code}.stl`,
       mesh: tamperMesh,
       qty: 1,
       color: COLORS.tamperTool,
@@ -491,19 +703,19 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
       metalness: 0.06,
       assemblyTransform: { position: [0, tamperY, 0], rotation: [0, 0, 0] },
       explodedOffset: [0, 26, 28],
-      printOrientationNote: 'UNFILLED Bambu PETG (or PLA Tough+). Print flat palm-back DOWN on Z=0 with all 100 pins rising straight up, ZERO supports, 3 walls, 20% infill. 1-piece seamless design with 45° pin base collars — zero screws or crevices, rinses clean in seconds!',
+      printOrientationNote: `UNFILLED Bambu PETG (or PLA Tough+). Print flat palm-back DOWN on Z=0 with all ${L.capsuleCount} pins rising straight up, ZERO supports, 3 walls, 20% infill. 1-piece seamless design with 45° pin base collars — zero screws or crevices, rinses clean in seconds!`,
       meta: { material: 'PETG', filament: 'Bambu PETG' }
     }));
   }
 
   if (params.includeSpreader) {
     const spreaderMesh = buildPowderSpreader(params, L);
-    const spreaderY = -(L.squareHalf + L.spreaderH * 0.5 + benchGap);
+    const spreaderY = -(L.plateHalfY + L.spreaderH * 0.5 + benchGap);
     parts.push(createPart({
       id: 'powder_spreader',
-      name: `08 · Ergonomic Powder Spreader Card (Size ${L.cap.code})`,
+      name: `08 · Ergonomic Powder Spreader Card ${L.gridLabel} (Size ${L.cap.code})`,
       category: 'tools',
-      filename: `08_powder_spreader_size_${L.cap.code}.stl`,
+      filename: `08_powder_spreader_${gridSlug}_size_${L.cap.code}.stl`,
       mesh: spreaderMesh,
       qty: 1,
       color: COLORS.spreader,
@@ -511,7 +723,7 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
       metalness: 0.08,
       assemblyTransform: { position: [0, spreaderY, 0], rotation: [0, 0, 0] },
       explodedOffset: [0, -24, 18],
-      printOrientationNote: 'UNFILLED Bambu PETG (or PLA Tough+). Print flat on Z=0, ZERO supports, 100% infill or 4 walls. Sized to sweep the entire 10×10 Powder Guard chamber cleanly in 1–2 passes.',
+      printOrientationNote: `UNFILLED Bambu PETG (or PLA Tough+). Print flat on Z=0, ZERO supports, 100% infill or 4 walls. Sized to sweep the entire ${L.gridLabel} Powder Guard chamber cleanly in 1–2 passes.`,
       meta: { material: 'PETG', filament: 'Bambu PETG' }
     }));
   }
@@ -561,6 +773,6 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
     get packedBed() { return getPackedPlates().plates[0] || null; },
     readmeText: bomData.readmeText,
     warnings: L.warnings,
-    createExtraOverlays: () => createSampleCapsulesOverlay(params, L, zLift)
+    createExtraOverlays: (stage = 'both', sampleOptions = null) => createSampleCapsulesOverlay(params, L, zLift, stage, sampleOptions)
   };
 }

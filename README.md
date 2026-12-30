@@ -34,6 +34,28 @@ npx serve .
 
 Then open `http://localhost:8000` in your browser.
 
+## Clip Testing (headless)
+
+`src/cad/clip-test.js` checks whether parts interpenetrate — in the assembled
+and exploded poses and across the **full** Demo / Build Guide animations
+(uniform progress grid plus every clip `t0`/`t1` boundary). For each pair it
+reports surface-penetration %, Monte-Carlo overlap volume as a % of the
+smaller (or flexible) part, and maximum penetration depth. Tolerances are
+material-aware: rigid plastics/hardware get near-zero allowances, while
+flexible materials (TPU, silicone, rubber — matched by `meta.material`,
+never by part id) get a bounded compression allowance, because the flexible
+partner is what actually compresses. Pair overrides (e.g. modelled thread
+engagement) are explicit and recorded in the report.
+
+```bash
+npm install                # installs three (devDependency, for headless tests only)
+npm run test:clip          # unit tests for the clip engine
+npm run clip:check         # demo + guide, 10x10 Size 00 M4 defaults
+npm run clip:check -- --tour demo --config bayonet --json report.json
+```
+
+Exit code is non-zero when any pair exceeds its tolerance.
+
 ## Adding a New Project
 
 1. Create a folder under `src/projects/<your-project-id>/` exporting a project definition object (`index.js`, `params.js`, `assembly.js`, and `parts/`).
