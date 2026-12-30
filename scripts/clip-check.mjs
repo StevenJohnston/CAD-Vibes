@@ -30,7 +30,9 @@ const CONFIGS = {
   hex: { boltHeadType: 'hex' },
   tall: { gridRows: 3, gridCols: 12, capsuleSize: '000', pressStrokePct: 100 },
   wide: { gridRows: 12, gridCols: 3, capsuleSize: '3' },
-  tiny: { gridRows: 1, gridCols: 1, capsuleSize: '5' }
+  tiny: { gridRows: 1, gridCols: 1, capsuleSize: '5' },
+  el00: { capsuleSize: '00el' },
+  instructions: { includeTopInstructions: true }
 };
 
 function parseArgs(argv) {

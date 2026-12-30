@@ -58,9 +58,12 @@ function buildDemoClips(specs, byId) {
   for (const spec of specs || []) {
     if (Array.isArray(spec.group)) {
       const stagger = spec.stagger ?? 0.24;
+      // atStart groups run parallel from t=0 (e.g. nuts riding a body
+      // lift with identical timing); otherwise groups run sequentially.
+      const base = spec.atStart ? 0 : cursor;
       let maxEnd = cursor;
       spec.group.forEach((member, idx) => {
-        const t0 = cursor + idx * stagger;
+        const t0 = base + idx * stagger;
         pushUnit({ ...member, weight: member.weight ?? spec.weight ?? 1.5 }, t0);
         maxEnd = Math.max(maxEnd, t0 + (member.weight ?? spec.weight ?? 1.5));
       });
@@ -161,6 +164,7 @@ export function buildCapsuleFillerUsageDemo(assembly) {
     : existing(byId, ['bayonet_pin_1', 'bayonet_pin_2', 'bayonet_pin_3', 'bayonet_pin_4']);
   const thumbCapIds = existing(byId, ['m4_thumb_cap_1', 'm4_thumb_cap_2', 'm4_thumb_cap_3', 'm4_thumb_cap_4']);
   const boltIds = existing(byId, ['ref_m4_bolt_1', 'ref_m4_bolt_2', 'ref_m4_bolt_3', 'ref_m4_bolt_4']);
+  const nutIds = existing(byId, ['ref_m4_nut_1', 'ref_m4_nut_2', 'ref_m4_nut_3', 'ref_m4_nut_4']);
 
   // Bench staging positions (assembly.js) for the working tools.
   const sideToolX = L.wingOuterX + L.plateHalfX + 24.0;
@@ -366,10 +370,20 @@ export function buildCapsuleFillerUsageDemo(assembly) {
       title: `Retain the Spring Preload — 4× M4×${L.m4BoltLen} + Thumb Caps`,
       summary: 'Bolts thread up through the underside pockets and springs into the hex nuts first, then thumb caps press onto the screw heads. Hand-turn only.',
       subassemblyLabel: 'Build · 5 of 6',
-      activeIds: [...boltIds, ...thumbCapIds],
+      activeIds: [...nutIds, ...boltIds, ...thumbCapIds],
       clipsSpecs: [
         {
-          // Vertical rise at the exact seat XY: the Ø18.4 mm underside
+          // Nuts drop straight into the Body Plate wing pockets first —
+        // the bolts thread up into them next.
+        group: nutIds.map(pid => ({
+          partId: pid,
+          waypoints: [[0, 0, 34], [0, 0, 0]],
+          weight: 1.0
+        })),
+        stagger: 0.14
+      },
+      {
+        // Vertical rise at the exact seat XY: the Ø18.4 mm underside
           // pocket clears the head and shank; a diagonal entry buries
           // the bolt in the solid base/body plates.
           group: boltIds.map(pid => ({
@@ -395,7 +409,7 @@ export function buildCapsuleFillerUsageDemo(assembly) {
       ],
       cameraDir: [1.15, -0.75, 0.6],
       cameraFocus: 'all',
-      installs: retainerIds,
+      installs: [...nutIds, ...retainerIds],
       hardware: [
         { qty: 4, label: `M4 × ${L.m4BoltLen} mm ${params.boltHeadType === 'hex' ? 'Hex Head' : 'SHCS Machine'} Screws` },
         { qty: 4, label: 'M4 Standard Hex Nuts (7.0 mm AF × 3.0 mm)' }
@@ -406,6 +420,7 @@ export function buildCapsuleFillerUsageDemo(assembly) {
         text: `Drop 4 real Size ${L.cap.code} capsule bodies into the corner holes, then turn the 4 underside thumb caps by hand until the rims sit dead flush with the Body Plate top deck!`
       },
       instructions: [
+        { text: 'Drop the 4× M4 hex nuts into the open wing pockets on the Body Plate.', partIds: nutIds },
         { text: `Thread all 4× M4×${L.m4BoltLen} screws up through the Base Plate underside pockets and TPU springs into the nuts — stop when test bodies sit flush.`, partIds: boltIds },
         { text: 'Press each 11_m4_thumb_cap firmly onto its M4 screw head once for permanent tool-free turning.', partIds: thumbCapIds }
       ],
@@ -455,9 +470,20 @@ export function buildCapsuleFillerUsageDemo(assembly) {
     title: 'Fit Check — Bodies Flush, Springs Rebound',
     summary: 'The press is built. Confirm the Body Plate floats on its springs and bodies sit dead flush before the first batch.',
     subassemblyLabel: 'Build · 6 of 6',
-    activeIds: ['body_plate'],
+    activeIds: ['body_plate', ...nutIds],
     clipsSpecs: [
-      { partId: 'body_plate', waypoints: [[0, 0, 0], [0, 0, 12], [0, 0, 12], [0, 0, 0]], weight: 1.8 }
+      { partId: 'body_plate', waypoints: [[0, 0, 0], [0, 0, 12], [0, 0, 12], [0, 0, 0]], weight: 1.8 },
+      // Nuts sit in the Body Plate wing pockets — ride the lift
+      // in parallel (atStart) with identical timing.
+      ...(isM4 && nutIds.length ? [{
+        group: nutIds.map(pid => ({
+          partId: pid,
+          waypoints: [[0, 0, 0], [0, 0, 12], [0, 0, 12], [0, 0, 0]],
+          weight: 1.8
+        })),
+        stagger: 0,
+        atStart: true
+      }] : [])
     ],
     cameraDir: [0.95, 0.85, 1.05],
     callout: {
@@ -486,6 +512,11 @@ export function buildCapsuleFillerUsageDemo(assembly) {
     // The overlay's phase fractions are computed from these waypoints.
     const loadBodiesWaypoints = [
       trayStart,
+      // Rise vertically at the staging XY first, then translate at
+      // hover: a diagonal rise sweeps the leading edge below the
+      // deck while crossing a body alignment pin (elongated sizes
+      // raise the deck above the diagonal's early heights).
+      [trayStart[0], trayStart[1], trayWork[2] + 32],
       [trayWork[0], trayWork[1], trayWork[2] + 32], // hover above deck
       trayWork, trayWork, trayWork, trayWork, trayWork,
       trayWork, trayWork, trayWork, trayWork, // seat + pour dwell (8 dwells)
@@ -525,13 +556,13 @@ export function buildCapsuleFillerUsageDemo(assembly) {
       sampleStage: 'load-bodies',
       sampleOptions: {
         loadBodies: {
-          pourStart: lf[2], // first seat
-          pourEnd: lf[10], // lift-off for the shake
-          shakeStart: lf[11], // at +10, first shake pass
-          shakeEnd: lf[15], // last shake pass
-          settleEnd: lf[19], // settle dwell ends (bodies in the holes)
-          flipStart: lf[21], // tray at staging hover, deck exposed
-          flipEnd: lf[29] // flip dwell ends / tray parks
+          pourStart: lf[3], // first seat
+          pourEnd: lf[11], // lift-off for the shake
+          shakeStart: lf[12], // at +10, first shake pass
+          shakeEnd: lf[16], // last shake pass
+          settleEnd: lf[20], // settle dwell ends (bodies in the holes)
+          flipStart: lf[22], // tray at staging hover, deck exposed
+          flipEnd: lf[30] // flip dwell ends / tray parks
         }
       },
       instructions: [
@@ -588,7 +619,8 @@ export function buildCapsuleFillerUsageDemo(assembly) {
       place: { partId: 'powder_guard', offset: guardWork },
       cameraDir: [0.78, 0.92, 1.32],
       focusIds: ['base_plate', 'body_plate'],
-      sampleStage: 'bodies',
+      sampleStage: 'powder',
+      sampleOptions: { powder: { mode: 'heap' } },
       instructions: [
         { text: `Drop 05_powder_guard onto the Body Plate — its two pin bores lock it so it cannot slide while you scrape.`, partIds: ['powder_guard'] },
         { text: `Spoon powder generously over all ${L.capsuleCount} bodies — over-fill slightly; the tamper and spreader level it next.` }
@@ -622,10 +654,21 @@ export function buildCapsuleFillerUsageDemo(assembly) {
           [0, -24 * 1.15, spreadWork[2] + 30],
           [spreadWork[0], spreadWork[1], spreadWork[2] + 30],
           spreadWork,
+          // Four firm passes with a dwell at each end (scrape, pause,
+          // scrape back), then a short half-amplitude finishing pass
+          // through the centre — reads as deliberate levelling rather
+          // than a continuous oscillation.
+          [spreadWork[0], spreadWork[1] - sweepAmp, spreadWork[2]],
           [spreadWork[0], spreadWork[1] - sweepAmp, spreadWork[2]],
           [spreadWork[0], spreadWork[1] + sweepAmp, spreadWork[2]],
+          [spreadWork[0], spreadWork[1] + sweepAmp, spreadWork[2]],
+          [spreadWork[0], spreadWork[1] - sweepAmp, spreadWork[2]],
           [spreadWork[0], spreadWork[1] - sweepAmp, spreadWork[2]],
           [spreadWork[0], spreadWork[1] + sweepAmp, spreadWork[2]],
+          [spreadWork[0], spreadWork[1] + sweepAmp, spreadWork[2]],
+          [spreadWork[0], spreadWork[1] - sweepAmp * 0.5, spreadWork[2]],
+          [spreadWork[0], spreadWork[1] + sweepAmp * 0.5, spreadWork[2]],
+          spreadWork,
           [spreadWork[0], spreadWork[1], spreadWork[2] + 30],
           // Translate to staging XY at height, then descend — a
           // direct diagonal home drags the card through the deck.
@@ -636,9 +679,10 @@ export function buildCapsuleFillerUsageDemo(assembly) {
       }],
       cameraDir: [0.35, 1.05, 1.35],
       focusIds: ['base_plate', 'body_plate'],
-      sampleStage: 'bodies',
+      sampleStage: 'powder',
+      sampleOptions: { powder: { mode: 'flatten' } },
       instructions: [
-        { text: `Sweep 08_powder_spreader back and forth across the guard chamber — two firm passes level the powder.`, partIds: ['powder_spreader'] },
+        { text: `Sweep 08_powder_spreader back and forth across the guard chamber — four firm passes, then a short finishing pass, level the powder.`, partIds: ['powder_spreader'] },
         { text: 'Re-scrape after tamping (next step) so every capsule gets the same fill.' }
       ],
       verify: 'Powder level with the Body Plate deck, no bare bodies and no mounds.'
@@ -681,7 +725,8 @@ export function buildCapsuleFillerUsageDemo(assembly) {
       }],
       cameraDir: [0.7, 0.95, 1.3],
       focusIds: ['base_plate', 'body_plate'],
-      sampleStage: 'bodies',
+      sampleStage: 'powder',
+      sampleOptions: { powder: { mode: 'level' } },
       callout: {
         tone: 'warning',
         title: 'Flip the Tamper First',
@@ -719,7 +764,8 @@ export function buildCapsuleFillerUsageDemo(assembly) {
       unplace: 'powder_guard',
       cameraDir: [0.78, 0.92, 1.32],
       focusIds: ['base_plate', 'body_plate'],
-      sampleStage: 'bodies',
+      sampleStage: 'powder',
+      sampleOptions: { powder: { mode: 'level' } },
       instructions: [
         { text: 'Lift 05_powder_guard straight up off the Body Plate pins.', partIds: ['powder_guard'] },
         { text: 'Tilt it forward to pour any leftover powder back into the jar via the front spout.' }
@@ -778,7 +824,12 @@ export function buildCapsuleFillerUsageDemo(assembly) {
       // world x=0 needs offset +sideToolX. Starts/ends at bench staging.
       const trayBenchWork = [sideToolX, benchDy, benchHolderZ];
       const trayBenchHover = [sideToolX, benchDy, benchHolderZ + 30];
-      const trayBenchArc = [sideToolX * 0.5, benchDy * 0.5, 62];
+      // Arc height must clear the Body Plate deck: elongated sizes
+      // raise the deck above the fixed 62 mm arc, and the arc→hover
+      // diagonal then swept the tray corner through the deck.
+      const trayArcZ = Math.max(62, bodyTopZ + 6);
+      const trayBenchArc = [sideToolX * 0.5, benchDy * 0.5, trayArcZ];
+      const trayBenchArcXY = [sideToolX, benchDy, trayArcZ];
       // Phases mirror step 7: seat -> POUR (dwell, caps drop one by one
       // into the funnels) -> lift +10 (clear of the alignment pins) ->
       // SHAKE (±6 mm, caps ride in the funnels) -> re-seat + settle
@@ -795,6 +846,7 @@ export function buildCapsuleFillerUsageDemo(assembly) {
         // corner thumb caps and the Body Plate.
         [0, 0, 62],
         trayBenchArc,
+        trayBenchArcXY, // translate at arc height, then descend vertically
         trayBenchHover, // hover above the bench plate
         trayBenchWork, trayBenchWork, trayBenchWork, trayBenchWork, trayBenchWork,
         trayBenchWork, trayBenchWork, trayBenchWork, trayBenchWork, // seat + pour dwell (8 dwells)
@@ -805,6 +857,7 @@ export function buildCapsuleFillerUsageDemo(assembly) {
         [trayBenchWork[0] - 6, trayBenchWork[1], trayBenchWork[2] + 10],
         trayBenchWork, trayBenchWork, trayBenchWork, trayBenchWork, // re-seat + settle dwell (3 dwells)
         trayBenchHover, // lift off
+        trayBenchArcXY, // rise vertically, then translate at arc height
         trayBenchArc,
         [0, 0, 62],
         [0, 0, 62], [0, 0, 62], [0, 0, 62], [0, 0, 62], [0, 0, 62],
@@ -829,13 +882,13 @@ export function buildCapsuleFillerUsageDemo(assembly) {
         sampleStage: 'load-caps',
         sampleOptions: {
           loadCaps: {
-            pourStart: cf[4], // first seat
-            pourEnd: cf[12], // lift-off for the shake
-            shakeStart: cf[13], // at +10, first shake pass
-            shakeEnd: cf[17], // last shake pass
-            settleEnd: cf[21], // settle dwell ends (caps in the pockets)
-            flipStart: cf[24], // tray at staging hover, bench plate exposed
-            flipEnd: cf[32] // flip dwell ends (last staging-hover waypoint)
+            pourStart: cf[5], // first seat
+            pourEnd: cf[13], // lift-off for the shake
+            shakeStart: cf[14], // at +10, first shake pass
+            shakeEnd: cf[18], // last shake pass
+            settleEnd: cf[22], // settle dwell ends (caps in the pockets)
+            flipStart: cf[25], // tray at staging hover, bench plate exposed
+            flipEnd: cf[33] // flip dwell ends (last staging-hover waypoint)
           }
         },
         instructions: [
@@ -938,7 +991,9 @@ export function buildCapsuleFillerUsageDemo(assembly) {
     subassemblyLabel: 'Cap & Lock',
     activeIds: ['body_plate', 'middle_plate', 'cap_plate'],
     clipsSpecs: [{
-      group: ['body_plate', 'middle_plate', 'cap_plate'].map(pid => ({
+      // One group so the nuts ride in the Body Plate wing pockets
+      // through the press with identical timing.
+      group: [...['body_plate', 'middle_plate', 'cap_plate'], ...(isM4 ? nutIds : [])].map(pid => ({
         partId: pid,
         waypoints: [[0, 0, 0], [0, 0, pressTravel], [0, 0, pressTravel], [0, 0, 0]],
         weight: 1.9
@@ -1020,9 +1075,16 @@ export function buildCapsuleFillerUsageDemo(assembly) {
     });
   }
   teardownSpecs.push(
-    // Body and springs stay lifted at the end (pulled out for rinsing)
-    // instead of returning through each other.
-    { partId: 'body_plate', waypoints: [[0, 0, 0], [0, 0, 34], [0, 0, 34]], weight: 1.6 },
+    // Body (with its captive nuts) and springs stay lifted at the end
+    // (pulled out for rinsing) instead of returning through each other.
+    {
+      group: ['body_plate', ...(isM4 ? nutIds : [])].map(pid => ({
+        partId: pid,
+        waypoints: [[0, 0, 0], [0, 0, 34], [0, 0, 34]],
+        weight: 1.6
+      })),
+      stagger: 0
+    },
     {
       group: springIds.map(pid => ({
         partId: pid,
@@ -1041,7 +1103,7 @@ export function buildCapsuleFillerUsageDemo(assembly) {
       ? 'Hand-unscrew the 4 thumb caps, lift the Body Plate off, and pull the TPU springs out — every piece rinses open.'
       : 'Twist the 4 bayonet pins 90°, lift the Body Plate off, and pull the TPU springs out — every piece rinses open.',
     subassemblyLabel: 'Clean & Reassemble',
-    activeIds: [...retainerIds, 'body_plate', ...springIds],
+    activeIds: [...retainerIds, ...nutIds, 'body_plate', ...springIds],
     clipsSpecs: teardownSpecs,
     cameraDir: [1.05, -0.85, 0.95],
     cameraFocus: 'all',

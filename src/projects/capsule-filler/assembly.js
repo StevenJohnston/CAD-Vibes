@@ -58,6 +58,8 @@ const COLORS = {
  * into the tray funnels, shake, settle, manual flip of dome-up failures.
  * 'load-caps': same choreography for caps into the face-up bench Cap
  * Plate (Usage Demo step 13).
+ * 'powder': seated bodies plus a brown powder slab (Usage Demo steps
+ * 8–11); height follows step progress via sampleOptions.powder.mode.
  */
 function createSampleCapsulesOverlay(params, L, zLift, stage = 'both', sampleOptions = null) {
   if (stage === 'none') return [];
@@ -268,6 +270,42 @@ function createSampleCapsulesOverlay(params, L, zLift, stage = 'both', sampleOpt
   const benchDy = L.plateHalfY * 2 + 28;
   const benchHolderZ = zLift + L.capPlateThick + L.alignPinHeight;
   const benchPocketFloor = benchHolderZ - (L.capPlateThick - L.capPocketDepth);
+
+  if (stage === 'powder') {
+    // Usage Demo fill phase (steps 8–11): seated bodies plus a brown
+    // powder slab filling the grid, bottomed on the base deck and
+    // rising to just below the capsule mouths. Height is a pure
+    // function of step progress: 'heap' grows it over the mouths
+    // (step 8), 'flatten' irons it level (step 9), 'level' holds
+    // (steps 10–11). Driven via sampleOptions.powder.mode.
+    for (let i = 0; i < count; i++) {
+      dummy.position.set(L.gridCenters[i].x, L.gridCenters[i].y, zBodySeat);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      bodyInst.setMatrixAt(i, dummy.matrix);
+    }
+    bodyInst.instanceMatrix.needsUpdate = true;
+    const slabH = L.bodyLen - 0.5;
+    const slabGeo = new THREE.BoxGeometry(L.guardInnerHalfX * 2, L.guardInnerHalfY * 2, slabH);
+    slabGeo.translate(0, 0, slabH / 2); // origin at the bottom face
+    const powder = new THREE.Mesh(slabGeo, new THREE.MeshStandardMaterial({
+      color: 0x8a5a2b, roughness: 0.95, metalness: 0.0
+    }));
+    powder.position.set(0, 0, zBodySeat);
+    const mode = (sampleOptions && sampleOptions.powder && sampleOptions.powder.mode) || 'level';
+    const clamp01 = v => Math.max(0, Math.min(1, v));
+    const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+    powder.userData.updateSamplePose = (progress) => {
+      const p = clamp01(Number(progress) || 0);
+      let f;
+      if (mode === 'heap') f = 0.35 + (1.12 - 0.35) * ease(clamp01((p - 0.25) / 0.45));
+      else if (mode === 'flatten') f = 1.12 + (0.97 - 1.12) * ease(clamp01((p - 0.30) / 0.55));
+      else f = 0.97;
+      powder.scale.z = f;
+    };
+    powder.userData.updateSamplePose(0, null);
+    return [bodyInst, powder];
+  }
 
   for (let i = 0; i < count; i++) {
     const g = L.gridCenters[i];
