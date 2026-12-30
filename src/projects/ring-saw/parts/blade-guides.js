@@ -878,8 +878,8 @@ export function buildBladeGuides(params, kin) {
       const rIn = rails.innerR;
       const rSeat = rails.seatR;
       const rOut = rails.outerR;
-      const rTongueIn = rSeat + 0.95;
-      const rCapStepOut = Math.max(rSeat + 0.55, rTongueIn - tol);
+      const rTongueIn = Math.min(rOut - 0.65, rSeat + 0.95);
+      const rCapStepOut = Math.max(rSeat + 0.45, Math.min(rOut - 0.70, rTongueIn - tol));
       const lugR = rails.lugOuterR;
       const cz = kin.bladeCenterZ;
       const mr = rails.m4Recess;

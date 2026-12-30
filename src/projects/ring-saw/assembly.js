@@ -612,13 +612,16 @@ export function computeSawKinematics(rawParams) {
   const thetaP5 = ((isLegacy1140 ? 74 : 84) * Math.PI) / 180;
   const thetaP6 = ((isMidThroat ? 136 : (isLegacy1140 ? 124 : 132)) * Math.PI) / 180;
 
-  // Pre-compute curved belt guide rail outer radius so tucked P_drive scales cleanly across ALL blade sizes!
-  const railBeltGap = 0.30; // Low-friction radial clearance to smooth fiberglass belt back
+  // Pre-compute curved belt guide rail outer radius so tucked P_drive & frozen 03/03b arch bolt/key pattern NEVER move!
+  // Only `railSeatR` (and backing wall thickness `railBackT = railOuterR - railSeatR`) responds to `archBeltBackClearance`.
+  const railBaselineBeltGap = 0.30; // Frozen baseline radial gap anchoring railOuterR, bolt circle L1–L3/U1–U2 & arc keys on 03!
+  const railBaselineBackT = 2.60;   // Frozen baseline backing wall thickness
+  const railOuterR = Number((rBeltIn + railBaselineBeltGap + railBaselineBackT).toFixed(3)); // Fixed outer arch envelope (76.675 mm)
+  const railBeltGap = Number(p.archBeltBackClearance.toFixed(3)); // Adjustable radial clearance to smooth belt back (default 0.30 mm)
   const railSideGap = 0.30; // Per-side lateral clearance to primary C-belt cheeks
   const railSlotHalfX = primaryBeltW * 0.5 + railSideGap; // ±3.30 mm (6.60 mm seamless channel)
-  const railSeatR = rBeltIn + railBeltGap;                // Inner radial backing surface
-  const railBackT = 2.6;                                  // Rigid smooth curved backing wall (clears P2/P3/P5Min by >= 1.6 mm!)
-  const railOuterR = railSeatR + railBackT;
+  const railSeatR = Number((rBeltIn + railBeltGap).toFixed(3)); // Inner radial backing surface (tighter = thicker backing wall!)
+  const railBackT = Number((railOuterR - railSeatR).toFixed(3)); // Effective curved backing wall thickness (default 2.60 mm)
 
   const makePulleyStation = (id, name, theta, rOrbit, rGroove, rPitch, rFlange, role) => ({
     id,
@@ -1051,13 +1054,15 @@ export function computeSawKinematics(rawParams) {
       capBolts: upperCapBolts
     }
   };
-  // 4b-iii. Symmetric Dead-Vertical 90° Flanged Smooth C-Belt Idlers (09a–09j + Snap-On Right Flanges 09i)
-  //         Includes dedicated compact 624ZZ (Ø18 mm groove / Ø21.8 mm flange) geometry for P6!
+  // 4b-iii. One-Piece Self-Supporting Smooth C-Belt Idlers (09a–09h):
+  //         - Standard P1–P5, P7–P8 (608-2RS): proven one-piece 45°-top-flange smooth idlers (ZERO separate 09i rings!)
+  //         - Compact P6 (624ZZ, Ø18.0 mm groove / Ø21.8 mm flange): one-piece SYMMETRIC double-chamfered 45° flanges
+  //           on BOTH sides (-X & +X) with BOTH belt & 624ZZ bearing dead-centered on X = 0 (ZERO supports!)
   const symFlangeT = 1.50;
-  const symBeltTrackW = Number((primaryBeltW + 0.30).toFixed(2)); // 6.30 mm exact symmetric dead-vertical belt track (±0.15 mm/side!)
-  const symTotalW = Number(Math.max(symFlangeT * 2 + symBeltTrackW, p.bearingWidth + 2.30).toFixed(2)); // 9.30 mm @ 608-2RS!
-  const symBeltCenterZ = Number((symTotalW * 0.5).toFixed(3));    // 4.650 mm -> pulley X = [-4.65 .. +4.65]!
-  const symFloorH = Number(((symTotalW - p.bearingWidth) * 0.5).toFixed(3)); // 1.150 mm -> 608-2RS dead-centered at X = [-3.50 .. +3.50]!
+  const symBeltTrackW = Number((primaryBeltW + 0.30).toFixed(2)); // 6.30 mm exact belt flat track (±0.15 mm/side!)
+  const symTotalW = Number(Math.max(symFlangeT * 2 + symBeltTrackW, p.bearingWidth + 2.30).toFixed(2));
+  const symBeltCenterZ = Number((symTotalW * 0.5).toFixed(3));
+  const symFloorH = Number(((symTotalW - p.bearingWidth) * 0.5).toFixed(3));
   const symBearingRightOffset = symFloorH;
   const symSnapMetrics = computeSnapLipMetrics(
     mainBearingSnapLip,
@@ -1066,27 +1071,38 @@ export function computeSawKinematics(rawParams) {
     Math.max(0.55, symFloorH - 0.05),
     idlerPulleyBoreR
   );
-  const symPocketDepth = Number((symTotalW - symFloorH).toFixed(3)); // 8.150 mm (seats 7.00 mm bearing + 1.15 mm snap lip!)
-  const symFlangeR = Number((idlerBeltPulleyR + primaryBeltT + 0.40).toFixed(2));   // 15.90 mm
+  const symPocketDepth = Number((symTotalW - symFloorH).toFixed(3));
+  const symFlangeR = Number((idlerBeltPulleyR + primaryBeltT + 0.40).toFixed(2));
   const symP5FlangeR = Number((p5BeltPulleyR + primaryBeltT + 0.40).toFixed(2));
-  const symSpigotR = Number((idlerBeltPulleyR - 0.75).toFixed(2)); // 13.25 mm
+  const symSpigotR = Number((idlerBeltPulleyR - 0.75).toFixed(2));
   const symP5SpigotR = Number((p5BeltPulleyR - 0.75).toFixed(2));
   const symRingSnapLip = 0.10;
-  const symIdlerEnabled = (symSpigotR >= absBearingPocketR + 1.10) && (symFloorH >= 0.90) && (idlerBeltPulleyR - symSpigotR >= 0.50);
+  // Reverted to single-piece pulleys across all stations (no 2-part 09i snap-on flange rings!)
+  const symIdlerEnabled = false;
 
-  // Compact P6 symmetric 90° smooth idler over on-hand 624ZZ (4×13×5 mm)
+  // Compact P6 one-piece double-chamfered smooth idler over on-hand 624ZZ (4×13×5 mm):
+  // Mirror-symmetric 44.4° angled flanges on BOTH -X & +X sides -> belt AND 624ZZ bearing dead-centered on X = 0!
   const p6AbsBearingPocketR = p6Uses624ZZ
     ? Number(((p6BearingOD * 0.5 + p.bearingFitClearance) * absBearingShrinkageScale).toFixed(4))
     : absBearingPocketR;
-  const p6SymFloorH = Number(((symTotalW - p6BearingW) * 0.5).toFixed(3)); // 2.150 mm -> 624ZZ dead-centered at X = [-2.50 .. +2.50]!
-  const p6SymSpigotR = Number((p6BeltPulleyR - 0.75).toFixed(2));          // 8.25 mm @ Ø18.0 mm (1.68 mm wall over 6.573 mm 624ZZ pocket!)
+  const p6FlangeRim = 0.70;
+  const p6FlangeBevel = Number((p6BeltFlangeR - p6BeltPulleyR + 0.04).toFixed(2)); // 1.94 mm for 1.90 mm step -> exact 44.4° (ZERO supports!)
+  const p6BeltTrackW = symBeltTrackW; // 6.30 mm flat track centered between symmetric 44.4° chamfered flanges!
+  const p6OnePieceTotalW = Number((p6FlangeRim * 2 + p6FlangeBevel * 2 + p6BeltTrackW).toFixed(2)); // 11.58 mm (X = [-5.79 .. +5.79])
+  const p6OnePieceBeltCenterZ = Number((p6OnePieceTotalW * 0.5).toFixed(3)); // 5.790 mm -> belt DEAD-CENTERED on X = 0!
+  const p6OnePieceFloorH = Number(((p6OnePieceTotalW - p6BearingW) * 0.5).toFixed(3)); // 3.290 mm -> 624ZZ DEAD-CENTERED on X = [-2.50 .. +2.50]!
+  const p6SymFloorH = Number(((symTotalW - p6BearingW) * 0.5).toFixed(3));
+  const p6SymSpigotR = Number((p6BeltPulleyR - 0.75).toFixed(2));
   const p6SymFlangeR = p6BeltFlangeR;                                     // 10.90 mm (Ø21.8 mm total OD!)
   const p6SymBoreR = p6Uses624ZZ ? 4.30 : idlerPulleyBoreR;               // Ø8.60 mm clears Ø5.86 mm M4 sleeve + leaves 2.27 mm outer-race shelf!
+  const p6ActiveTotalW = symIdlerEnabled ? symTotalW : p6OnePieceTotalW;
+  const p6ActiveBeltCenterZ = symIdlerEnabled ? symBeltCenterZ : p6OnePieceBeltCenterZ;
+  const p6ActiveFloorH = symIdlerEnabled ? p6SymFloorH : p6OnePieceFloorH;
   const p6SymSnapMetrics = computeSnapLipMetrics(
     p6Uses624ZZ ? miniBearingSnapLip : mainBearingSnapLip,
     p6AbsBearingPocketR,
-    p6SymSpigotR - 0.50,
-    Math.max(0.55, p6SymFloorH - 0.05),
+    (symIdlerEnabled ? p6SymSpigotR : p6BeltPulleyR) - 0.50,
+    Math.max(0.55, p6ActiveFloorH - 0.05),
     p6SymBoreR
   );
   const p6SymEnabled = symIdlerEnabled && (p6SymSpigotR >= p6AbsBearingPocketR + 0.90) && (p6SymFloorH >= 0.90);
@@ -1116,17 +1132,25 @@ export function computeSawKinematics(rawParams) {
     bearingLeftX: symIdlerEnabled ? (symTotalW - symBeltCenterZ - symBearingRightOffset - p.bearingWidth) : ((beltPulleyWidth - idlerBeltCenterZ) - idlerBearingRightOffset - p.bearingWidth),
     p6: {
       enabled: p6SymEnabled,
+      onePiece: !symIdlerEnabled,
       uses624ZZ: p6Uses624ZZ,
       bearingName: p6BearingName,
       bearingOD: p6BearingOD,
       bearingID: p6BearingID,
       bearingW: p6BearingW,
       absBearingPocketR: p6AbsBearingPocketR,
-      floorH: p6SymFloorH,
-      pocketDepth: Number((symTotalW - p6SymFloorH).toFixed(3)),
-      bearingRightOffset: p6SymFloorH,
-      bearingRightX: Number((symTotalW - symBeltCenterZ - p6SymFloorH).toFixed(3)),
-      bearingLeftX: Number((symTotalW - symBeltCenterZ - p6SymFloorH - p6BearingW).toFixed(3)),
+      flangeRim: p6FlangeRim,
+      flangeBevel: p6FlangeBevel,
+      beltTrackW: p6BeltTrackW,
+      totalW: p6ActiveTotalW,
+      beltCenterZ: p6ActiveBeltCenterZ,
+      pulleyLeftX: Number((-p6ActiveBeltCenterZ).toFixed(3)),
+      pulleyRightX: Number((p6ActiveTotalW - p6ActiveBeltCenterZ).toFixed(3)),
+      floorH: p6ActiveFloorH,
+      pocketDepth: Number((p6ActiveTotalW - p6ActiveFloorH).toFixed(3)),
+      bearingRightOffset: p6ActiveFloorH,
+      bearingRightX: Number((p6ActiveTotalW - p6ActiveBeltCenterZ - p6ActiveFloorH).toFixed(3)),
+      bearingLeftX: Number((p6ActiveTotalW - p6ActiveBeltCenterZ - p6ActiveFloorH - p6BearingW).toFixed(3)),
       spigotR: p6SymSpigotR,
       flangeR: p6SymFlangeR,
       boreR: p6SymBoreR,
@@ -3589,7 +3613,7 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     'MACHINE SUMMARY:',
     `  Overall Envelope:         ${m.overallWidthMm.toFixed(0)} × ${m.overallDepthMm.toFixed(0)} × ${m.overallHeightMm.toFixed(0)} mm (W × D × H)`,
     `  Diamond Ring Blade:       Ø${params.bladeOD.toFixed(1)} × ${params.bladeThickness.toFixed(2)} mm (NOMINAL / unmeasured — 100% open interior!)`,
-    `  Lateral Blade Centering:  Clean Open-View Retention — ${pinchQty}× radially aligned 624ZZ pinch bearings w/ thin TPU tires (rear-reaching upper stabilizer for zero front obstruction, ${m.unsupportedBladeSpanMm.toFixed(0)} mm free span) + grooved GT2 belt + deep flat-wall U-channel arches (19a–19d extending ${kin.railBladeCoverMm.toFixed(1)} mm past blade inner rim) + ${kin.beltPulleys.length}× symmetric 90° vertical-flange smooth C-belt idlers (compact 624ZZ P6 @ ${(kin.p6.theta * 180 / Math.PI).toFixed(0)}°)!`,
+    `  Lateral Blade Centering:  Clean Open-View Retention — ${pinchQty}× radially aligned 624ZZ pinch bearings w/ thin TPU tires (rear-reaching upper stabilizer for zero front obstruction, ${m.unsupportedBladeSpanMm.toFixed(0)} mm free span) + grooved GT2 belt + deep flat-wall U-channel arches (19a–19d extending ${kin.railBladeCoverMm.toFixed(1)} mm past blade inner rim) + ${kin.beltPulleys.length}× one-piece smooth flanged C-belt idlers (compact double-chamfered 624ZZ P6 @ ${(kin.p6.theta * 180 / Math.PI).toFixed(0)}°)!`,
     `  Primary C-Drive Belt:     Flipped GT2-${kin.nominalPrimaryBeltMm}mm (NOMINAL / unmeasured, ${kin.primaryBeltPitch} mm pitch, blade slit on TOOTHED exterior!) — fits ${Math.round(m.primaryBeltMinMm)}–${Math.round(m.primaryBeltMaxMm)} mm (now ${Math.round(m.primaryBeltLengthMm)} mm via ${kin.primaryTensioner.strokeMm.toFixed(0)} mm M5×${primaryLeadBoltLenMm} stroke); ${m.primaryDriveWrapDeg.toFixed(0)}° CCW wrap (~${m.primaryDriveEngagedTeeth}/${m.primaryDriveTeeth}T engaged on exterior P_drive!)`,
     `  Secondary Motor GT2:      ${params.motorPulleyTeeth}T (15.8 mm verified metal pulley) -> ${params.drivenPulleyTeeth}T (${kin.gearRatio.toFixed(2)}:1, ${kin.secondaryBelt.beltAngleDeg.toFixed(1)}° lowered drive), GT2-${kin.motorBeltLengthMm}mm nominal — fits ${Math.round(m.gt2BeltTotalMinMm)}–${Math.round(m.gt2BeltTotalMaxMm)} mm (M5×${gt2LeadBoltLenMm} top knob + ±${kin.gt2Tensioner.motorSlotTravel} mm motor slots; ${m.gt2MotorWrapDeg.toFixed(0)}° pinion wrap)`,
     `  Motor Dry Elevation:      +${m.motorAboveWaterMm.toFixed(1)} mm motor-bottom ABOVE water level (recess Ø${(kin.motorRecessR * 2).toFixed(1)} mm clears Ø${(params.motorFluxRingOD || 44.5).toFixed(1)} mm flux ring!) + full 360° wet-zone splash containment`,
@@ -3631,14 +3655,14 @@ export function buildSawBomAndReadme(params, kin, parts, packedPlates, validatio
     '',
     'ASSEMBLY SEQUENCE:',
     '  0. BOND TWO-PIECE ANTI-TIP BASE: Dry-fit 01b_rear_chassis_base.stl straight DOWN (-Z) onto the twin 45° vertical dovetail glue tenons on the rear of monolithic waterproof 01_water_sump_base.stl until both halves sit dead-flush on Z=0. Apply PETG-safe 2-part epoxy, SCIGRIP 16, or medium CA glue across the twin dovetail cheeks and flat bulkhead seam, slide 01b straight down, and let cure (water bath stays 100% seamless & unbroken with ZERO glue touching water!).',
-    `  1. Press 2× 608-2RS into 03_cframe_drive_spine.stl and 1× outboard 608-2RS into 03b_cframe_left_bridge.stl (P_drive), 1× 608-2RS into each standard symmetric smooth idler (P1–P5, P7–P8${kin.useP9Crown ? ' + P9 [reuses your existing old-P6 608-2RS idler!]' : ''}), 1× 624ZZ into compact 09f_belt_idler_p6.stl (click matching flat snap-on 09i right flange rings onto all idlers!), and 1× 624ZZ into 12c_gt2_tensioner_idler.stl.`,
+    `  1. Press 2× 608-2RS into 03_cframe_drive_spine.stl and 1× outboard 608-2RS into 03b_cframe_left_bridge.stl (P_drive), 1× 608-2RS into each one-piece smooth idler (P1–P5, P7–P8${kin.useP9Crown ? ' + P9' : ''}), 1× 624ZZ into one-piece double-chamfered compact 09f_belt_idler_p6.stl, and 1× 624ZZ into 12c_gt2_tensioner_idler.stl.`,
     '  2. Assemble BOTH M5×30 adjustable tensioners into 03_cframe_drive_spine.stl:',
     `       a) Primary C-Belt Tensioner (P5, ${kin.primaryTensioner.strokeMm.toFixed(0)} mm stroke): Drop an M5×${primaryLeadBoltLenMm} hex bolt head into the side T-pocket of 04_upper_tensioner_block.stl (stud UP), slide the block into the upper arch slot from +X, place an M5 flat washer (9.8×5.3×1.0 mm) flat on the spine top, press an M5 hex nut into the bottom hex pocket of ABS 05_tensioner_knob.stl, and spin CW directly steel-on-steel onto the washer!`,
     `       b) Secondary GT2 Belt Tensioner: Drop an M5 hex nut into the open nut pocket above the rear GT2 slot from -X, press an M5×${gt2LeadBoltLenMm} hex bolt head into yellow 12b_gt2_tensioner_knob.stl and thread it down from the top, slide 12a_gt2_tensioner_block.stl flush into the spine's 2.3 mm -X recessed pocket, and mount 12d_gt2_idler_spacer.stl + 12c_gt2_tensioner_idler.stl (624ZZ) on +X with an M4 hex bolt + Nyloc nut.`,
     `  3. Mount the 775 DC motor (with Ø${(params.motorFluxRingOD || 44.5).toFixed(1)} mm flux ring seated inside the Ø${(kin.motorRecessR * 2).toFixed(1)} mm spine recess!) + verified 15.8 mm 20T metal GT2 pulley onto 03_cframe_drive_spine.stl using 2× M4×12 SHCS through 2× printed ${kin.motorMountSpacerT.toFixed(1)} mm ABS standoff washers (11c_motor_mount_washer_top/bot.stl) for exact ${(params.motorSafeThreadDepth || 6.0).toFixed(0)} mm safe thread engagement! (Wire DC polarity so the front diamond blade cuts DOWNWARD into the worktable!)`,
     '  4. Slide horizontally-printed ABS-GF 08e_main_drive_shaft.stl through all 3 bearings, stacking 07_primary_belt_drive_pulley.stl + 07b_drive_pulley_left_spacer.stl on the blade side and 08b_driven_pulley_spacer.stl + 08_driven_gt2_pulley.stl on the dry right side. Lock BOTH ends with twin 08c/08d locking collars (M3 hex nut + M3×8 SHCS indexing directly into the molded D-flat lock dimples!). Slip the GT2 secondary belt over 20T -> 60T -> under 12c idler and tension with 12b.',
-    `  5. Insert ${kin.beltPulleys.length}× M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X captive hex pockets of 03_cframe_drive_spine.stl and stack all ${kin.beltPulleys.length} symmetric smooth idlers (P1–P${kin.beltPulleys.length}) with their bushings/spacers (10a/10b). Pre-load ${kin.beltGuideRailCapBolts.length}× M4×${kin.beltGuideRails.m4Recess.capBoltLen} Hex cap studs (LC1–LC3, UC1–UC2) into the +X back captive hex pockets of 19a & 19c facing outward (-X), press 19a & 19c onto 03's curved arc keys over ${kin.beltGuideRailBolts.length}× M4×${kin.beltGuideRails.m4Recess.spineBoltLen} Hex spine bolts (L1–L3, U1–U2), and zip ${kin.beltGuideRailBolts.length}× M4 hex nuts snug inside 19a/19c's Ø12 mm pockets — both main U-channel rails are now bolted rock-solid to 03 with 5 embedded outward cap studs trapped flush against 03!`,
-    `  6. Back off 05_tensioner_knob.stl so P5 drops down, slip the FLIPPED GT2-${kin.nominalPrimaryBeltMm}mm primary belt (toothed+slitted face OUTWARD; smooth back INWARD on all ${kin.beltPulleys.length} symmetric idlers!) effortlessly into the bolted-down 19a & 19c channels, nest the diamond ring blade into the center slit, drop left caps 19b & 19d over the 5 protruding embedded cap studs (LC1–LC3, UC1–UC2), and tighten ${kin.beltGuideRailCapBolts.length}× M4 standard hex nuts sub-flush inside their Ø12.0 mm socket pockets BEFORE adding 03b!`,
+    `  5. Insert ${kin.beltPulleys.length}× M${Math.round(idlerDia)}×${idlerBoltLenMm} hex bolts from the +X captive hex pockets of 03_cframe_drive_spine.stl and stack all ${kin.beltPulleys.length} one-piece smooth idlers (P1–P${kin.beltPulleys.length}) with their bushings/spacers (10a/10b). Pre-load ${kin.beltGuideRailCapBolts.length}× M4×${kin.beltGuideRails.m4Recess.capBoltLen} Hex cap studs (LC1–LC3, UC1–UC2) into the +X back captive hex pockets of 19a & 19c facing outward (-X), press 19a & 19c onto 03's curved arc keys over ${kin.beltGuideRailBolts.length}× M4×${kin.beltGuideRails.m4Recess.spineBoltLen} Hex spine bolts (L1–L3, U1–U2), and zip ${kin.beltGuideRailBolts.length}× M4 hex nuts snug inside 19a/19c's Ø12 mm pockets — both main U-channel rails are now bolted rock-solid to 03 with 5 embedded outward cap studs trapped flush against 03!`,
+    `  6. Back off 05_tensioner_knob.stl so P5 drops down, slip the FLIPPED GT2-${kin.nominalPrimaryBeltMm}mm primary belt (toothed+slitted face OUTWARD; smooth back INWARD on all ${kin.beltPulleys.length} one-piece idlers!) effortlessly into the bolted-down 19a & 19c channels, nest the diamond ring blade into the center slit, drop left caps 19b & 19d over the 5 protruding embedded cap studs (LC1–LC3, UC1–UC2), and tighten ${kin.beltGuideRailCapBolts.length}× M4 standard hex nuts sub-flush inside their Ø12.0 mm socket pockets BEFORE adding 03b!`,
     `  7. Slide 03b_cframe_left_bridge.stl onto the ${kin.beltPulleys.length} protruding M4×${idlerBoltLenMm} idler bolts and drive shaft from -X, zip those ${kin.beltPulleys.length}× M4 Nyloc nuts tight using your Ø11 mm 7 mm socket inside the Ø14 mm pockets, and tension the C-belt via 05_tensioner_knob.stl. Drop 3× M4 hex nuts into the top-drop nut slots in 01b_rear_chassis_base.stl, drop the C-frame straight DOWN into the 34 mm mortise slots, and lock with 1× M4×${crossLeftLenMm} SHCS from the LEFT flat wall (Left Bridge tenon) + 2× M4×${crossRightLenMm} SHCS from the RIGHT wall (Spine tenon)! Drop 11_motor_rear_cradle.stl onto the raised 45° V-rail, bolt with 2× M4×20 Hex + underside captive nuts, and clamp 11b_motor_clamp_strap.stl with 2× M4×20 Hex + side-load nuts.`,
     kin.pinchTire?.enabled
       ? `  8. Snap 2× thin TPU 95A pinch tire cases (14b/14c, Ø${kin.pinchTire.od.toFixed(1)} mm) onto 2× 624ZZ bearings, mount them onto 14_under_table_pinch_bridge.stl (snap-lip mouth toward 14's Ø5.86 mm bosses, closed 0.48 mm TPU shield toward rear M4 Nyloc nuts!), drop into the sump saddle notches, and adjust both slotted rollers to ~0.1 mm from the blade faces (zero metal-on-diamond contact!).`

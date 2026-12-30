@@ -48,6 +48,7 @@ import { buildMotorMount } from './motor-mount.js';
 import {
   buildPrintableDriveShaftMesh,
   buildDriveShaftLockCollarMesh,
+  buildCompactP6OnePieceIdlerMesh,
   buildSymmetricBeltIdlerMesh,
   buildSymmetricIdlerRightFlangeMesh
 } from './blade-and-rollers.js';
@@ -433,33 +434,39 @@ function buildTestSection1DoubleShear(params, kin) {
     }
   }
 
-  // 5. Compact Compact Ø18 mm 624ZZ P6 Smooth Idler + Snap-On Right Flange + Stepped M4 Sleeves + Span Tie-Tube + Ref Bolts!
+  // 5. Compact Ø18 mm 624ZZ P6 Smooth Idler (one-piece double-chamfered!) + Stepped M4 Sleeves + Span Tie-Tube + Ref Bolts!
   {
     const p6St = kin.p6;
     const p6Cfg = si && si.p6;
-    const p6Mb = buildSymmetricBeltIdlerMesh(p6St, kin);
-    const p6FlMb = buildSymmetricIdlerRightFlangeMesh(p6St, kin);
-    items.push(p6Mb, p6FlMb);
+    const p6BeltCZ = p6Cfg ? p6Cfg.beltCenterZ : activeBeltCenterZ;
+    const p6Mb = useSym ? buildSymmetricBeltIdlerMesh(p6St, kin) : buildCompactP6OnePieceIdlerMesh(p6St, kin);
+    items.push(p6Mb);
 
     subParts.push(makeKitSubPart({
       id: 't1_compact_p6_idler',
-      name: `Compact P6 Smooth Idler (Ø${(p6St.r * 2).toFixed(0)} mm, 90° Flange, ${p6St.bearingName || '624ZZ'})`,
+      name: `Compact P6 Smooth Idler (Ø${(p6St.r * 2).toFixed(0)} mm, ${useSym ? '90° Flange' : 'One-Piece Sym. Chamfer'}, ${p6St.bearingName || '624ZZ'})`,
       mesh: p6Mb,
       color: 0x34d399,
-      assemblyTransform: { position: [-activeBeltCenterZ, p6TestY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+      assemblyTransform: { position: [-p6BeltCZ, p6TestY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
       explodedOffset: [0, 14, 0],
-      animation: { axis: 'z', pivot: [0, 0, activeBeltCenterZ], speedMultiplier: -2.0 },
-      printOrientationNote: 'Compact Ø18 mm P6 smooth idler over 624ZZ (4×13×5 mm) pulling the upper visor back for >90° blade visibility.'
+      animation: { axis: 'z', pivot: [0, 0, p6BeltCZ], speedMultiplier: -2.0 },
+      printOrientationNote: useSym
+        ? 'Compact Ø18 mm P6 smooth idler over 624ZZ (4×13×5 mm) pulling the upper visor back for >90° blade visibility.'
+        : 'One-piece compact Ø18 mm P6 smooth idler over 624ZZ (4×13×5 mm) with symmetric 44.4° chamfered flanges on both sides and dead-centered belt & bearing (ZERO supports!).'
     }));
-    subParts.push(makeKitSubPart({
-      id: 't1_compact_p6_flange',
-      name: 'Compact P6 Snap-On 90° Right Flange Ring',
-      mesh: p6FlMb,
-      color: 0x10b981,
-      assemblyTransform: { position: [si.beltTrackW * 0.5, p6TestY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
-      explodedOffset: [6, 14, 0],
-      animation: { axis: 'z', pivot: [0, 0, si.flangeT * 0.5], speedMultiplier: -2.0 }
-    }));
+    if (useSym) {
+      const p6FlMb = buildSymmetricIdlerRightFlangeMesh(p6St, kin);
+      items.push(p6FlMb);
+      subParts.push(makeKitSubPart({
+        id: 't1_compact_p6_flange',
+        name: 'Compact P6 Snap-On 90° Right Flange Ring',
+        mesh: p6FlMb,
+        color: 0x10b981,
+        assemblyTransform: { position: [si.beltTrackW * 0.5, p6TestY, zMid + axleZRel], rotation: [0, Math.PI * 0.5, 0] },
+        explodedOffset: [6, 14, 0],
+        animation: { axis: 'z', pivot: [0, 0, si.flangeT * 0.5], speedMultiplier: -2.0 }
+      }));
+    }
 
     const p6BearW = p6Cfg ? p6Cfg.bearingW : 5.0;
     const p6BearOD = p6Cfg ? p6Cfg.bearingOD : 13.0;
@@ -467,13 +474,16 @@ function buildTestSection1DoubleShear(params, kin) {
     const p6BearLeftX = p6Cfg ? p6Cfg.bearingLeftX : -2.5;
     const p6BearRightX = p6Cfg ? p6Cfg.bearingRightX : +2.5;
     const p6SpLen = Math.max(2.0, (kin.spineInnerX - 0.05) - p6BearRightX);
+    const p6OuterGap = p6Cfg ? Math.min((kin.spineInnerX - 0.05) - p6Cfg.pulleyRightX, p6Cfg.pulleyLeftX - (kin.leftBridgeInnerX + 0.05)) : 3.0;
     const rBarrel = kin.miniBearingSafeLandR;
-    const rFlange = Math.min(4.60, p6Cfg ? (p6Cfg.boreR + 0.30) : 4.60);
+    const rFlange = p6OuterGap < 2.6 ? 3.78 : Math.min(4.60, p6Cfg ? (p6Cfg.boreR + 0.30) : 4.60);
+    const baseH = p6OuterGap < 2.6 ? 0.90 : 1.10;
+    const bevH = p6OuterGap < 2.6 ? 0.85 : (rFlange - rBarrel);
     const buildP6Sleeve = () => {
       const m = new ManifoldMeshBuilder();
       addRevolveProfile(m, [
         { r: kin.m4HoleR, z: 0 }, { r: rFlange - 0.2, z: 0 }, { r: rFlange, z: 0.2 },
-        { r: rFlange, z: 1.1 }, { r: rBarrel, z: 1.1 + (rFlange - rBarrel) },
+        { r: rFlange, z: baseH }, { r: rBarrel, z: baseH + bevH },
         { r: rBarrel, z: p6SpLen - 0.15 }, { r: rBarrel - 0.15, z: p6SpLen }, { r: kin.m4HoleR, z: p6SpLen }
       ], { segments: 32, closedLoop: true });
       m.ensureOutwardWinding();

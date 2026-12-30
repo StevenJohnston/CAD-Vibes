@@ -457,6 +457,7 @@ export const DEFAULT_PARAMS = {
   // Lateral Blade-Centering & Stabilization (4x 624ZZ Pinch Bearings w/ Thin TPU Tires + Deep U-Channel Belt/Blade Arches)
   stabilizerHeightMm: 32.0,   // Clear vertical gap (mm) from worktable top to bottom of swappable fixed-height upper stabilizer wheels (default 32 mm = 3.2 cm right below P6=132° visor; print 6, 15, 25, 32 mm arms for the SAME 03 spine!)
   bladeGuideClearance: 0.10,  // Per-side lateral pinch guide clearance from diamond blade face (mm)
+  archBeltBackClearance: 0.30,// Radial clearance (mm) between smooth primary belt back and curved arch backing wall (19a/19c); adjusts backing wall thickness ONLY (bolt pattern & frozen 03/03b never move!)
   pinchTireWall: 1.00,        // Radial wall thickness of replaceable snap-on TPU 95A tire case encasing each 624ZZ lateral pinch bearing (1.00 mm -> Ø15.0 mm smooth diamond-safe OD; 0.00 = bare steel 624ZZ!)
   vGuideRadialGap: 0.35,      // Legacy param retained for config compatibility (TPU V-guides removed)
   vGuideGrooveOD: 21.6,       // Legacy param retained for config compatibility (TPU V-guides removed)
@@ -579,6 +580,7 @@ export function validateParams(raw = {}) {
   p.pwmHeight = clamp(p.pwmHeight, 26, 44, DEFAULT_PARAMS.pwmHeight);
   p.stabilizerHeightMm = clamp(p.stabilizerHeightMm, 4.0, 40.0, DEFAULT_PARAMS.stabilizerHeightMm);
   p.bladeGuideClearance = clamp(p.bladeGuideClearance, 0.04, 0.30, DEFAULT_PARAMS.bladeGuideClearance);
+  p.archBeltBackClearance = clamp(p.archBeltBackClearance, -1.00, 1.40, DEFAULT_PARAMS.archBeltBackClearance);
   p.pinchTireWall = clamp(p.pinchTireWall, 0.00, 1.50, DEFAULT_PARAMS.pinchTireWall);
   p.vGuideRadialGap = clamp(p.vGuideRadialGap, 0.0, 1.0, DEFAULT_PARAMS.vGuideRadialGap);
   p.vGuideGrooveOD = clamp(p.vGuideGrooveOD, 17.0, 24.0, DEFAULT_PARAMS.vGuideGrooveOD);

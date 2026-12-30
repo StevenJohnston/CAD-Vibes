@@ -290,6 +290,72 @@ export function buildDriveShaftLockCollarMesh(kin) {
 }
 
 /**
+ * Builds the 100% support-free ONE-PIECE compact P6 smooth idler (624ZZ, Ø18.0 mm groove / Ø21.8 mm flange):
+ *   - Mirror-symmetric 44.4° angled/chamfered flanges on BOTH sides (-X & +X) framing a dead-centered 6.30 mm belt track!
+ *   - Dead-centered 624ZZ bearing pocket (X = -2.50..+2.50) w/ recessed 45° snap-fit retention lip (ZERO separate 09i ring!)
+ */
+export function buildCompactP6OnePieceIdlerMesh(st, kin) {
+  const p6 = kin.symIdler.p6;
+  const mb = new ManifoldMeshBuilder();
+  const rGroove = st.r;
+  const flR = p6.flangeR;
+  const flRim = p6.flangeRim || 0.70;
+  const flBevel = p6.flangeBevel || Number((flR - rGroove + 0.04).toFixed(2));
+  const flatW = p6.beltTrackW || 6.30;
+  const totalW = p6.totalW;
+  const floorH = p6.floorH;
+  const boreR = p6.boreR;
+  const pocketR = p6.absBearingPocketR;
+  const lipM = p6.snapMetrics;
+  const ch = Math.min(0.25, flRim * 0.40);
+  const zBotBevelEnd = Number((flRim + flBevel).toFixed(3));
+  const zTopBevelStart = Number((zBotBevelEnd + flatW).toFixed(3));
+  const zTopRimStart = Number((totalW - flRim).toFixed(3));
+  const zBearingTop = Number((floorH + p6.bearingW).toFixed(3));
+
+  const prof = [
+    { r: boreR, z: 0 },
+    { r: flR - ch, z: 0 },
+    { r: flR, z: ch },
+    { r: flR, z: flRim },
+    { r: rGroove, z: zBotBevelEnd },
+    { r: rGroove, z: zTopBevelStart },
+    { r: flR, z: zTopRimStart },
+    { r: flR, z: totalW - ch },
+    { r: flR - ch, z: totalW }
+  ];
+
+  if (lipM && lipM.active) {
+    const zLipTop = Number(Math.min(totalW - 0.30, zBearingTop + lipM.totalH).toFixed(3));
+    const entryChamf = Math.min(0.25, Math.max(0.10, totalW - zLipTop - 0.10));
+    const rMouth = Math.min(flR - ch - 0.40, lipM.entryR + entryChamf);
+    if (totalW - zLipTop > 0.25) {
+      prof.push(
+        { r: rMouth, z: totalW },
+        { r: lipM.entryR, z: Number((totalW - entryChamf).toFixed(3)) }
+      );
+    }
+    prof.push(
+      { r: lipM.entryR, z: zLipTop },
+      { r: lipM.lipR, z: Number((zLipTop - lipM.entryH).toFixed(3)) },
+      { r: lipM.lipR, z: Number((zLipTop - lipM.entryH - lipM.crestH).toFixed(3)) },
+      { r: pocketR, z: zBearingTop }
+    );
+  } else {
+    prof.push({ r: pocketR, z: totalW });
+  }
+  prof.push(
+    { r: pocketR, z: floorH },
+    { r: boreR, z: floorH }
+  );
+
+  addRevolveProfile(mb, prof, { segments: 56, closedLoop: true });
+  mb.ensureOutwardWinding();
+  mb.shiftToBedOrigin(true);
+  return mb;
+}
+
+/**
  * Builds a 100% support-free, 2-piece symmetric dead-vertical 90° flanged smooth C-belt idler main body:
  *   - Bottom (-X) 90° vertical flange (z = 0..flangeT)
  *   - Tight 6.30 mm (±0.15 mm/side) flat belt track (z = flangeT..flangeT+beltTrackW) — ZERO 45° ramp for the belt to climb!
@@ -786,6 +852,9 @@ export function buildBladeAndRollers(params, kin) {
   const si = kin.symIdler;
   const useSymIdler = Boolean(si && si.enabled);
   const buildBeltIdlerMesh = (st) => {
+    if (st.uses624ZZ && si && si.p6 && !useSymIdler) {
+      return buildCompactP6OnePieceIdlerMesh(st, kin);
+    }
     if (useSymIdler && !st.toothed) {
       return buildSymmetricBeltIdlerMesh(st, kin);
     }
@@ -864,6 +933,7 @@ export function buildBladeAndRollers(params, kin) {
     const isCompactP6 = Boolean(st.uses624ZZ && si.p6);
     const stBearingName = isCompactP6 ? si.p6.bearingName : params.bearingName;
     const stPocketR = isCompactP6 ? si.p6.absBearingPocketR : kin.absBearingPocketR;
+    const stBeltCenterZ = isCompactP6 ? si.p6.beltCenterZ : activeBeltCenterZ;
     const effFlangeR = useSymIdler ? (isCompactP6 ? si.p6.flangeR : (isP5 ? si.p5FlangeR : si.flangeR)) : st.rFlange;
     const cacheKey = `${useSymIdler ? 'SYM' : 'BEV'}|${isCompactP6 ? '624' : 'MAIN'}|${st.toothed ? 'T' : 'S'}|${st.teeth || 0}|${st.r.toFixed(4)}|${effFlangeR.toFixed(4)}|${stPocketR.toFixed(4)}|${kin.mainBearingSnapLip.toFixed(3)}`;
     let mesh = idlerMeshCache.get(cacheKey);
@@ -877,28 +947,30 @@ export function buildBladeAndRollers(params, kin) {
     const stSpinRatio = kin.driveBeltPulleyR / (st.rp || kin.idlerBeltPitchR);
     parts.push(createPart({
       id: st.id,
-      name: `${st.name} (${diaTag}${useSymIdler ? '90° Sym. Flange, ' : ''}${stBearingName}${hasSnap ? ', Snap-Fit' : ''})`,
+      name: `${st.name} (${diaTag}${useSymIdler ? '90° Sym. Flange, ' : (isCompactP6 ? 'One-Piece Sym. Chamfer, ' : '')}${stBearingName}${hasSnap ? ', Snap-Fit' : ''})`,
       category: 'drive',
       filename: `${code}_${st.id}.stl`,
       mesh,
       printable: true,
       qty: 1,
       ...partFilamentSpec('ABS_BLACK', isCompactP6
-        ? 'Ultra-compact Ø18 mm smooth return idler over on-hand 624ZZ (4×13×5 mm) shrinks P6 flange OD by 10 mm for wide-open 45°–90° cutting visibility while preserving exact 6.30 mm symmetric 90° belt tracking!'
-        : 'Smooth fiber-free belt surface (zero C-belt abrasion) with symmetric 90° vertical belt flanges (6.30 mm exact track — eliminates lateral belt walk!) and dead-centered bearing pocket hoop-locked by 09i.', { alt }),
+        ? 'Ultra-compact one-piece Ø18 mm smooth return idler over on-hand 624ZZ (4×13×5 mm) with mirror-symmetric 44.4° chamfered flanges on BOTH sides and dead-centered belt & bearing on X=0 (ZERO supports, ZERO separate flange ring!).'
+        : 'Smooth fiber-free one-piece flanged idler (zero C-belt abrasion) with 45° self-supporting top flange & snap-fit bearing pocket (ZERO supports, ZERO separate flange ring!).', { alt }),
       assemblyTransform: {
-        position: [-activeBeltCenterZ, st.y, st.z],
+        position: [-stBeltCenterZ, st.y, st.z],
         rotation: [0, Math.PI * 0.5, 0]
       },
       explodedOffset: exp,
       animation: {
         axis: 'z',
-        pivot: [0, 0, activeBeltCenterZ],
+        pivot: [0, 0, stBeltCenterZ],
         speedMultiplier: -stSpinRatio
       },
       printOrientationNote: useSymIdler
         ? `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (ZERO supports!). Snap one ${stBearingName} bearing into the dead-centered Ø${(stPocketR * 2).toFixed(2)} mm pocket, then press matching 09i_idler_right_flange_p${pNum}.stl flat onto the +X 45° snap spigot to form an exact ${si.beltTrackW.toFixed(1)} mm dead-vertical 90° belt track and hoop-lock the bearing!${pNum === 9 ? ' (Identical to standard P1–P4/P7–P8 idlers — reuse your existing old P6 608-2RS idler directly here!)' : ''}${absShrinkTag}`
-        : `ABS — Black (40101). Print flat on Z=0 at 0.16 mm layers, 4 walls (45° self-supporting top flange & snap-fit pocket UP — ZERO supports). Smooth flanged idler rolls silently on the smooth fiberglass backing of the flipped GT2 belt.${absShrinkTag}`
+        : (isCompactP6
+            ? `ABS — Black (40101). Print ONE-PIECE flat on Z=0 at 0.16 mm layers, 4 walls (symmetric 44.4° chamfered flanges on BOTH sides & dead-centered 624ZZ snap-fit pocket — ZERO supports!). Snap one 624ZZ bearing into the Ø${(stPocketR * 2).toFixed(2)} mm pocket from the +X mouth until it clicks past the retention lip.${absShrinkTag}`
+            : `ABS — Black (40101). Print ONE-PIECE flat on Z=0 at 0.16 mm layers, 4 walls (45° self-supporting top flange & snap-fit pocket UP — ZERO supports!). Smooth flanged idler rolls silently on the smooth fiberglass backing of the flipped GT2 belt.${absShrinkTag}`)
     }));
 
     // 5b. Matching Snap-On Flat +X Right Retention Flange Ring (09i_p1..p9)
@@ -967,10 +1039,11 @@ export function buildBladeAndRollers(params, kin) {
         const p6RightBearX = si.p6.bearingRightX;
         const p6LeftBearX = si.p6.bearingLeftX;
         const p6SleeveLen = Number(Math.min(wallFaceX - p6RightBearX, p6LeftBearX - xBridgeFace).toFixed(3));
+        const p6OuterGap = Math.min(wallFaceX - si.p6.pulleyRightX, si.p6.pulleyLeftX - xBridgeFace);
         const rP6Nose = kin.miniBearingSafeLandR; // Verified Ø5.86 mm <= Ø6.10 mm 624ZZ inner-race land!
-        const rP6Base = 4.60;
-        const baseH = 1.40;
-        const bevH = 1.20;
+        const rP6Base = p6OuterGap < 2.6 ? 3.78 : 4.60;
+        const baseH = p6OuterGap < 2.6 ? 0.90 : 1.40;
+        const bevH = p6OuterGap < 2.6 ? 0.85 : 1.20;
         const buildP6Sleeve = () => {
           const sm = new ManifoldMeshBuilder();
           addRevolveProfile(sm, [

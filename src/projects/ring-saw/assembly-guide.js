@@ -997,8 +997,10 @@ export function buildRingSawAssemblyGuide(assembly) {
     phaseId: 'c-loop',
     title: useSymIdler
       ? `Assemble Symmetric 90° Idlers (${idlerFileRange} + 09i Flanges) & Mount`
-      : `Snap Bearings & Mount All ${idlerCount}× Smooth Idlers (${idlerFileRange})`,
-    summary: `Snap ${kin.p6?.uses624ZZ ? `${idlerCount - 1}× ${params.bearingName} + 1× 624ZZ (compact P6)` : `${idlerCount}× ${params.bearingName}`} into the smooth idlers, click on the flat 09i right flange rings, and mount ${idlerRangeLabel}.`,
+      : `Snap Bearings & Mount All ${idlerCount}× One-Piece Smooth Idlers (${idlerFileRange})`,
+    summary: useSymIdler
+      ? `Snap ${kin.p6?.uses624ZZ ? `${idlerCount - 1}× ${params.bearingName} + 1× 624ZZ (compact P6)` : `${idlerCount}× ${params.bearingName}`} into the smooth idlers, click on the flat 09i right flange rings, and mount ${idlerRangeLabel}.`
+      : `Snap ${kin.p6?.uses624ZZ ? `${idlerCount - 1}× ${params.bearingName} + 1× 624ZZ (one-piece double-chamfered P6)` : `${idlerCount}× ${params.bearingName}`} into the one-piece smooth idlers and mount ${idlerRangeLabel}.`,
     subassemblyLabel: 'C-Frame Bench Sub-Assembly',
     scope: 'cframe',
     activeIds: [...idRange('ref_bearing_idler_', idlerCount), ...rightFlangeIds, ...idRange('belt_idler_p', idlerCount)],
@@ -1008,24 +1010,26 @@ export function buildRingSawAssemblyGuide(assembly) {
     callout: {
       tone: 'tip',
       title: kin.p6?.uses624ZZ
-        ? 'Compact Ø18 mm 624ZZ P6 + Reused 608-2RS P9 Crown!'
-        : 'Zero Belt Wander: Dead-Vertical 90° Flanges on BOTH Sides!',
+        ? 'One-Piece Idlers + Compact Double-Chamfered 624ZZ P6!'
+        : 'One-Piece Support-Free Smooth Flanged Idlers!',
       text: kin.p6?.uses624ZZ
-        ? `Compact 09f_belt_idler_p6 takes 1× 624ZZ (4×13×5 mm) to pull the upper nose back for >90° top-down blade visibility, while ${kin.p9 ? '09j_belt_idler_p9 reuses the freed 608-2RS up at the rear crown so your 1220 mm belt stays dead-centered!' : 'every other station uses 608-2RS!'}`
-        : 'Snapping flat ring 09i onto the +X spigot locks the 6.0 mm belt within ±0.15 mm of centerline and hoop-locks the bearing retention lip!'
+        ? `Compact one-piece 09f_belt_idler_p6 takes 1× 624ZZ (4×13×5 mm) with symmetric 44.4° chamfered flanges on both sides and dead-centered belt & bearing, while every other station uses proven one-piece 608-2RS idlers!`
+        : 'Each smooth idler prints in one solid support-free piece with a 45° self-supporting top flange and snap-fit bearing pocket!'
     },
     hardware: [
       { qty: kin.p6?.uses624ZZ ? idlerCount - 1 : idlerCount, label: `${params.bearingName} Sealed Bearings (8×22×7 mm, P1–P5, P7${kin.p9 ? '–P9' : '–P8'})` },
-      ...(kin.p6?.uses624ZZ ? [{ qty: 1, label: '624ZZ Bearing (4×13×5 mm, compact Ø18 mm P6 smooth idler)' }] : [])
+      ...(kin.p6?.uses624ZZ ? [{ qty: 1, label: '624ZZ Bearing (4×13×5 mm, one-piece compact Ø18 mm P6 smooth idler)' }] : [])
     ],
     instructions: [
-      { text: `Press ${kin.p6?.uses624ZZ ? `${idlerCount - 1}× ${params.bearingName} into P1–P5, P7${kin.p9 ? '–P9' : '–P8'} and 1× 624ZZ into compact 09f_belt_idler_p6` : `1× ${params.bearingName} into each of the ${idlerCount} ABS Black smooth idlers`} past the 45° snap-fit retention lip until each clicks home!`, partIds: idRange('ref_bearing_idler_', idlerCount) },
+      { text: `Press ${kin.p6?.uses624ZZ ? `${idlerCount - 1}× ${params.bearingName} into P1–P5, P7${kin.p9 ? '–P9' : '–P8'} and 1× 624ZZ into compact one-piece 09f_belt_idler_p6` : `1× ${params.bearingName} into each of the ${idlerCount} ABS Black smooth idlers`} past the 45° snap-fit retention lip until each clicks home!`, partIds: idRange('ref_bearing_idler_', idlerCount) },
       ...(useSymIdler
         ? [{ text: `Press each flat snap-on right flange ring (09i) straight down onto the +X spigot until flush, creating symmetric 90° vertical flanges on BOTH sides!`, partIds: rightFlangeIds }]
         : []),
-      { text: `Drop all ${idlerCount} pre-assembled idlers (${idlerFileRange}) onto stations ${idlerRangeLabel} with the snap-on 09i right flange facing INWARD (+X toward the spine bushings)!`, partIds: idRange('belt_idler_p', idlerCount) }
+      { text: useSymIdler
+        ? `Drop all ${idlerCount} pre-assembled idlers (${idlerFileRange}) onto stations ${idlerRangeLabel} with the snap-on 09i right flange facing INWARD (+X toward the spine bushings)!`
+        : `Drop all ${idlerCount} one-piece idlers (${idlerFileRange}) onto stations ${idlerRangeLabel} with the open bearing-pocket mouth facing INWARD (+X toward the spine bushings)!`, partIds: idRange('belt_idler_p', idlerCount) }
     ],
-    verify: `Every single idler (${idlerRangeLabel}) spins freely with symmetric dead-vertical 90° flanges and zero rub against the spine wall.`
+    verify: `Every single one-piece idler (${idlerRangeLabel}) spins freely centered on X=0 with zero rub against frozen 03 or 03b.`
   });
 
   const railSpineBoltLenMm = kin.beltGuideRails?.m4Recess?.spineBoltLen || 12;

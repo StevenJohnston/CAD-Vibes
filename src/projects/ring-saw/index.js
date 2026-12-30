@@ -67,6 +67,10 @@ export const ringSawProject = {
     belt_safety_cover: ['includeBeltCover', 'primaryBeltThick', 'gt2ToothClearance'],
     upper_splash_hood: ['includeSplashHood', 'sumpWaterDepth'],
     upper_stabilizer_foot: ['includeUpperStabilizer', 'stabilizerHeightMm', 'bearingFitClearance'],
+    belt_guide_rail_lower_main: ['archBeltBackClearance', 'primaryBeltThick', 'boltClearance', 'slidingClearance'],
+    belt_guide_rail_lower_cap: ['archBeltBackClearance', 'primaryBeltThick', 'boltClearance', 'slidingClearance'],
+    belt_guide_rail_upper_main: ['archBeltBackClearance', 'primaryBeltThick', 'boltClearance', 'slidingClearance'],
+    belt_guide_rail_upper_cap: ['archBeltBackClearance', 'primaryBeltThick', 'boltClearance', 'slidingClearance'],
     removable_worktable: ['tableWidth', 'tableDepth', 'tableThickness', 'includeUpperStabilizer'],
     psu_backpack_housing: ['includeElectronicsBay', 'acEntryStyle', 'psuLength', 'psuWidth', 'psuHeight'],
     pwm_control_pod: ['includeElectronicsBay', 'pwmLength', 'pwmWidth', 'pwmHeight'],
@@ -207,6 +211,7 @@ export const ringSawProject = {
         { key: 'gt2ToothClearance', label: 'GT2 Pulley Tooth Clearance', min: -0.04, max: 0.20, step: 0.02, unit: 'mm', decimals: 2 },
         { key: 'gt2ToothDepth', label: 'GT2 Pulley Tooth Depth', min: 0.75, max: 1.15, step: 0.05, unit: 'mm', decimals: 2 },
         { key: 'bladeGuideClearance', label: 'Pinch Guide Clearance (/side)', min: 0.04, max: 0.28, step: 0.02, unit: 'mm', decimals: 2 },
+        { key: 'archBeltBackClearance', label: 'Belt-to-Arch Back Clearance (radial)', min: -1.00, max: 1.40, step: 0.05, unit: 'mm', decimals: 2 },
         { key: 'pinchTireWall', label: 'Pinch Bearing TPU Tire Wall', min: 0.00, max: 1.50, step: 0.05, unit: 'mm', decimals: 2 }
       ]
     }
