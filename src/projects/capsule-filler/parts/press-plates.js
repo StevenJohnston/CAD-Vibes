@@ -262,7 +262,14 @@ export function buildBasePlate(params, L) {
   const isZeroHw = params.fastenerMode === 'zero-hardware';
 
   const zFoot = L.footPocketDepth;
-  const zSeat = L.undersideTravelH;
+  // Pocket ceiling: the thumb cap's top sits at
+  // undersideTravelH - headH - 1.4 + thumbCapH, so clearance to the
+  // ceiling is headH + 1.4 - thumbCapH (SHCS 4.2 mm head: 0.4 mm;
+  // hex 3.0 mm head: -0.8 mm — the cap buried in the ceiling).
+  // Raise only the ceiling for hex heads; the bolt seat (and every
+  // other stack height) follows undersideTravelH, so SHCS geometry
+  // is unchanged.
+  const zSeat = L.undersideTravelH + (!isZeroHw && params.boltHeadType === 'hex' ? 1.2 : 0);
   const zBridge1 = zSeat + 0.30;
   const zBridge2 = zSeat + 0.60;
   const zWell = L.zWellFloor;
@@ -361,10 +368,17 @@ export function buildBodyPlate(params, L) {
     addLoftRingWall(mb, bLoop, tLoop, zChamf0, T, true);
   }
 
-  // 2 side linear guide bores (keyed Left/Right)
+  // 2 side linear guide bores (keyed Left/Right). Underside entry
+  // chamfer: the base columns flare to r+0.85 at the deck, wider than
+  // the r+slideClearance bore — a straight bore bound on the flare
+  // when the body bottomed (48.9 mm³ measured on 1×1/Size 5).
   const guideBorePolys = L.guideCols.map(gc => {
-    const poly = makeCircle2D(gc.x, gc.y, gc.r + params.slideClearance, 28);
-    mb.addWallLoop(poly, 0, T, true);
+    const boreR = gc.r + params.slideClearance;
+    const chamfBore = Math.min(0.9, T * 0.3);
+    const poly = makeCircle2D(gc.x, gc.y, boreR, 28);
+    const entryPoly = makeCircle2D(gc.x, gc.y, boreR + chamfBore, 28);
+    addLoftRingWall(mb, entryPoly, poly, 0, chamfBore, true);
+    mb.addWallLoop(poly, chamfBore, T, true);
     return poly;
   });
 

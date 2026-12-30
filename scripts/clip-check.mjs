@@ -26,7 +26,11 @@ const CONFIGS = {
   small: { gridRows: 2, gridCols: 3, capsuleSize: '5' },
   large: { gridRows: 12, gridCols: 12, capsuleSize: '000', pressStrokePct: 100 },
   'no-feet': { includeTpuFeet: false },
-  'press-50': { pressStrokePct: 50 }
+  'press-50': { pressStrokePct: 50 },
+  hex: { boltHeadType: 'hex' },
+  tall: { gridRows: 3, gridCols: 12, capsuleSize: '000', pressStrokePct: 100 },
+  wide: { gridRows: 12, gridCols: 3, capsuleSize: '3' },
+  tiny: { gridRows: 1, gridCols: 1, capsuleSize: '5' }
 };
 
 function parseArgs(argv) {
@@ -104,12 +108,28 @@ const checkOpts = {
     },
     // Press bottoming: body-plate bottom face is coplanar with the base
     // deck and its guide-bore chamfers graze the column bases (vol
-    // 0.00% measured). On small grids the same absolute contact area is
-    // a larger % of the smaller plate. Depth capped at the rigid limit.
+    // 0.00% measured). On small/narrow grids the same absolute contact
+    // area is a larger % of the smaller plate, and the chamfer graze
+    // reads up to 0.36 mm deep (tall 3x12, press 100). Depth capped
+    // at 0.4 mm — a real seating overshoot still flags.
     {
       a: 'base_plate', b: 'body_plate',
-      tolerance: { maxSurfacePct: 0.75, maxVolumePctSmaller: 0.1, maxDepthMm: 0.3 },
+      tolerance: { maxSurfacePct: 0.75, maxVolumePctSmaller: 0.1, maxDepthMm: 0.4 },
       reason: 'press bottoming deck contact + guide-bore chamfer graze'
+    },
+    // Seated flange contact: guard/tray bottom faces sit coplanar on
+    // the body top by design (holder z = bodyTopZ); chamfer corners
+    // read up to 0.11 mm deep with vol 0.00% measured. On tiny 1x1
+    // plates the same absolute graze is a larger % of the plate.
+    {
+      a: 'body_plate', b: 'powder_guard',
+      tolerance: { maxSurfacePct: 0.5, maxVolumePctSmaller: 0.1, maxDepthMm: 0.3 },
+      reason: 'seated flange contact on body top (vol 0.00%)'
+    },
+    {
+      a: 'body_plate', b: 'alignment_tray',
+      tolerance: { maxSurfacePct: 0.5, maxVolumePctSmaller: 0.1, maxDepthMm: 0.3 },
+      reason: 'seated flange contact on body top (vol 0.00%)'
     },
     // The bellows is modelled at free height; the body plate compresses
     // it by design (preload + press stroke). Surface/volume are not

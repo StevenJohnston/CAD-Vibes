@@ -574,12 +574,15 @@ export function buildCapsuleFillerUsageDemo(assembly) {
       activeIds: ['powder_guard'],
       clipsSpecs: [{
         partId: 'powder_guard',
-        waypoints: [
-          explodedStart('powder_guard', 8, 1.15),
-          [guardWork[0], guardWork[1], guardWork[2] + 34],
-          guardWork,
-          guardWork
-        ],
+        waypoints: (() => {
+          // Rise vertically at the staging XY first, then translate
+          // at hover, then descend vertically at the work XY. A
+          // diagonal from the low staging pose sweeps the guard's
+          // wall below the guide-column tops (tall grids).
+          const start = explodedStart('powder_guard', 8, 1.15);
+          const hoverZ = guardWork[2] + 34;
+          return [start, [start[0], start[1], hoverZ], [guardWork[0], guardWork[1], hoverZ], guardWork, guardWork];
+        })(),
         weight: 2.2
       }],
       place: { partId: 'powder_guard', offset: guardWork },
