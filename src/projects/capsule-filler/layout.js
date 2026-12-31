@@ -33,12 +33,18 @@ export function computeFillerLayout(params) {
   const bodyHoleR = bodyHoleDia * 0.5;
   const capHoleR = capHoleDia * 0.5;
 
-  // Stepped Middle-Plate hole profile:
-  //   - Narrow bottom throat passes capsule bodies freely while catching wider caps during the flip
-  //   - 45° self-supporting flare opens to wide cap guide bore on the Cap-facing top side
-  const idealThroat = capOD - 0.10;
-  const minBodyPassThroat = bodyOD + Math.min(params.bodyClearance, 0.18);
-  const midThroatDia = Math.max(minBodyPassThroat, idealThroat);
+  // Stepped Cap-Retainer (03) hole profile:
+  //   - Narrow throat is sized strictly BETWEEN body OD and cap OD:
+  //     wide enough for a capsule body to slip through freely, narrow
+  //     enough that a wider cap cannot pass. The retainer drops over
+  //     the loaded Cap Plate before the book-flip, so this throat is
+  //     what traps every cap while the unit flips onto the bodies.
+  //     (Cap/body OD differ by only 0.23–0.36 mm, so the throat is
+  //     centred in that window with ≥0.10 mm clearance on both sides.)
+  //   - 45° self-supporting flare opens to wide cap guide bore on the
+  //     Cap-facing side, so caps seat into the flare without catching.
+  const throatPassClear = Math.min(0.16, Math.max(0.10, (capOD - bodyOD) * 0.45));
+  const midThroatDia = round2(bodyOD + throatPassClear);
   const midThroatR = midThroatDia * 0.5;
   const midCapDia = Math.max(capHoleDia + 0.08, midThroatDia + 0.24);
   const midCapR = midCapDia * 0.5;
@@ -73,7 +79,12 @@ export function computeFillerLayout(params) {
   const lockOverpress = 0.15;
   const deltaLead = round2(Math.max(0.65, Math.min(1.00, capLen * 0.08)));
 
-  const capPocketDepth = round2(capLen * 0.55);
+  // Cap pocket depth: 68% of cap length (was 55%). The deeper pocket
+  // leaves only ~32% of the cap protruding when the Cap Plate is flipped,
+  // so caps stay seated on friction through the flip instead of hanging
+  // free on a short pocket mouth. The Middle Plate thins accordingly but
+  // still keeps >1.7 mm of straight bore wall above its 45° flare.
+  const capPocketDepth = round2(capLen * 0.68);
   const capBackThick = 3.0;
   const capPlateThick = round2(capBackThick + capPocketDepth);
 
@@ -211,6 +222,33 @@ export function computeFillerLayout(params) {
   const trayFloorT = 3.2;
   const trayWallH = 13.5;
 
+  // Big-finger handling: N/S finger tabs on the Body, Middle and Cap
+  // Plates (Cap tabs live on its 3.0 mm back layer only, so they become
+  // the topmost press/pull handles when flipped) plus the TPU Cap
+  // Gripper. Tab length / hole sit ~10 mm past the plate edge so a
+  // fingertip hooks the Ø11.2 mm hole without pinching a thin edge.
+  const handleTabLen = 19.0;
+  const handleTabW = 28.0;
+  const handleHoleR = 5.6; // Ø11.2 mm — big-finger hook, not a keyhole
+  const handleHoleOffset = round2(handleTabLen * 0.5);
+
+  // TPU Cap Gripper (12): elastic plate that drops over protruding caps
+  // on the face-up Cap Plate. Holes are a deliberate interference fit
+  // (Ø capOD − 0.28 mm) so the soft TPU grips each cap and holds the
+  // whole row while the plate is carried to the Middle Plate.
+  const gripperThick = 3.2;
+  const gripperHoleDia = round2(capOD - 0.28);
+  const gripperHoleR = gripperHoleDia * 0.5;
+
+  // Powder Scoop (13): cup + long handle for returning loose powder
+  // from the guard chute / deck back into any bottle mouth.
+  const scoopCupW = 48.0;
+  const scoopCupD = 36.0;
+  const scoopDepth = 12.0;
+  const scoopFloorT = 2.5;
+  const scoopHandleLen = 55.0;
+  const scoopHandleW = 20.0;
+
   // Tamper & Spreader dimensions
   const tamperPlateHalfX = round2(guardInnerHalfX - 1.0);
   const tamperPlateHalfY = round2(guardInnerHalfY - 1.0);
@@ -249,9 +287,14 @@ export function computeFillerLayout(params) {
 
   // Validation & engineering warnings
   const warnings = [];
+  if (midThroatDia >= capOD - 0.04) {
+    warnings.push(
+      `Retainer throat Ø${midThroatDia.toFixed(2)} mm is too close to cap OD Ø${capOD.toFixed(2)} mm — caps may slip past the retainer during the flip.`
+    );
+  }
   if (bodyHoleDia >= capOD - 0.04) {
     warnings.push(
-      `Body Clearance (+${params.bodyClearance.toFixed(2)} mm) makes body hole Ø${bodyHoleDia.toFixed(2)} mm nearly as wide as cap OD Ø${capOD.toFixed(2)} mm — caps may slip past the Middle Plate throat. Dial tighter using the Tolerance Gauge.`
+      `Body Clearance (+${params.bodyClearance.toFixed(2)} mm) makes body hole Ø${bodyHoleDia.toFixed(2)} mm nearly as wide as cap OD Ø${capOD.toFixed(2)} mm — bodies may sit loose. Dial tighter using the Tolerance Gauge.`
     );
   }
   if (params.fastenerMode === 'm4-bolts' && actualNutEngageZ < 2.4) {
@@ -377,6 +420,20 @@ export function computeFillerLayout(params) {
     guardWallH,
     trayFloorT,
     trayWallH,
+
+    handleTabLen,
+    handleTabW,
+    handleHoleR,
+    handleHoleOffset,
+    gripperThick,
+    gripperHoleDia,
+    gripperHoleR,
+    scoopCupW,
+    scoopCupD,
+    scoopDepth,
+    scoopFloorT,
+    scoopHandleLen,
+    scoopHandleW,
 
     tamperPlateHalfX,
     tamperPlateHalfY,

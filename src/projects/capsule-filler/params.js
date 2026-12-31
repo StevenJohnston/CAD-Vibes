@@ -251,6 +251,8 @@ export const DEFAULT_PARAMS = {
   includeTamper: true,        // Monolithic easy-clean powder tamper
   includeSpreader: true,      // Matched powder scraper card
   includeTpuFeet: true,       // 4× snap-in TPU non-slip corner pads
+  includeCapGripper: true,    // TPU interference-fit cap gripper for safe flipping
+  includePowderScoop: true,   // Cup-and-handle scoop for returning loose powder
 
   // Interactive 3D press-stroke preview (0% = Fill/Rest, 100% = Locked/Compressed; never alters exported STLs)
   pressStrokePct: 0,
@@ -317,6 +319,8 @@ export function validateParams(raw = {}) {
   p.includeTamper = Boolean(p.includeTamper);
   p.includeSpreader = Boolean(p.includeSpreader);
   p.includeTpuFeet = Boolean(p.includeTpuFeet);
+  p.includeCapGripper = Boolean(p.includeCapGripper);
+  p.includePowderScoop = Boolean(p.includePowderScoop);
 
   p.pressStrokePct = Math.round(clamp(p.pressStrokePct, 0, 100, DEFAULT_PARAMS.pressStrokePct));
 

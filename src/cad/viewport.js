@@ -27,7 +27,7 @@ export function easeInOutCubic(t) {
  * proportionally across segments (with a minimum segment floor so short locking drops remain clear)
  * and eases each stage distinctly so every mechanical motion reads clearly.
  */
-export function evalWaypointPath(waypoints, u) {
+export function evalWaypointPath(waypoints, u, segFractions = null) {
   if (!Array.isArray(waypoints) || waypoints.length === 0) return [0, 0, 0];
   if (waypoints.length === 1) return [waypoints[0][0] || 0, waypoints[0][1] || 0, waypoints[0][2] || 0];
   const clamped = Math.max(0, Math.min(1, u));
@@ -46,6 +46,30 @@ export function evalWaypointPath(waypoints, u) {
       a[1] + (b[1] - a[1]) * e,
       a[2] + (b[2] - a[2]) * e
     ];
+  }
+
+  // Explicit segment fractions (e.g. uniform 1/N for a densely sampled
+  // path that must stay parameter-locked to another clip) override the
+  // length-derived weights below.
+  if (Array.isArray(segFractions) && segFractions.length === waypoints.length - 1) {
+    let acc = 0;
+    for (let i = 0; i < segFractions.length; i++) {
+      const frac = segFractions[i];
+      const nextAcc = acc + frac;
+      if (u <= nextAcc || i === segFractions.length - 1) {
+        const localU = frac > 1e-6 ? Math.max(0, Math.min(1, (u - acc) / frac)) : 1;
+        const e = easeInOutCubic(localU);
+        const a = waypoints[i];
+        const b = waypoints[i + 1];
+        return [
+          a[0] + (b[0] - a[0]) * e,
+          a[1] + (b[1] - a[1]) * e,
+          a[2] + (b[2] - a[2]) * e
+        ];
+      }
+      acc = nextAcc;
+    }
+    return [0, 0, 0];
   }
 
   const segWeights = [];
@@ -387,7 +411,7 @@ export class CADViewport {
         }
       }
 
-      const [dx, dy, dz] = evalWaypointPath(guideClip.waypoints, localU);
+      const [dx, dy, dz] = evalWaypointPath(guideClip.waypoints, localU, guideClip.segFractions);
       holder.position.set(at.position[0] + dx, at.position[1] + dy, at.position[2] + dz);
 
       // Optional threaded spin rotation (bolts, nuts, tensioner knobs, drain handle)
@@ -1527,7 +1551,7 @@ export class CADViewport {
           else localU = (pInit - (guideClip.t0 ?? 0)) / span;
         }
 
-        const [dx, dy, dz] = guideClip ? evalWaypointPath(guideClip.waypoints, localU) : [0, 0, 0];
+        const [dx, dy, dz] = guideClip ? evalWaypointPath(guideClip.waypoints, localU, guideClip.segFractions) : [0, 0, 0];
         const at = part.assemblyTransform;
         const px = at.position[0] + dx;
         const py = at.position[1] + dy;

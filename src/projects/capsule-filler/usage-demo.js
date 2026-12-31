@@ -20,6 +20,8 @@
  * uses the progress-animated 'load-bodies' stage (pour → shake → flip).
  */
 
+import { easeInOutCubic, evalWaypointPath } from '../../cad/viewport.js';
+
 function makePartLookup(assembly) {
   const byId = new Map();
   for (const p of (assembly?.parts || [])) byId.set(p.id, p);
@@ -51,6 +53,7 @@ function buildDemoClips(specs, byId) {
       tStart,
       tEnd: tStart + (spec.weight || 1.5),
       waypoints: spec.waypoints,
+      segFractions: spec.segFractions || null,
       spin: spec.spin || null,
       showTrail: spec.showTrail !== false
     });
@@ -85,6 +88,7 @@ function buildDemoClips(specs, byId) {
       t0: u.tStart / span,
       t1: u.tEnd / span,
       waypoints: u.waypoints,
+      segFractions: u.segFractions,
       spin: u.spin,
       showTrail: u.showTrail
     })),
@@ -174,7 +178,12 @@ export function buildCapsuleFillerUsageDemo(assembly) {
   // Cap plate on the bench, face-up: holder z -> zLift + full local extent
   // (Ry(π) flips local Z, so the extent sits below the holder when seated).
   const capExtent = L.capPlateThick + L.alignPinHeight;
-  const benchDy = L.plateHalfY * 2 + 28;
+  // Bench centre: the Cap Plate's N/S finger tabs reach handleTabLen
+  // past plateHalfY, so the bench centre shifts by tabLen to keep the
+  // tabbed south edge at the same clearance from the Body Plate as the
+  // un-tabbed plate had (el00's guide columns otherwise catch the tab
+  // mid-flip).
+  const benchDy = L.plateHalfY * 2 + 28 + L.handleTabLen;
   const benchHolderDz = -L.zCapOuterTop + capExtent; // clip offset from seated holder
   const benchHolderZ = zLift + capExtent;            // absolute holder z on bench
 
@@ -208,7 +217,7 @@ export function buildCapsuleFillerUsageDemo(assembly) {
       }
     }
     if (place && byId.has(place.partId)) placed.set(place.partId, place);
-    if (unplace && placed.has(unplace)) placed.delete(unplace);
+    for (const pid of [].concat(unplace || [])) if (placed.has(pid)) placed.delete(pid);
     const { clips, animDuration } = buildDemoClips(specs, byId);
     const phase = phases.find(p => p.id === phaseId) || phases[0];
     rawSteps.push({
@@ -768,7 +777,7 @@ export function buildCapsuleFillerUsageDemo(assembly) {
       sampleOptions: { powder: { mode: 'level' } },
       instructions: [
         { text: 'Lift 05_powder_guard straight up off the Body Plate pins.', partIds: ['powder_guard'] },
-        { text: 'Tilt it forward to pour any leftover powder back into the jar via the front spout.' }
+        { text: 'Scrape any loose powder over the front dip onto the chute, then tip the guard forward to pour it back into the bottle — or scoop it off with 13_powder_scoop.' }
       ],
       verify: 'Guard off, filled bodies exposed and level.'
     });
@@ -926,57 +935,149 @@ export function buildCapsuleFillerUsageDemo(assembly) {
     }
   }
 
+  // Fit the Cap Retainer Plate onto the loaded bench Cap Plate, BEFORE
+  // the flip: the retainer's Cap-facing side (45° flares) seats down
+  // over the pocket mouths and its narrow throats (Ø between body OD
+  // and cap OD) trap every cap, so the pair can be carried and flipped
+  // as a single unit with zero caps falling out. The Cap Plate pins
+  // pass through the retainer holes and protrude 3 mm above its
+  // throat face, keying the two plates together.
+  // Bench offset (verified against the clip pose math): the retainer
+  // flies in spun π (Cap-facing side down); its local-T face then
+  // lands exactly on the Cap Plate mouth plane.
+  if (byId.has('middle_plate') && byId.has('cap_plate')) {
+    const retainerBenchOffset = [0, benchDy, L.capPlateThick - L.zMidBot];
+    pushStep({
+      id: 'demo-fit-retainer',
+      phaseId: 'caplock',
+      title: 'Trap the Caps — Fit the Cap Retainer Plate',
+      summary: `The Retainer drops Cap-facing side DOWN over the loaded Cap Plate: its 45° flares seat over the caps and its Ø${L.midThroatDia.toFixed(2)} mm throats trap them, so the pair flips as one unit.`,
+      subassemblyLabel: 'Load Caps',
+      activeIds: ['middle_plate'],
+      clipsSpecs: [{
+        partId: 'middle_plate',
+        waypoints: [
+          explodedStart('middle_plate', 10, 1.05),
+          // Rise at exploded XY first, translate at +60 (clears the Body
+          // Plate pin tips), then descend straight onto the mouths.
+          [0, 0, retainerBenchOffset[2] + 60],
+          [0, benchDy, retainerBenchOffset[2] + 60],
+          retainerBenchOffset,
+          retainerBenchOffset
+        ],
+        spin: { axis: 'y', turns: 0.5, mode: 'pre' },
+        weight: 2.0
+      }],
+      cameraDir: [-0.85, 0.85, 1.2],
+      cameraFocus: 'all',
+      sampleStage: 'bench-caps',
+      place: { partId: 'middle_plate', offset: retainerBenchOffset, spin: { axis: 'y', turns: 0.5, mode: 'pre' } },
+      callout: {
+        tone: 'tip',
+        title: 'Caps Are Trapped Before the Flip',
+        text: `Retainer throats are Ø${L.midThroatDia.toFixed(2)} mm — wider than bodies (Ø${L.bodyOD.toFixed(2)} mm, which slip through on the press) and narrower than caps (Ø${L.capOD.toFixed(2)} mm, which cannot pass). Flip the pair together; nothing can fall out.`
+      },
+      instructions: [
+        { text: `Drop 03_middle_plate Cap-facing side DOWN over the loaded Cap Plate — flares seat over the caps, pins pass through its holes.`, partIds: ['middle_plate'] },
+        { text: 'Lift the pair by the finger tabs — the retainer holds every cap, not pocket friction.' }
+      ],
+      verify: 'Retainer seated on the mouths, pins protruding 3 mm above its throat face.'
+    });
+  }
+
   if (byId.has('cap_plate') && byId.has('middle_plate')) {
     // Flip lift must clear the plate's half-width when vertical: a
     // fixed 75 dipped the corners of large plates (half-width ~97)
-    // into the Middle Plate. The spin pivot is the mesh-bounds centre
-    // (align pins push it above the plate's own mid-thickness), so
-    // lift = middle top + margin + half-width + pivot z − holder z.
+    // into the stack. The spin pivot is the mesh-bounds centre (align
+    // pins push it above the plate's own mid-thickness), so lift =
+    // middle top + margin + half-width + pivot z − holder z.
     const capBounds = byId.get('cap_plate')?.bounds;
     const capPivotZ = capBounds ? 0.5 * (capBounds.minZ + capBounds.maxZ) : L.capPlateThick * 0.5;
     const middleTopWorld = (byId.get('middle_plate')?.assemblyTransform?.position?.[2] ?? 0) + L.midPlateThick;
     const flipLift = Math.max(75, middleTopWorld + 3 + Math.max(L.plateHalfX, L.plateHalfY) + capPivotZ - (byId.get('cap_plate')?.assemblyTransform?.position?.[2] ?? 0));
+    // The Retainer and Cap Plate flip as ONE unit: one group with
+    // stagger 0 and equal weights, so both clips share t0/t1 and the
+    // same spin angle θ(u) = (1 − ease(u))·π at every progress.
+    // The plates spin about DIFFERENT pivots (the Cap Plate's bounds
+    // centre is pushed up by its align pins) and the Cap Plate also
+    // carries a permanent π Euler rotation, so identical holder
+    // motion would let the Retainer float ~8–16 mm off the mouths
+    // mid-flip. Instead the Retainer's path is sampled densely from
+    // the Cap Plate's path plus a spin-dependent correction
+    //   δ(u) = (−c·sin θ, 0, c·(1 − cos θ)),
+    //   c = (capPlateThick + midPlateThick − alignPinHeight) / 2
+    // The Z term keeps the face points level; the X term cancels the
+    // pivot-offset shift along the (tilted) face normal — without it
+    // the planes coincide only at θ=0/π and penetrate c·sin²θ mm
+    // (up to ~4 mm) at 90°. At the bench θ=π: δ=(0,0,2c); seated: 0.
+    // Dense sampling (not just the 4 corners) is what keeps the
+    // correction tracking between segment eases — with only 4
+    // waypoints the Retainer floated ~2.5 mm mid-translate.
+    const capWaypoints = [
+      [0, benchDy, benchHolderDz],
+      [0, benchDy, flipLift],
+      [0, 0, flipLift],
+      [0, 0, 0]
+    ];
+    const flipC = (L.capPlateThick + L.midPlateThick - L.alignPinHeight) * 0.5;
+    // Sample densely (200 slices): each slice is re-eased by
+    // evalWaypointPath, and coarse slices deviate from the Cap
+    // Plate's single global ease by up to ~5 mm. At 0.5% slices the
+    // deviation is sub-0.05 mm and the pair reads as one rigid unit.
+    const retainerWaypoints = Array.from({ length: 201 }, (_, k) => {
+      const u = k / 200;
+      const [x, y, z] = evalWaypointPath(capWaypoints, u);
+      const theta = (1 - easeInOutCubic(u)) * Math.PI;
+      return [x - flipC * Math.sin(theta), y, z + flipC * (1 - Math.cos(theta))];
+    });
     pushStep({
       id: 'demo-flip-seat',
       phaseId: 'caplock',
-      title: 'Seat the Middle Plate, Then Book-Flip the Cap Plate',
-      summary: 'The Middle Plate drops onto the Body Plate first (body pins into its holes); the loaded Cap Plate then book-flips over it — its pins drop into the Middle Plate holes and the stepped throat catches every cap.',
+      title: 'Book-Flip the Cap + Retainer Unit onto the Filled Bodies',
+      summary: 'The trapped pair flips over together as one unit — retainer throats face the bodies, Cap pins drop into the Body Plate sockets and Body pins into the Cap Plate sockets.',
       subassemblyLabel: 'Cap & Lock',
       activeIds: ['middle_plate', 'cap_plate'],
-      clipsSpecs: [
-        {
-          // Middle first: it is sandwiched between Body and Cap plates,
-          // so it cannot be dropped in under an already-seated cap plate.
-          partId: 'middle_plate',
-          waypoints: entryWaypoints(explodedStart('middle_plate', 12), 34),
-          weight: 1.6
-        },
-        {
-          // Flip in place at the bench, then translate at height
-          // (plate bottom stays above the Middle Plate at every flip
-          // angle), then drop straight down — pins slide into its
-          // align holes.
-          partId: 'cap_plate',
-          waypoints: [
-            [0, benchDy, benchHolderDz],
-            [0, benchDy, flipLift],
-            [0, 0, flipLift],
-            [0, 0, 0]
-          ],
-          spin: { axis: 'y', turns: 0.5 },
-          weight: 2.3
-        }
-      ],
+      clipsSpecs: [{
+        group: [
+          {
+            // Already seated on the bench Cap Plate (placed by
+            // demo-fit-retainer); first waypoint is its bench offset.
+            // Uniform segment fractions keep its sampled path locked
+            // to the same u as the Cap Plate's length-weighted path.
+            partId: 'middle_plate',
+            waypoints: retainerWaypoints,
+            segFractions: Array.from({ length: 200 }, () => 0.005),
+            spin: { axis: 'y', turns: 0.5 },
+            weight: 2.2
+          },
+          {
+            // Flip in place at the bench, then translate at height
+            // (plate bottom stays above the stack at every flip angle),
+            // then drop straight down — pins slide into their sockets.
+            // segFractions pinned to the length-derived values so the
+            // shared-fraction path is identical to before.
+            partId: 'cap_plate',
+            waypoints: capWaypoints,
+            segFractions: (() => {
+              const f = segmentFractions(capWaypoints);
+              return f.slice(1).map((v, i) => v - (i === 0 ? 0 : f[i]));
+            })(),
+            spin: { axis: 'y', turns: 0.5 },
+            weight: 2.2
+          }
+        ],
+        stagger: 0
+      }],
       cameraDir: [0.92, 0.72, 1.12],
       cameraFocus: 'all',
       sampleStage: 'bodies', // caps stay hidden until seated — overlay caps would float mid-flip
-      unplace: 'cap_plate',
+      unplace: ['cap_plate', 'middle_plate'],
       installs: ['cap_plate', 'middle_plate'],
       instructions: [
-        { text: 'Drop 03_middle_plate onto the filled Body Plate, "CAP UP" facing up — body pins click into its holes.', partIds: ['middle_plate'] },
-        { text: 'Book-flip 04_cap_plate left-to-right over the stack — its keyed pins drop into the Middle Plate holes and the 45° throat catches every cap so none fall out.', partIds: ['cap_plate'] }
+        { text: 'Book-flip 04_cap_plate + 03_middle_plate left-to-right as one unit onto the filled Body Plate — the retainer stays seated on the caps the whole way.', partIds: ['cap_plate', 'middle_plate'] },
+        { text: 'Drop straight down — Cap pins click into the Body Plate sockets and Body pins into the Cap Plate sockets; retainer throats face the bodies.', partIds: ['cap_plate', 'middle_plate'] }
       ],
-      verify: 'Pins seated, plates flat on the Body Plate, no caps slipped past the Middle Plate throat.'
+      verify: 'Pins seated, retainer on the caps, plates flat on the Body Plate.'
     });
   }
 
@@ -986,7 +1087,7 @@ export function buildCapsuleFillerUsageDemo(assembly) {
     phaseId: 'caplock',
     title: 'Press Straight Down — Lock Every Capsule at Once',
     summary: pressTravel < 0
-      ? `Body, Middle and Cap Plates drive down together ${L.currentGap.toFixed(1)} mm — bodies enter the caps until the Body Plate bottoms on the Base Plate.`
+      ? `Body, Retainer and Cap Plates drive down together ${L.currentGap.toFixed(1)} mm — bodies slip through the retainer throats and enter the caps until the Body Plate bottoms on the Base Plate.`
       : `Release and re-press to feel the ${L.stroke.toFixed(1)} mm stroke — the stack rebounds on the TPU springs when you let go.`,
     subassemblyLabel: 'Cap & Lock',
     activeIds: ['body_plate', 'middle_plate', 'cap_plate'],
@@ -1009,7 +1110,7 @@ export function buildCapsuleFillerUsageDemo(assembly) {
       text: `Use both palms and press straight down. The Body Plate bottoming on the Base Plate deck is the stop — never force past it. ${pressTravel < 0 ? 'Tip: drag Press / Lock Preview to 100% in Assembled view to preview this stroke.' : 'Tip: set Press / Lock Preview to 0% first, then replay this step to watch the full stroke.'}`
     },
     instructions: [
-      { text: `Press straight down evenly with both palms until the stack bottoms solidly (${L.stroke.toFixed(1)} mm stroke) — all ${L.capsuleCount} capsules click locked simultaneously.`, partIds: ['body_plate', 'middle_plate', 'cap_plate'] },
+      { text: `Press straight down evenly until the stack bottoms solidly (${L.stroke.toFixed(1)} mm stroke) — hook fingers through the Cap Plate's N/S finger tabs and push, or press with both palms. Bodies slip through the retainer throats and all ${L.capsuleCount} capsules click locked simultaneously.`, partIds: ['body_plate', 'middle_plate', 'cap_plate'] },
       { text: 'Let go — the TPU springs rebound the Body Plate to fill height automatically.' }
     ],
     verify: `All ${L.capsuleCount} capsules locked evenly, chamber at locked length ${L.lockedLen.toFixed(1)} mm.`

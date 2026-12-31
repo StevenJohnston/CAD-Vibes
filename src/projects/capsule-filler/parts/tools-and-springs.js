@@ -30,7 +30,11 @@ import {
   measureNormalTextBox,
   addEngravedNormalText
 } from '../../../cad/normal-text.js';
-import { makeSquarePlatePoly } from './press-plates.js';
+import {
+  makeSquarePlatePoly,
+  makeEdgeTabbedRect2D,
+  handleTabHalfW
+} from './press-plates.js';
 
 const HOLE_SEGS = 24;
 
@@ -118,9 +122,17 @@ function addSculptedWallRing(mb, innerPoly, outerPoly, zBase, wallH, spoutDipZ, 
 // =========================================================================
 export function buildPowderGuard(params, L) {
   const mb = new ManifoldMeshBuilder();
-  const outerPoly = makeSquarePlatePoly(L);
   const innerR = Math.max(1.2, Math.min(5.0, Math.min(L.guardInnerHalfX, L.guardInnerHalfY) - 1.5));
   const outerR = innerR + 2.8;
+  // Front pour chute: a flange tab extending past the front edge, under
+  // the deepened spout dip. Powder scraped over the dip lands on the
+  // chute instead of the bench, then pours back into the bottle when
+  // the guard is tipped forward.
+  const spoutHalfW = Math.min(16.5, Math.max(4.0, L.guardInnerHalfX - innerR + 0.5));
+  const chuteW = Math.min(2 * spoutHalfW, 2 * handleTabHalfW(L.plateHalfX, L.squareCornerR, 2 * spoutHalfW) + 0.01);
+  const outerPoly = makeEdgeTabbedRect2D(0, 0, L.plateHalfX * 2, L.plateHalfY * 2, L.squareCornerR, [
+    { edge: 'S', len: 12.0, width: chuteW }
+  ]);
   const { inner: wallIn, outer: wallOut } = makePairedRoundedRectLoops(
     L.guardInnerHalfX,
     L.guardInnerHalfY,
@@ -152,9 +164,10 @@ export function buildPowderGuard(params, L) {
   mb.addTriangulatedZ(outerPoly, [wallOut, ...pinHoles], zF, true);
 
   // Sculpted perimeter spill wall rising straight up from wallIn..wallOut with smooth front pour chute!
-  const spoutHalfW = Math.min(16.5, Math.max(4.0, L.guardInnerHalfX - innerR + 0.5));
+  // Dip deepened to 0.8 mm above the flange (was 2.2) so scraped powder
+  // spills over the lip onto the front chute instead of piling against it.
   const frontThreshY = -(L.guardInnerHalfY - Math.min(1.5, innerR * 0.5));
-  addSculptedWallRing(mb, wallIn, wallOut, zF, L.guardWallH, 2.2, spoutHalfW, frontThreshY);
+  addSculptedWallRing(mb, wallIn, wallOut, zF, L.guardWallH, 0.8, spoutHalfW, frontThreshY);
 
   mb.ensureOutwardWinding();
   return mb;
@@ -165,9 +178,15 @@ export function buildPowderGuard(params, L) {
 // =========================================================================
 export function buildAlignmentTray(params, L) {
   const mb = new ManifoldMeshBuilder();
-  const outerPoly = makeSquarePlatePoly(L);
   const innerR = Math.max(1.2, Math.min(5.0, Math.min(L.guardInnerHalfX, L.guardInnerHalfY) - 1.5));
   const outerR = innerR + 2.8;
+  // Front pour chute (flange tab) under the deepened rim dip, so excess
+  // caps roll off the flange instead of scattering onto the bench.
+  const spoutHalfW = Math.min(18.0, Math.max(4.0, L.guardInnerHalfX - innerR + 0.5));
+  const chuteW = Math.min(2 * spoutHalfW, 2 * handleTabHalfW(L.plateHalfX, L.squareCornerR, 2 * spoutHalfW) + 0.01);
+  const outerPoly = makeEdgeTabbedRect2D(0, 0, L.plateHalfX * 2, L.plateHalfY * 2, L.squareCornerR, [
+    { edge: 'S', len: 12.0, width: chuteW }
+  ]);
   const { inner: wallIn, outer: wallOut } = makePairedRoundedRectLoops(
     L.guardInnerHalfX,
     L.guardInnerHalfY,
@@ -213,9 +232,8 @@ export function buildAlignmentTray(params, L) {
   mb.addTriangulatedZ(outerPoly, [wallOut, ...alignHoles], zF, true);
 
   // Sculpted shaker rim wall with smooth front-center excess-capsule pour chute!
-  const spoutHalfW = Math.min(18.0, Math.max(4.0, L.guardInnerHalfX - innerR + 0.5));
   const frontThreshY = -(L.guardInnerHalfY - Math.min(1.5, innerR * 0.5));
-  addSculptedWallRing(mb, wallIn, wallOut, zF, L.trayWallH, 2.0, spoutHalfW, frontThreshY);
+  addSculptedWallRing(mb, wallIn, wallOut, zF, L.trayWallH, 0.8, spoutHalfW, frontThreshY);
 
   mb.ensureOutwardWinding();
   return mb;
@@ -313,9 +331,19 @@ export function buildPowderSpreader(params, L) {
   const spineCR = Math.max(0.9, Math.min(3.2, spineW * 0.25));
   const spinePoly = makeRoundedRect2D(0, spineCY, spineW, spineH - 0.8, spineCR, 6);
 
-  // Optional hang hole (scales down / omits automatically on ultra-narrow 1-col blades)
-  const hangHoleR = spineW >= 14.0 ? 3.2 : (spineW >= 10.5 ? 2.0 : 0);
-  const hangHoles = hangHoleR > 0 ? [makeCircle2D(0, y1 - 8.5, hangHoleR, 24)] : [];
+  // Finger / hang hole — Ø9.2 mm on any spine that can take it (was
+  // Ø6.4 mm, too small to hook with a big fingertip). The hole must stay
+  // fully inside the card: on compact cards the fixed y1−8.5 centre let
+  // the hole poke past the front edge, and the demo sweep then dragged
+  // the notch into the guard's flange annulus (coplanar top faces read
+  // as penetration). Cap the radius to fit H with 1 mm walls, and clamp
+  // the centre inside the card.
+  let hangHoleR = spineW >= 16.0 ? 4.6 : (spineW >= 10.5 ? 2.0 : 0);
+  if (hangHoleR > 0) hangHoleR = Math.min(hangHoleR, Math.max(0, (H - 2.0) * 0.5));
+  const hangHoleCY = hangHoleR > 0
+    ? Math.max(-y1 + hangHoleR + 1.0, Math.min(y1 - 8.5, y1 - hangHoleR - 1.0))
+    : 0;
+  const hangHoles = hangHoleR > 0 ? [makeCircle2D(0, hangHoleCY, hangHoleR, 24)] : [];
 
   // Auto-fitted normal sans-serif label on the ergonomic spine (shortens to size code on compact 2×2 scrapers!)
   const availTextW = spineW - 4.0;
@@ -445,7 +473,10 @@ export function buildTpuFootPad(params, L) {
 // =========================================================================
 export function buildM4ThumbCap(params, L) {
   const mb = new ManifoldMeshBuilder();
-  const outerR = 7.2; // Ø14.4 mm fits cleanly inside Base Ø18.4 mm underside pocket!
+  // Ø17.0 mm (was Ø14.4) for big-finger turning — still fits inside
+  // the Base Ø18.4 mm underside pocket with 0.7 mm/side clearance.
+  // Height unchanged: the pocket ceiling budget depends on thumbCapH.
+  const outerR = 8.5;
   const H = L.thumbCapH;
   const floorT = 1.4;
   const isHex = params.boltHeadType === 'hex';
@@ -480,7 +511,7 @@ export function buildBayonetLockPin(params, L) {
   //   - Z = flat thickness (0 .. 3.4 mm)
   const flatT = 3.4;
   const gripH = 4.6;
-  const gripHalfW = 7.0; // Ø14.0 mm sweep inside Base Ø18.4 mm pocket
+  const gripHalfW = 8.0; // 16.0 mm grip sweep inside Base Ø18.4 mm pocket
   const shankHalfW = 1.95; // 3.9 mm wide × 3.4 mm thick passes smoothly through 8.4×4.0 slot
   const gripSpan = L.wellFloorThick + L.springWellDepth + L.stroke + L.bodyNutFloorT;
   const headH = 2.8;
@@ -527,6 +558,88 @@ export function buildBayonetLockPin(params, L) {
   }
   mb.ensureOutwardWinding();
   return { mesh: mb, gripH, totalLen: y3, flatT };
+}
+
+// =========================================================================
+// 12. TPU CAP GRIPPER (INTERFERENCE-FIT FLIP RETAINER)
+// =========================================================================
+// Drops over the caps protruding from the face-up Cap Plate (pins pass
+// through its alignment holes) and grips every cap with soft-TPU
+// interference holes, so the loaded plate can be lifted and carried by
+// its finger tabs without caps falling out. Remove it before the
+// book-flip onto the Middle Plate — the stepped throat takes over
+// retention from there.
+export function buildCapGripper(params, L) {
+  const mb = new ManifoldMeshBuilder();
+  const T = L.gripperThick;
+  const outerPoly = makeEdgeTabbedRect2D(0, 0, L.plateHalfX * 2, L.plateHalfY * 2, L.squareCornerR, [
+    { edge: 'S', len: L.handleTabLen, width: L.handleTabW },
+    { edge: 'N', len: L.handleTabLen, width: L.handleTabW }
+  ]);
+  const fingerHoles = [
+    makeCircle2D(0, -(L.plateHalfY + L.handleHoleOffset), L.handleHoleR, 24),
+    makeCircle2D(0, L.plateHalfY + L.handleHoleOffset, L.handleHoleR, 24)
+  ];
+
+  const boreHoles = [];
+  const mouthHoles = [];
+  const chamf = 0.45;
+  const zChamf0 = T - chamf;
+  for (let i = 0; i < L.gridCenters.length; i++) {
+    const g = L.gridCenters[i];
+    const bore = makeCircle2D(g.x, g.y, L.gripperHoleR, HOLE_SEGS);
+    const mouth = makeCircle2D(g.x, g.y, L.gripperHoleR + chamf, HOLE_SEGS);
+    boreHoles.push(bore);
+    mouthHoles.push(mouth);
+    mb.addWallLoop(bore, 0, zChamf0, true);
+    addLoftRingWall(mb, bore, mouth, zChamf0, T, true);
+  }
+
+  const alignHoles = L.alignPins.map(p => {
+    const poly = makeCircle2D(p.x, p.y, p.r + params.slideClearance, 24);
+    mb.addWallLoop(poly, 0, T, true);
+    return poly;
+  });
+
+  mb.addWallLoop(outerPoly, 0, T, false);
+  for (const fh of fingerHoles) mb.addWallLoop(fh, 0, T, true);
+  mb.addTriangulatedZ(outerPoly, [...boreHoles, ...alignHoles, ...fingerHoles], 0, false);
+  mb.addTriangulatedZ(outerPoly, [...mouthHoles, ...alignHoles, ...fingerHoles], T, true);
+
+  mb.ensureOutwardWinding();
+  return mb;
+}
+
+// =========================================================================
+// 13. POWDER SCOOP (CUP + HANDLE) FOR RETURNING LOOSE POWDER
+// =========================================================================
+export function buildPowderScoop(params, L) {
+  const mb = new ManifoldMeshBuilder();
+  const cupW = L.scoopCupW, cupD = L.scoopCupD;
+  const cupCY = 4.0; // cup centre; handle tab extends south from the cup edge
+  const wall = 3.0;
+  const outerPoly = makeEdgeTabbedRect2D(0, cupCY, cupW, cupD, 6.0, [
+    { edge: 'S', len: L.scoopHandleLen, width: L.scoopHandleW }
+  ]);
+  const innerPoly = makeRoundedRect2D(0, cupCY, cupW - wall * 2, cupD - wall * 2, 4.0, 6);
+  const fingerHole = makeCircle2D(
+    0,
+    cupCY - cupD * 0.5 - L.scoopHandleLen * 0.78,
+    L.handleHoleR,
+    24
+  );
+
+  mb.addWallLoop(outerPoly, 0, L.scoopDepth, false);
+  mb.addWallLoop(innerPoly, L.scoopFloorT, L.scoopDepth, true);
+  mb.addWallLoop(fingerHole, 0, L.scoopDepth, true);
+  mb.addTriangulatedZ(outerPoly, [fingerHole], 0, false);
+  // Cup floor: just the innerPoly disk at floor level (the wall-thickness
+  // region above the bottom slab is internal solid, no face).
+  mb.addTriangulatedZ(innerPoly, [], L.scoopFloorT, true);
+  mb.addTriangulatedZ(outerPoly, [innerPoly, fingerHole], L.scoopDepth, true);
+
+  mb.ensureOutwardWinding();
+  return mb;
 }
 
 // =========================================================================

@@ -283,8 +283,8 @@ export function buildCapsuleFillerAssemblyGuide(assembly) {
   pushStep({
     id: 'mate-middle-cap',
     phaseId: 'plates',
-    title: 'Align Stepped Middle Plate & Book-Flip Cap Plate',
-    summary: 'Verify the book-flip Poka-Yoke pins lock Middle Plate and Cap Plate concentrically onto Body Plate.',
+    title: 'Fit Retainer on Cap Plate & Book-Flip Both Together',
+    summary: 'Verify the retainer traps the caps on the Cap Plate, then the book-flip Poka-Yoke pins lock the pair concentrically onto Body Plate.',
     subassemblyLabel: `Full ${L.gridLabel} Locking Stack`,
     activeIds: ['middle_plate', 'cap_plate'],
     stages: [
@@ -298,21 +298,21 @@ export function buildCapsuleFillerAssemblyGuide(assembly) {
       text: 'Load caps into face-up Cap Plate -> place Middle Plate ("CAP UP" facing down onto Cap Plate) -> flip BOTH together left-to-right like closing a book onto the filled Body Plate! The 45° internal throat catches every cap so zero fall out!'
     },
     instructions: [
-      { text: 'Place 03_middle_plate with "CAP UP" facing the Cap Plate (narrow throats toward the Body Plate).', partIds: ['middle_plate'] },
-      { text: 'Book-flip 04_cap_plate left-to-right onto the stack — all 4 asymmetric pins (Front Ø7.2 / Rear Ø5.8) click cleanly into their mating sockets.', partIds: ['cap_plate'] },
+      { text: `Place 03_middle_plate Cap-facing side DOWN onto the loaded Cap Plate — flares seat over the caps, throats Ø${L.midThroatDia.toFixed(2)} mm trap them (bodies Ø${L.bodyOD.toFixed(2)} mm slip through, caps Ø${L.capOD.toFixed(2)} mm cannot).`, partIds: ['middle_plate'] },
+      { text: 'Book-flip 04_cap_plate + 03_middle_plate left-to-right as one unit onto the filled Body Plate — all 4 asymmetric pins (Front Ø7.2 / Rear Ø5.8) click cleanly into their mating sockets.', partIds: ['cap_plate', 'middle_plate'] },
       { text: `Press straight down evenly with both palms until the Body Plate bottoms solidly onto the Base Plate (${L.stroke.toFixed(1)} mm stroke) — all ${L.capsuleCount} capsules click locked simultaneously!` }
     ],
     verify: `Try dragging the "Press / Lock Preview" slider to 100% with Sample Capsules ON to watch all ${L.capsuleCount} capsules lock cleanly!`
   });
 
   // Step 6: Bench Tools, Filling Workflow & Rapid Cleaning
-  const toolIds = existing(byId, ['alignment_tray', 'powder_guard', 'tamper_tool', 'powder_spreader']);
+  const toolIds = existing(byId, ['alignment_tray', 'powder_guard', 'tamper_tool', 'powder_spreader', 'cap_gripper', 'powder_scoop']);
   if (toolIds.length > 0) {
     pushStep({
       id: 'bench-tools-workflow',
       phaseId: 'tools',
       title: 'Stage Bench Tools — Fill, Tamp, Lock & Quick-Clean',
-      summary: `Alignment Loader Tray, Anti-Spill Powder Guard, ${L.gridLabel} Monolithic Tamper, and Spreader Card complete the kit.`,
+      summary: `Alignment Loader Tray, Anti-Spill Powder Guard, ${L.gridLabel} Monolithic Tamper, Spreader Card, TPU Cap Gripper and Powder Scoop complete the kit.`,
       subassemblyLabel: `Complete ${L.gridLabel} Capsule Filling Station`,
       activeIds: toolIds,
       stages: [
@@ -322,7 +322,8 @@ export function buildCapsuleFillerAssemblyGuide(assembly) {
       cameraFocus: 'all',
       instructions: [
         { text: `CAPS & BODIES: Drop 06_alignment_tray onto Cap Plate (load ${L.capsuleCount} caps, pour excess out front chute), then move it straight onto Body Plate (identical diagonal pins!) to load ${L.capsuleCount} bodies.`, partIds: ['alignment_tray'] },
-        { text: 'FILL & TAMP: Drop 05_powder_guard onto Body Plate’s pins, sweep powder with 08_powder_spreader, compress evenly with 07_tamper_tool, re-scrape, and pour leftover powder back into your jar via the front spout!', partIds: ['powder_guard', 'powder_spreader', 'tamper_tool'] },
+        { text: 'FILL & TAMP: Drop 05_powder_guard onto Body Plate’s pins, sweep powder with 08_powder_spreader, compress evenly with 07_tamper_tool, re-scrape, and return leftover powder via the front chute — tip the guard forward or scoop it with 13_powder_scoop!', partIds: ['powder_guard', 'powder_spreader', 'tamper_tool', 'powder_scoop'] },
+        { text: `FLIP SAFELY: Drop 03_middle_plate Cap-facing side DOWN over the loaded Cap Plate — its Ø${L.midThroatDia.toFixed(2)} mm throats trap every cap (wider than bodies Ø${L.bodyOD.toFixed(2)} mm, narrower than caps Ø${L.capOD.toFixed(2)} mm) — then book-flip the pair together onto the Body Plate.`, partIds: ['middle_plate'] },
         { text: `EJECT & WASH: Lock caps with one firm downward press, lift Cap Plate & Middle Plate to pour out ${L.capsuleCount} finished capsules, then hand-unscrew the 4 corner caps/pins and rinse every open piece spotless!` }
       ],
       verify: `All ${L.capsuleCount} capsules locked evenly, zero spilled powder, and 10-second tool-free teardown for washing!`

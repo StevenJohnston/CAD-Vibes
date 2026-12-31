@@ -17,6 +17,8 @@ import {
   buildAlignmentTray,
   buildTamperTool,
   buildPowderSpreader,
+  buildCapGripper,
+  buildPowderScoop,
   buildTpuSpring,
   buildTpuFootPad,
   buildM4ThumbCap,
@@ -42,6 +44,8 @@ const COLORS = {
   tpuFoot: 0xea580c,        // Dark Orange TPU 95A
   thumbCap: 0xf59e0b,       // Amber PETG
   bayonetPin: 0xf59e0b,     // Amber PETG
+  capGripper: 0xfb923c,     // Light-orange TPU (flexible — reads as soft)
+  powderScoop: 0xd6d3d1,    // Light gray PETG
   steelHardware: 0xcbd5e1
 };
 
@@ -548,11 +552,13 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
     meta: { material: 'PETG', filament: 'Bambu PETG' }
   }));
 
-  // 5. Stepped Cap-Retention Middle Plate (03)
+  // 5. Cap-Retainer Plate (03) — drops onto the loaded Cap Plate before
+  //    the book-flip; its throats (Ø between body OD and cap OD) trap
+  //    every cap while bodies slip through on the press.
   const midMesh = buildMiddlePlate(params, L);
   parts.push(createPart({
     id: 'middle_plate',
-    name: `03 · Stepped Middle Plate ${L.gridLabel} (Size ${L.cap.code})`,
+    name: `03 · Cap Retainer Plate ${L.gridLabel} (Size ${L.cap.code})`,
     category: 'plates',
     filename: `03_middle_plate_${gridSlug}_size_${L.cap.code}.stl`,
     mesh: midMesh,
@@ -563,7 +569,7 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
     cutawayGroup: true,
     assemblyTransform: { position: [0, 0, zLift + L.zMidBot], rotation: [0, 0, 0] },
     explodedOffset: [0, 0, 88],
-    printOrientationNote: 'UNFILLED Bambu PETG (or PLA Tough+). Print Body-side DOWN on Z=0 ("CAP UP" text facing up!), ZERO supports (45° internal cap-catch funnel flares cleanly upward!). 0.16 mm layers recommended for razor-sharp stepped throats.',
+    printOrientationNote: `UNFILLED Bambu PETG (or PLA Tough+). Print throat-side DOWN on Z=0 ("RETAINER" text facing up), ZERO supports (45° cap-catch funnels flare cleanly upward!). 0.16 mm layers recommended for razor-sharp stepped throats. USE: flip the Cap-facing side DOWN onto the loaded Cap Plate — throats Ø${L.midThroatDia.toFixed(2)} mm trap caps (Ø${L.capOD.toFixed(2)} mm) while bodies (Ø${L.bodyOD.toFixed(2)} mm) slip through — then book-flip the pair together onto the Body Plate.`,
     meta: { material: 'PETG', filament: 'Bambu PETG' }
   }));
 
@@ -582,7 +588,7 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
     cutawayGroup: true,
     assemblyTransform: { position: [0, 0, zLift + L.zCapOuterTop], rotation: [0, Math.PI, 0] },
     explodedOffset: [0, 0, 134],
-    printOrientationNote: `UNFILLED Bambu PETG (or PLA Tough+). Print flat solid-back DOWN on Z=0 with all ${L.capsuleCount} cap pockets and 2 keyed alignment pins rising straight up, ZERO supports.${params.includeTopInstructions ? ' Engraved operating instructions print cleanly bridged on the Z=0 face (0.50 mm deep) and read upright when assembled!' : ''} 0.16–0.20 mm layers, 3 walls.`,
+    printOrientationNote: `UNFILLED Bambu PETG (or PLA Tough+). Print flat solid-back DOWN on Z=0 with all ${L.capsuleCount} cap pockets (deepened to 68% of cap length) and 2 keyed alignment pins rising straight up, ZERO supports. N/S finger tabs print with the solid back and become the topmost press/pull handles when flipped.${params.includeTopInstructions ? ' Engraved operating instructions print cleanly bridged on the Z=0 face (0.50 mm deep) and read upright when assembled!' : ''} 0.16–0.20 mm layers, 3 walls.`,
     meta: { material: 'PETG', filament: 'Bambu PETG' }
   }));
 
@@ -705,7 +711,7 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
       metalness: 0.06,
       assemblyTransform: { position: [sideToolX, 0, 0], rotation: [0, 0, 0] },
       explodedOffset: [26, 0, 34],
-      printOrientationNote: 'UNFILLED Bambu PETG (or PLA Tough+). Print flat bottom-down on Z=0, ZERO supports. Locks onto the Body Plate’s 2 diagonal pins so it never slides during scraping; tilt forward to pour leftover powder cleanly through the front spout!',
+      printOrientationNote: 'UNFILLED Bambu PETG (or PLA Tough+). Print flat bottom-down on Z=0, ZERO supports. Locks onto the Body Plate’s 2 diagonal pins so it never slides during scraping; scrape powder over the deepened front dip onto the front chute, then tip forward to pour it back into the bottle (or scoop it with 13_powder_scoop)!',
       meta: { material: 'PETG', filament: 'Bambu PETG' }
     }));
   }
@@ -764,7 +770,55 @@ export function buildCapsuleFillerAssembly(rawParams = {}) {
       metalness: 0.08,
       assemblyTransform: { position: [0, spreaderY, 0], rotation: [0, 0, 0] },
       explodedOffset: [0, -24, 18],
-      printOrientationNote: `UNFILLED Bambu PETG (or PLA Tough+). Print flat on Z=0, ZERO supports, 100% infill or 4 walls. Sized to sweep the entire ${L.gridLabel} Powder Guard chamber cleanly in 1–2 passes.`,
+      printOrientationNote: `UNFILLED Bambu PETG (or PLA Tough+). Print flat on Z=0, ZERO supports, 100% infill or 4 walls. Sized to sweep the entire ${L.gridLabel} Powder Guard chamber cleanly in 1–2 passes. The Ø9.2 mm spine hole hooks a big fingertip for two-handed sweeps.`,
+      meta: { material: 'PETG', filament: 'Bambu PETG' }
+    }));
+  }
+
+  // 9. TPU Cap Gripper (12) — NW bench staging (tray is west, tamper north).
+  // Stage from the mesh's actual south extent: the N/S tabs reach
+  // plateHalfY + handleTabLen south, so the staging centre must keep
+  // the gripper's south edge 24 mm north of the tray's north edge.
+  if (params.includeCapGripper) {
+    const gripperMesh = buildCapGripper(params, L);
+    const gripperStageY = L.plateHalfY + 24.0 - gripperMesh.getBounds().minY;
+    parts.push(createPart({
+      id: 'cap_gripper',
+      name: `12 · TPU Cap Gripper ${L.gridLabel} (Size ${L.cap.code})`,
+      category: 'tools',
+      filename: `12_cap_gripper_${gridSlug}_size_${L.cap.code}.stl`,
+      mesh: gripperMesh,
+      qty: 1,
+      color: COLORS.capGripper,
+      roughness: 0.68,
+      metalness: 0.0,
+      assemblyTransform: { position: [-sideToolX, gripperStageY, 0], rotation: [0, 0, 0] },
+      explodedOffset: [-26, 26, 20],
+      printOrientationNote: `Bambu TPU 95A / 95A HF (FLEXIBLE — do not use PETG). Print flat on Z=0, ZERO supports, 0.20 mm layers, 3 walls, 100% infill, slow 25–35 mm/s. Holes are a deliberate Ø${L.gripperHoleDia.toFixed(2)} mm interference fit on Ø${L.capOD.toFixed(2)} mm caps: drop it over the loaded Cap Plate's protruding caps, then lift by the finger tabs. Remove before the book-flip onto the Middle Plate.`,
+      meta: { material: 'TPU', filament: 'Bambu TPU 95A' }
+    }));
+  }
+
+  // 10. Powder Scoop (13) — NE bench staging (gripper is NW, tamper north-centre).
+  // Stage from the mesh's actual south extent: the 55 mm handle reaches
+  // ~69 mm south of the cup centre, so a plateHalfY*2+24 centre let the
+  // handle overlap the guard staged at the same X on small plates.
+  if (params.includePowderScoop) {
+    const scoopMesh = buildPowderScoop(params, L);
+    const scoopStageY = L.plateHalfY + 24.0 - scoopMesh.getBounds().minY;
+    parts.push(createPart({
+      id: 'powder_scoop',
+      name: `13 · Powder Scoop ${L.gridLabel} (Size ${L.cap.code})`,
+      category: 'tools',
+      filename: `13_powder_scoop_${gridSlug}_size_${L.cap.code}.stl`,
+      mesh: scoopMesh,
+      qty: 1,
+      color: COLORS.powderScoop,
+      roughness: 0.34,
+      metalness: 0.06,
+      assemblyTransform: { position: [sideToolX, scoopStageY, 0], rotation: [0, 0, 0] },
+      explodedOffset: [26, 26, 20],
+      printOrientationNote: `UNFILLED Bambu PETG (or PLA Tough+). Print flat cup-bottom DOWN on Z=0, ZERO supports, 3 walls, 20% gyroid infill. Scoop loose powder off the guard chute / deck and pour it back into any bottle mouth — the Ø11.2 mm handle hole takes a big fingertip.`,
       meta: { material: 'PETG', filament: 'Bambu PETG' }
     }));
   }

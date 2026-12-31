@@ -253,6 +253,138 @@ export function makeSquarePlatePoly(L) {
   return makeRoundedRect2D(0, 0, L.plateHalfX * 2, L.plateHalfY * 2, L.squareCornerR, 8);
 }
 
+/**
+ * Rounded-rectangle outline with finger / pour tabs protruding from the
+ * N (+Y) and/or S (−Y) edges, traced CCW starting on the front edge.
+ * A tab is a straight-sided protrusion with chamfered end corners, so
+ * the single-shell outline triangulates cleanly and the tab is part of
+ * the plate — no overlapping solids, no fasteners. Tab half-width is
+ * clamped inside the corner arcs.
+ *   tabs: [{ edge: 'N' | 'S', len, width, endChamfer? }]
+ */
+export function makeEdgeTabbedRect2D(cx, cy, width, height, cornerR, tabs = []) {
+  const hw = width * 0.5, hh = height * 0.5;
+  const r = Math.max(0, Math.min(cornerR, hw - 0.05, hh - 0.05));
+  // Must match makeRoundedRect2D(..., 8) used by the plain plate
+  // outlines — different corner sampling leaves the two layers' wall
+  // edges unshared at zFloor.
+  const segs = 8;
+  const tabFor = (edge) => {
+    const t = (tabs || []).find(t => t && t.edge === edge);
+    if (!t || !(t.len > 0) || !(t.width > 0)) return null;
+    const halfW = Math.min(t.width * 0.5, Math.max(1.0, hw - r - 1.5));
+    return { len: t.len, halfW, chamfer: Math.min(t.endChamfer ?? 3.0, halfW - 0.5, t.len * 0.4) };
+  };
+  const pts = [];
+  const push = (x, y) => pts.push({ x: cx + x, y: cy + y });
+  const arc = (ccx, ccy, a0, a1) => {
+    for (let i = 1; i <= segs; i++) {
+      const a = a0 + (i / segs) * (a1 - a0);
+      push(ccx + Math.cos(a) * r, ccy + Math.sin(a) * r);
+    }
+  };
+  // Front edge, west -> east (interior on the left: CCW).
+  push(-hw + r, -hh);
+  const sTab = tabFor('S');
+  if (sTab) {
+    const { len, halfW, chamfer } = sTab;
+    push(-halfW, -hh);
+    push(-halfW, -hh - len + chamfer);
+    push(-halfW + chamfer, -hh - len);
+    push(halfW - chamfer, -hh - len);
+    push(halfW, -hh - len + chamfer);
+    push(halfW, -hh);
+  }
+  push(hw - r, -hh);
+  arc(hw - r, -hh + r, -Math.PI * 0.5, 0);          // front-right corner
+  push(hw, hh - r);
+  arc(hw - r, hh - r, 0, Math.PI * 0.5);             // rear-right corner
+  // Back edge, east -> west.
+  const nTab = tabFor('N');
+  if (nTab) {
+    const { len, halfW, chamfer } = nTab;
+    push(halfW, hh);
+    push(halfW, hh + len - chamfer);
+    push(halfW - chamfer, hh + len);
+    push(-halfW + chamfer, hh + len);
+    push(-halfW, hh + len - chamfer);
+    push(-halfW, hh);
+  }
+  push(-hw + r, hh);
+  arc(-hw + r, hh - r, Math.PI * 0.5, Math.PI);      // rear-left corner
+  push(-hw, -hh + r);
+  arc(-hw + r, -hh + r, Math.PI, Math.PI * 1.5);     // front-left corner
+  // The final arc lands back on the start point — drop the duplicate
+  // or earcut / the wall loop see a zero-length closing edge.
+  if (pts.length > 1 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) < 1e-9) {
+    pts.pop();
+  }
+  return ensureCCW2D(pts);
+}
+
+/** Finger-hole circles for the N/S handle tabs of a plate whose tab
+ *  roots sit at ±halfY (Ø L.handleHoleR, centred L.handleHoleOffset out). */
+export function handleFingerHoles(L, halfY) {
+  return [-1, 1].map(s => makeCircle2D(0, s * (halfY + L.handleHoleOffset), L.handleHoleR, 24));
+}
+
+/**
+ * The two tab-top faces (at the back-layer top) for a two-layer plate
+ * whose tabbed bottom outline differs from its plain top outline only
+ * in the N/S protrusions. Emitted as separate simple polygons instead
+ * of one hole-in-polygon transition — the shared front/back edges are
+ * collinear, which breaks earcut's T-junction repair.
+ */
+export function handleTabHalfW(halfX, cornerR, tabW) {
+  return Math.min(tabW * 0.5, Math.max(1.0, halfX - cornerR - 1.5));
+}
+
+export function makeHandleTabTopPolys(halfX, halfY, cornerR, tabLen, tabW) {
+  const halfW = handleTabHalfW(halfX, cornerR, tabW);
+  const chamfer = Math.min(3.0, halfW - 0.5, tabLen * 0.4);
+  const south = [
+    { x: -halfW, y: -halfY },
+    { x: halfW, y: -halfY },
+    { x: halfW, y: -halfY - tabLen + chamfer },
+    { x: halfW - chamfer, y: -halfY - tabLen },
+    { x: -halfW + chamfer, y: -halfY - tabLen },
+    { x: -halfW, y: -halfY - tabLen + chamfer }
+  ];
+  const north = [
+    { x: -halfW, y: halfY },
+    { x: -halfW, y: halfY + tabLen - chamfer },
+    { x: -halfW + chamfer, y: halfY + tabLen },
+    { x: halfW - chamfer, y: halfY + tabLen },
+    { x: halfW, y: halfY + tabLen - chamfer },
+    { x: halfW, y: halfY }
+  ];
+  return [ensureCCW2D(south), ensureCCW2D(north)];
+}
+
+/**
+ * Inserts the tab-root points (±halfW, ±hh) into a rounded-rect outline's
+ * front/back straight edges, so a wall loop and a cap triangulation built
+ * from the same split outline share vertices with the tab-top faces.
+ */
+export function splitPlateEdgesForTabs(poly, halfW) {
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    out.push(a);
+    if (Math.abs(a.y - b.y) < 1e-9 && Math.abs(Math.abs(a.y) - Math.abs(b.y)) < 1e-9) {
+      const isFront = a.y < 0;
+      const pts = isFront
+        ? [{ x: -halfW, y: a.y }, { x: halfW, y: a.y }]
+        : [{ x: halfW, y: a.y }, { x: -halfW, y: a.y }];
+      for (const p of pts) {
+        const between = isFront ? (p.x > a.x && p.x < b.x) : (p.x < a.x && p.x > b.x);
+        if (between && !out.some(q => Math.hypot(q.x - p.x, q.y - p.y) < 1e-9)) out.push(p);
+      }
+    }
+  }
+  return ensureCCW2D(out);
+}
+
 // =========================================================================
 // 01. SPRING-PRESS BASE PLATE
 // =========================================================================
@@ -347,7 +479,15 @@ export function buildBasePlate(params, L) {
 // =========================================================================
 export function buildBodyPlate(params, L) {
   const mb = new ManifoldMeshBuilder();
-  const outerPoly = makeWingedPlatePoly(L);
+  // N/S finger tabs (full thickness) so the floating plate lifts off
+  // its guide columns by hooking fingers through the Ø11.2 mm holes,
+  // instead of pinching a 10 mm edge — they hang clear beyond the Base
+  // Plate (same plateHalfY) at every press position.
+  const outerPoly = makeEdgeTabbedRect2D(0, 0, L.wingOuterX * 2, L.plateHalfY * 2, L.wingCornerR, [
+    { edge: 'S', len: L.handleTabLen, width: L.handleTabW },
+    { edge: 'N', len: L.handleTabLen, width: L.handleTabW }
+  ]);
+  const fingerHoles = handleFingerHoles(L, L.plateHalfY);
   const isZeroHw = params.fastenerMode === 'zero-hardware';
 
   const T = L.bodyPlateThick;
@@ -442,15 +582,16 @@ export function buildBodyPlate(params, L) {
 
   // Outer perimeter wall + bottom & top caps
   mb.addWallLoop(outerPoly, 0, T, false);
+  for (const fh of fingerHoles) mb.addWallLoop(fh, 0, T, true);
   mb.addTriangulatedZ(
     outerPoly,
-    [...bodyBotLoops, ...guideBorePolys, ...socketPolys, ...wingBotHoles],
+    [...bodyBotLoops, ...guideBorePolys, ...socketPolys, ...wingBotHoles, ...fingerHoles],
     0,
     false
   );
   mb.addTriangulatedZ(
     outerPoly,
-    [...bodyTopLoops, ...guideBorePolys, ...socketPolys, ...wingTopHoles, ...bodyPinBaseHoles, ...textOuters],
+    [...bodyTopLoops, ...guideBorePolys, ...socketPolys, ...wingTopHoles, ...bodyPinBaseHoles, ...textOuters, ...fingerHoles],
     T,
     true
   );
@@ -469,11 +610,23 @@ export function buildBodyPlate(params, L) {
 }
 
 // =========================================================================
-// 03. STEPPED CAP-RETENTION MIDDLE PLATE
+// 03. CAP-RETAINER PLATE (stepped cap-catch / body-pass holes)
+//     Drops onto the loaded Cap Plate (Cap-facing side down) BEFORE the
+//     book-flip, trapping every cap in its 45° flare while the narrow
+//     throat (Ø between body OD and cap OD) faces the Body Plate. The
+//     Cap + Retainer pair flips over as one unit; on the press, bodies
+//     slip through the throats and the caps engage them.
 // =========================================================================
 export function buildMiddlePlate(params, L) {
   const mb = new ManifoldMeshBuilder();
-  const outerPoly = makeSquarePlatePoly(L);
+  // N/S finger tabs so the Retainer lifts off the Body Plate by
+  // finger holes instead of an edge pinch (tabs hang clear beyond the
+  // Body/Base plates, which share plateHalfY).
+  const outerPoly = makeEdgeTabbedRect2D(0, 0, L.plateHalfX * 2, L.plateHalfY * 2, L.squareCornerR, [
+    { edge: 'S', len: L.handleTabLen, width: L.handleTabW },
+    { edge: 'N', len: L.handleTabLen, width: L.handleTabW }
+  ]);
+  const fingerHoles = handleFingerHoles(L, L.plateHalfY);
 
   const T = L.midPlateThick;
   const zFlare0 = L.midThroatLand;
@@ -481,8 +634,10 @@ export function buildMiddlePlate(params, L) {
   const topChamf = Math.min(0.38, (T - zFlare1) * 0.35);
   const zChamf0 = T - topChamf;
 
-  // 100 stepped holes: narrow throat at Z=0 -> 45° outward flare -> wide cap bore -> top chamfer
-  // Prints Body-side DOWN on Z=0 with 100% zero supports!
+  // 100 stepped holes: narrow body-pass throat at Z=0 -> 45° outward
+  // flare -> wide cap bore -> top chamfer. Prints throat-side DOWN on
+  // Z=0 with 100% zero supports; flip Cap-facing side DOWN onto the
+  // loaded Cap Plate before the book-flip.
   const botHoles = [];
   const topHoles = [];
   for (let i = 0; i < L.gridCenters.length; i++) {
@@ -506,16 +661,19 @@ export function buildMiddlePlate(params, L) {
     return poly;
   });
 
-  // Engraved orientation label on Cap-facing top face so user NEVER flips it upside down!
-  const labelText = `CAP UP ${L.cap.stencil}`;
+  // Engraved orientation label on the throat-side top face — visible
+  // once the Retainer sits on the Cap Plate, so the user can confirm
+  // the flare is down on the caps and the throats face the bodies.
+  const labelText = `RETAINER ${L.cap.stencil}`;
   const labelY = -L.plateHalfY + 4.4;
   const maxLabelW = Math.max(12.0, 2 * (L.alignX - L.alignPinLargeR - 2.2));
   const textShapes = buildFittedLabelShapes(labelText, 0, labelY, maxLabelW, 2.2, 3.4, 0.54, 0.42);
   const textOuters = textShapes.map(s => s.outer);
 
   mb.addWallLoop(outerPoly, 0, T, false);
-  mb.addTriangulatedZ(outerPoly, [...botHoles, ...alignHoles], 0, false);
-  mb.addTriangulatedZ(outerPoly, [...topHoles, ...alignHoles, ...textOuters], T, true);
+  for (const fh of fingerHoles) mb.addWallLoop(fh, 0, T, true);
+  mb.addTriangulatedZ(outerPoly, [...botHoles, ...alignHoles, ...fingerHoles], 0, false);
+  mb.addTriangulatedZ(outerPoly, [...topHoles, ...alignHoles, ...textOuters, ...fingerHoles], T, true);
   addEngravedNormalText(mb, textShapes, T, 0.55, true);
 
   mb.ensureOutwardWinding();
@@ -527,7 +685,17 @@ export function buildMiddlePlate(params, L) {
 // =========================================================================
 export function buildCapPlate(params, L) {
   const mb = new ManifoldMeshBuilder();
+  // Finger tabs live ONLY on the solid back layer (Z 0..zFloor): when
+  // the plate is book-flipped they become the topmost handles, and when
+  // face-up on the bench they lie flat and stabilise the plate. The
+  // pocket layer keeps the plain square outline so pins / sockets /
+  // pockets are untouched.
   const outerPoly = makeSquarePlatePoly(L);
+  const outerBot = makeEdgeTabbedRect2D(0, 0, L.plateHalfX * 2, L.plateHalfY * 2, L.squareCornerR, [
+    { edge: 'S', len: L.handleTabLen, width: L.handleTabW },
+    { edge: 'N', len: L.handleTabLen, width: L.handleTabW }
+  ]);
+  const fingerHoles = handleFingerHoles(L, L.plateHalfY);
 
   const T = L.capPlateThick;
   const zFloor = L.capBackThick;
@@ -587,13 +755,23 @@ export function buildCapPlate(params, L) {
     : [];
   const backInstructionOuters = backInstructionShapes.map(s => s.outer);
 
-  mb.addWallLoop(outerPoly, 0, T, false);
-  mb.addTriangulatedZ(outerPoly, [...socketHoles, ...backInstructionOuters], 0, false);
+  // Two-layer back: tabbed back layer (0..zFloor) + plain pocket layer
+  // (zFloor..T), joined by the two tab-top faces at zFloor. The pocket
+  // layer uses a tab-root-split outline so its wall/cap share vertices
+  // with those faces (no T-junctions on the shared front/back edges).
+  const outerTopSplit = splitPlateEdgesForTabs(outerPoly, handleTabHalfW(L.plateHalfX, L.squareCornerR, L.handleTabW));
+  mb.addWallLoop(outerBot, 0, zFloor, false);
+  mb.addWallLoop(outerTopSplit, zFloor, T, false);
+  for (const fh of fingerHoles) mb.addWallLoop(fh, 0, zFloor, true);
+  const tabTops = makeHandleTabTopPolys(L.plateHalfX, L.plateHalfY, L.squareCornerR, L.handleTabLen, L.handleTabW);
+  // fingerHoles order is [south, north] — same as tabTops.
+  tabTops.forEach((tabTop, ti) => mb.addTriangulatedZ(tabTop, [fingerHoles[ti]], zFloor, true));
+  mb.addTriangulatedZ(outerBot, [...socketHoles, ...backInstructionOuters, ...fingerHoles], 0, false);
   if (backInstructionShapes.length > 0) {
     addEngravedNormalText(mb, backInstructionShapes, 0, 0.50, false);
   }
   mb.addTriangulatedZ(
-    outerPoly,
+    outerTopSplit,
     [...pocketMouthHoles, ...socketHoles, ...capPinBaseHoles, ...textOuters],
     T,
     true
@@ -633,8 +811,8 @@ function buildTopPlateInstructionShapes(L) {
       '1. TRAY ON CAP - LOAD CAPS',
       '2. TRAY ON BODY - LOAD BODIES',
       '3. GUARD ON BODY - FILL + TAMP',
-      '4. MID CAP-UP FACE DOWN ON CAP',
-      '5. BOOK-FLIP BOTH ONTO BODY',
+      '4. RETAINER FACE DOWN ON CAP PLATE',
+      '5. BOOK-FLIP BOTH TOGETHER ON BODY',
       '6. PRESS DOWN FLAT TO LOCK',
       '7. LIFT TOP PLATES TO EJECT'
     ];
@@ -644,8 +822,8 @@ function buildTopPlateInstructionShapes(L) {
       '1. LOAD CAPS IN CAP',
       '2. LOAD BODIES IN BODY',
       '3. FILL + TAMP BODIES',
-      '4. MID CAP-UP TO CAP',
-      '5. FLIP BOTH ON BODY',
+      '4. RETAINER ON CAP PLATE',
+      '5. FLIP BOTH TOGETHER',
       '6. PRESS FLAT + LIFT'
     ];
   } else {
@@ -654,8 +832,8 @@ function buildTopPlateInstructionShapes(L) {
       '1. LOAD CAPS',
       '2. LOAD BODIES',
       '3. FILL + TAMP',
-      '4. MID TO CAP',
-      '5. FLIP TO BODY',
+      '4. RETAINER ON CAP',
+      '5. FLIP BOTH TO BODY',
       '6. PRESS + LIFT'
     ];
   }

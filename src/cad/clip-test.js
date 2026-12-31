@@ -73,7 +73,7 @@ const axisMat = (axis, angle) => (axis === 'x' ? rotX(angle) : axis === 'z' ? ro
 
 function easeInOutCubic(t) {
   const u = clamp01(t);
-  return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 + 2 * u, 3) * 0.5;
+  return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) * 0.5;
 }
 
 /** Halton radical inverse — deterministic low-discrepancy sampling. */
@@ -108,7 +108,7 @@ export function resolveGuidePose(part, clip, progress) {
   const t0 = clip.t0 ?? 0, t1 = clip.t1 ?? 1;
   const span = Math.max(0.001, t1 - t0);
   const localU = progress <= t0 ? 0 : progress >= t1 ? 1 : (progress - t0) / span;
-  const [dx, dy, dz] = evalWaypointPath(clip.waypoints, localU);
+  const [dx, dy, dz] = evalWaypointPath(clip.waypoints, localU, clip.segFractions);
   let pivot = basePivot;
   if (clip.spin && part.bounds) {
     pivot = [

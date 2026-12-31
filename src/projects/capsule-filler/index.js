@@ -70,6 +70,8 @@ export const capsuleFillerProject = {
     alignment_tray: ['includeAlignmentTray'],
     tamper_tool: ['includeTamper'],
     powder_spreader: ['includeSpreader'],
+    cap_gripper: ['includeCapGripper', 'capClearance'],
+    powder_scoop: ['includePowderScoop'],
     gauge_capsule_matrix: ['gaugePreset', 'gaugeTolMin', 'gaugeTolStep', 'gaugeStepCount', 'gaugeIncludeMiddleTest', 'capsuleSize'],
     gauge_hardware_slide: ['slideClearance', 'boltClearance', 'fastenerMode', 'boltHeadType']
   },
@@ -176,7 +178,9 @@ export const capsuleFillerProject = {
         { key: 'includePowderGuard', label: 'Powder Guard + Spout' },
         { key: 'includeTamper', label: 'Matched Powder Tamper' },
         { key: 'includeSpreader', label: 'Powder Spreader Card' },
-        { key: 'includeTpuFeet', label: '4× Bambu TPU Non-Slip Corner Feet', spanFull: true, highlight: 'emerald' }
+        { key: 'includeTpuFeet', label: '4× Bambu TPU Non-Slip Corner Feet', spanFull: true, highlight: 'emerald' },
+        { key: 'includeCapGripper', label: 'TPU Cap Gripper (Safe Flipping)', spanFull: true, highlight: 'emerald' },
+        { key: 'includePowderScoop', label: 'Powder Scoop (Return Excess Powder)', spanFull: true, highlight: 'emerald' }
       ]
     }
   ],
