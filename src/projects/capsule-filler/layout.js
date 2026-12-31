@@ -105,7 +105,10 @@ export function computeFillerLayout(params) {
   // =========================================================================
   // Base Plate corner spring wells keep the hollow TPU bellows tall enough to stay in
   // its elastic bending range (~42–48% max compression, zero coil bind!).
-  const springWellDepth = round2(Math.max(8.0, Math.ceil((stroke * 1.15) * 2) / 2));
+  // 1.08× stroke keeps max bellows compression at ~52% (was 1.15× / 51%);
+  // the well is the spring's fully-compressed height, so shallowing it
+  // thins the Base Plate directly.
+  const springWellDepth = round2(Math.max(7.5, Math.ceil((stroke * 1.08) * 2) / 2));
   const springPreload = 2.0;
   const springFreeH = round2(springWellDepth + stroke + springPreload);
   const springRestH = round2(springWellDepth + stroke);
@@ -118,9 +121,11 @@ export function computeFillerLayout(params) {
   const springCompPct = Math.round(((springFreeH - springCompH) / springFreeH) * 100);
 
   // Fastener / Thumb-Cap / Bayonet vertical budget underneath the spring well floor
-  const wellFloorThick = 3.2;
+  const wellFloorThick = 2.4; // floor under the spring well (Ø4.44 bolt bore); 12 layers @ 0.20 mm
   const thumbCapH = params.fastenerMode === 'm4-bolts' ? 5.2 : 5.0;
-  const boltTravelClear = 1.6; // stays ≥1.6 mm above tabletop at 100% press stroke
+  // Thumb-cap bottom at 100% press stroke sits boltTravelClear − 0.4 mm
+  // above Z=0 (0.8 mm bare, 2.6 mm on the 1.8 mm TPU feet).
+  const boltTravelClear = 1.2;
   const undersideTravelH = round2(stroke + thumbCapH + boltTravelClear);
   const zWellFloor = round2(undersideTravelH + wellFloorThick);
   const baseTopZ = round2(zWellFloor + springWellDepth);
