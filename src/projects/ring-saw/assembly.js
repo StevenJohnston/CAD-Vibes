@@ -2487,7 +2487,7 @@ export function computeSawKinematics(rawParams) {
   const idlerNylocHRef = idlerBoltDia >= 7.5 ? 8.0 : (idlerBoltDia >= 6.5 ? 7.0 : (idlerBoltDia >= 5.5 ? 6.0 : (idlerBoltDia >= 3.5 ? 5.0 : 4.0)));
   const doubleShearLenRef = Math.ceil(((axleHeadSeatX - axleNutSeatX) + idlerNylocHRef + 1.5) / 5) * 5;
   const xBoltTipMin = axleHeadSeatX - doubleShearLenRef;
-  const shroudSideWallT = 2.0; // -X sidewall panel only (06 Layer 0); belt-chamber wallT stays 2.6
+  const shroudSideWallT = 1.0; // -X sidewall panel only (06 Layer 0); belt-chamber wallT stays 2.6
   const shroudWallT = 2.6;
   const shroudInnerLeftX = Math.min(leftBridgeOuterX - 3.5, xBoltTipMin - 0.65);
   const shroudOuterLeftX = shroudInnerLeftX - shroudSideWallT;

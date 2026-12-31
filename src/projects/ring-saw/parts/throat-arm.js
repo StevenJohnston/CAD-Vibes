@@ -1197,7 +1197,10 @@ export function buildThroatArm(params, kin) {
     const bRearLow = allPins.find(b => b.role === 'rear_lower') || null;
     const snapPins = allPins.filter(b => b.type !== 'dowel');
     const dowelPins = allPins.filter(b => b.type === 'dowel');
-    const wallT = sh.wallT;
+    // 06-only wall thickness: 1.0 mm physical walls (rear/boot/P6/P5 outer surfaces move
+    // inward from the 2.6 mm kinematics values; all inner clearances unchanged). Kinematics
+    // keep sh.wallT = 2.6 so frozen 03/01b geometry is untouched.
+    const wallT = 1.0;
 
     // Local print Z (= world X - sh.outerLeftX) — UNBROKEN full depth wSide..wSpineRight around entire perimeter!
     const wSide = sh.sideWallT;
@@ -1342,7 +1345,7 @@ export function buildThroatArm(params, kin) {
 
     // 1. Skin-Tight Concentric P6 Front Visor Arc (wraps ~255° underneath compact P6 right up to 1.15 mm of exiting blade!)
     const rP6In = sh.p6InR;     // 11.75 mm (+0.75 mm over 03/03b P6 boss & +0.85 mm over compact P6 flange!)
-    const rP6Out = sh.p6OutR;   // 14.35 mm -> front-most point Y = -60.6 mm (+12.4 mm BEHIND blade cut edge!)
+    const rP6Out = sh.p6OutR - (sh.wallT - wallT);   // 12.75 mm at 1.0 mm wall -> front-most point Y = -60.6 mm (+12.4 mm BEHIND blade cut edge!)
     const dP6Center = Math.hypot(p6.y, p6.z - kin.bladeCenterZ);
     const aToBladeCenter = Math.atan2(kin.bladeCenterZ - p6.z, -p6.y); // ~ -56° = 304°
     const bladeSafeR = kin.bladeR + 1.15; // Skin-tight 1.15 mm radial clearance right against exiting diamond blade!
@@ -1387,7 +1390,7 @@ export function buildThroatArm(params, kin) {
     const yP5L = pt.y - (p5CrownFlangeR + 4.0);
     const yP5R = pt.y + (p5CrownFlangeR + 4.0);
     const zP5In = sh.p5InZ;
-    const zP5Out = sh.p5OutZ;
+    const zP5Out = sh.p5OutZ - (sh.wallT - wallT);   // 1.0 mm crown wall (inner clearance unchanged)
 
     // Upper-rear snap-clip boss bounds around Pin #3 (bRearUp, between P5 & P9/P7!)
     const rearUpOut0 = bRearUp ? ptPin(bRearUp, -clipBossBack, +clipBossN) : null;
@@ -1558,7 +1561,7 @@ export function buildThroatArm(params, kin) {
     // 1.15 mm of the INNER rim of the exiting blade past 19c/19d's front tip right opposite the 1.15 mm P6 visor tip!)
     const rBossIdler = Math.max(15.5, kin.idlerBeltPulleyR + 2.5, kin.idlerSocketR + 4.8);
     const yInnerSpine = Math.max(kin.tableMaxY + 4.0, kin.p3.y - rBossIdler);
-    const linerT = 2.0;
+    const linerT = 1.0;
     const rLinerOut = kin.beltGuideRails.innerR - 0.55;  // ~68.65 mm (+0.55 mm clear of 19c/19d, +1.35 mm clear of 03b!)
     const rLinerIn = rLinerOut - linerT;                 // ~66.65 mm (+3.65 mm clear outside one-piece stabilizer @ max stroke!)
     const rTipOut = kin.bladeInnerR - 1.15;              // ~70.05 mm (1.15 mm from INNER rim of exiting blade under P6!)
@@ -1627,9 +1630,63 @@ export function buildThroatArm(params, kin) {
       innerCInChain[0]
     ]);
 
-    // Exact circular pass-through around P_drive outboard collar (dropZ = 0 -> zero vertical stadium gap!)
+    // Apple-shaped pass-through around P_drive outboard collar (dropZ = 0 -> zero vertical stadium gap!)
+    // P_drive collar clearance hole shaped as the Apple-logo bitten apple with a leaf.
+    // The Apple Inc. logo path by etn-ccis (MIT), from SVG Repo / blui-icons (viewBox 0 0 24 24).
+    // Sampled directly, flipped horizontally (leaf on -x) with the BITE REMOVED (smooth edge),
+    // and scaled to clear the drive boss. Returns [body, leaf] hole loops centred on the collar.
+    const makeAppleLogoHole = (cx, cy, s) => {
+      const BODY = [
+        [[18.71, 19.5]],
+        [[17.88, 20.74], [17, 21.95], [15.66, 21.97]],
+        [[14.32, 22], [13.89, 21.18], [12.37, 21.18]],
+        [[10.84, 21.18], [10.37, 21.95], [9.09997, 22]],
+        [[7.78997, 22.05], [6.79997, 20.68], [5.95997, 19.47]],
+        [[4.24997, 17], [2.93997, 12.45], [4.69997, 9.39]],
+        [[5.56997, 7.87], [7.12997, 6.91], [8.81997, 6.88]],
+        [[10.1, 6.86], [11.32, 7.75], [12.11, 7.75]],
+        [[12.89, 7.75], [14.37, 6.68], [15.92, 6.84]],
+        [[16.57, 6.87], [18.39, 7.1], [19.56, 8.82]],
+        [[20.7, 12.0], [20.7, 16.0], [18.71, 19.5]] // BITE REMOVED: one smooth convex edge
+      ];
+      const LEAF = [
+        [[13, 3.5]],
+        [[13.73, 2.67], [14.94, 2.04], [15.94, 2]],
+        [[16.07, 3.17], [15.6, 4.35], [14.9, 5.19]],
+        [[14.21, 6.04], [13.07, 6.7], [11.95, 6.61]],
+        [[11.8, 5.46], [12.36, 4.26], [13, 3.5]]
+      ];
+      const samplePath = (segs, n = 14) => {
+        const pts = [];
+        let cur = segs[0][0];
+        pts.push({ x: cur[0], y: cur[1] });
+        for (let i = 1; i < segs.length; i++) {
+          const [p1, p2, p3] = segs[i];
+          for (let k = 1; k <= n; k++) {
+            const t = k / n, u = 1 - t;
+            pts.push({
+              x: u * u * u * cur[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0],
+              y: u * u * u * cur[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]
+            });
+          }
+          cur = p3;
+        }
+        return pts;
+      };
+      const CX = 11.515, CY = 14.42; // body bbox centre (x 2.94..20.09, y 6.84..22.0)
+      // Horizontally FLIPPED (leaf now on the -x side) and bite-free.
+      const toLocal = (p, lift = 0) => ({ x: cx + (CX - p.x) * s, y: cy + (CY - p.y + lift) * s });
+      const cleanLoop = (raw) => {
+        const clean = [];
+        for (const p of raw) { const q = clean[clean.length - 1]; if (!q || Math.hypot(p.x - q.x, p.y - q.y) > 1e-9) clean.push(p); }
+        if (clean.length > 1 && Math.hypot(clean[0].x - clean[clean.length - 1].x, clean[0].y - clean[clean.length - 1].y) < 1e-9) clean.pop();
+        return ensureCCW2D(clean);
+      };
+      // Leaf lifted 0.3 SVG units so it stays a printable bridge clear of the body.
+      return [cleanLoop(samplePath(BODY).map(p => toLocal(p))), cleanLoop(samplePath(LEAF).map(p => toLocal(p, 0.3)))];
+    };
     const driveBossR = kin.bearingPocketR + 5.0;
-    const pDriveCollarHole = makeCircle2D(pDrv.y, pDrv.z, driveBossR + 1.5, 40);
+    const pDriveCollarHoles = makeAppleLogoHole(pDrv.y, pDrv.z, 2.75);
 
     // 3× Through-boss symmetric twin-jaw XY-plane snap-clip cavities + 1× rear-lower blind conical dowel socket!
     // Orient front_low (b0) rotated 180° (root toward b1, short tip toward P6) for minimal forward silhouette!
@@ -1641,12 +1698,13 @@ export function buildThroatArm(params, kin) {
     const dowelInnerPolys = dowelPins.map(pin => makeCircle2D(pin.y, pin.z, dw.socketR, 28));
     const dowelEntryPolys = dowelPins.map(pin => makeCircle2D(pin.y, pin.z, dw.socketR + dowelChamf, 28));
 
-    // "Natsuko" heart cutout — through the 2.0 mm -X sidewall ONLY (Layer 0), into the
-    // hollow mid-cavity. The heart is a FULL cutout split into upper/lower voids by a solid
-    // horizontal bar across its middle; NATSUKO is stencil-cut through that bar. Text is
-    // mirrored (mirrorX) so it reads correctly from the -X outside face, where local +x (saw Y)
-    // appears to the viewer's left. Placement is searched against the real midCavityPoly /
-    // P_drive hole; if nothing fits a preset, the logo is omitted rather than breaking the shroud.
+    // "Natsuko" 3D gift box cutout — through the 1.0 mm -X sidewall ONLY (Layer 0), into the
+    // hollow mid-cavity. Front face + offset top/side parallelograms are void panes inset from
+    // the silhouette; solid ribbons cross the faces (horizontal ribbon carries NATSUKO, cut
+    // through it along the front), with a two-loop bow above the back edge. Text is mirrored
+    // (mirrorX) so it reads correctly from the -X outside face, where local +x (saw Y) appears
+    // to the viewer's left. Placement is searched against the real midCavityPoly / P_drive
+    // hole; if nothing fits a preset, the logo is omitted rather than breaking the shroud.
     const natuskoCutouts = (() => {
       const loopSamples = (loop) => {
         const pts = [];
@@ -1684,108 +1742,101 @@ export function buildThroatArm(params, kin) {
         return true;
       };
       const cavityEdges = makeEdges(midCavityPoly), sideEdges = makeEdges(sideWallPoly);
-      const driveEdges = makeEdges(pDriveCollarHole), clipEdges = clipWidePolys.map(makeEdges);
+      const driveEdges = pDriveCollarHoles.map(makeEdges), clipEdges = clipWidePolys.map(makeEdges);
       const loopInside = (loop, poly, edges, margin) => loopSamples(loop).every(p => sampleClearOfEdges(p, edges, margin) && pointInPoly(p.x, p.y, poly));
       const loopClearOf = (loop, poly, edges, margin) => loopSamples(loop).every(p => sampleClearOfEdges(p, edges, margin) && !pointInPoly(p.x, p.y, poly));
-      // Classic smooth parametric heart curve: rounded lobes, shallow dip, pointed tip
-      // (C1 everywhere except the natural bottom cusp — no angular Bézier joins).
-      const makeHeart = (W, H, segs = 120) => {
-        const raw = [];
+      const makeEllipse2D = (cx, cy, rx, ry, rotDeg, segs = 18) => {
+        const r = (rotDeg * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+        const pts = [];
         for (let i = 0; i < segs; i++) {
-          const t = (i / segs) * Math.PI * 2;
-          raw.push({
-            x: 16 * Math.pow(Math.sin(t), 3),
-            y: 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)
-          });
+          const a = (i / segs) * Math.PI * 2;
+          const ex = rx * Math.cos(a), ey = ry * Math.sin(a);
+          pts.push({ x: cx + ex * c - ey * s, y: cy + ex * s + ey * c });
         }
-        const xs = raw.map(p => p.x), ys = raw.map(p => p.y);
-        const sx = W / (Math.max(...xs) - Math.min(...xs));
-        const sy = H / (Math.max(...ys) - Math.min(...ys));
-        const cx0 = 0.5 * (Math.max(...xs) + Math.min(...xs));
-        const cy0 = 0.5 * (Math.max(...ys) + Math.min(...ys));
-        return raw.map(p => ({ x: (p.x - cx0) * sx, y: (p.y - cy0) * sy }));
+        return ensureCCW2D(pts);
       };
-      // Intersections of a horizontal line y with the heart outline: [left, right] or null.
-      const heartCrossings = (pts, y) => {
-        const xs = [];
-        for (let i = 0; i < pts.length; i++) {
-          const a = pts[i], b = pts[(i + 1) % pts.length];
-          if ((a.y - y) * (b.y - y) < 0) xs.push(a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y));
+      // 3D gift box in logo-local coords: front face (Fw x Fh) plus top/side parallelograms
+      // offset by the slant (dx, dy). Face panes are void polygons inset b from the silhouette
+      // and split by the ribbons (rv vertical, rh horizontal); a bow sits above the back edge.
+      const makeGiftbox = (size, rh) => {
+        const { Fw, Fh, dx, dy, b, rv } = size;
+        const segOK = (e, scale) => (e[1] - e[0]) * scale >= 4 && (e[3] - e[2]) * scale >= 4;
+        const voids = [];
+        // Front face: 4 rounded-rect panes split by the vertical and horizontal ribbons.
+        for (const ySeg of [[-Fh / 2 + b, -rh / 2], [rh / 2, Fh / 2 - b]]) {
+          for (const xSeg of [[-Fw / 2 + b, -rv / 2], [rv / 2, Fw / 2 - b]]) {
+            const w = xSeg[1] - xSeg[0], h = ySeg[1] - ySeg[0];
+            if (w < 4 || h < 4) return null;
+            const r = makeRoundedRect2D(0.5 * (xSeg[0] + xSeg[1]), 0.5 * (ySeg[0] + ySeg[1]), w, h, Math.min(1.5, w / 4, h / 4), 3);
+            if (!r || r.length < 4) return null;
+            voids.push(r);
+          }
         }
-        xs.sort((p, q) => p - q);
-        return xs.length === 2 ? [{ x: xs[0], y }, { x: xs[1], y }] : null;
-      };
-      const heartHalfWidthAt = (pts, y) => {
-        const c = heartCrossings(pts, y);
-        return c ? 0.5 * (c[1].x - c[0].x) : 0;
-      };
-      // Split the heart outline at height y into the two chains between its crossings;
-      // returns [chainOverTop, chainUnderBottom] (vertex lists, crossings appended at the end).
-      const splitHeartAtY = (pts, y) => {
-        const cross = [];
-        for (let i = 0; i < pts.length; i++) {
-          const a = pts[i], b = pts[(i + 1) % pts.length];
-          if ((a.y - y) * (b.y - y) < 0) cross.push({ edge: i, pt: { x: a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y), y } });
+        // Top face parallelogram: s along the front edge, t along the slant. One ribbon
+        // (slant-parallel, rv) splits it into two panes; the front-to-back ribbon wraps here.
+        const topP = (s, t) => ({ x: -Fw / 2 + s * Fw + t * dx, y: Fh / 2 + t * dy });
+        const topSEdges = [b / Fw, 0.5 - rv / (2 * Fw), 0.5 + rv / (2 * Fw), 1 - b / Fw];
+        const topTEdges = [b / dy, 1 - b / dy];
+        if (!segOK(topSEdges, Fw) || dy - 2 * b < 4) return null;
+        for (let i = 0; i < 2; i++) {
+          const q = ensureCCW2D([
+            topP(topSEdges[2 * i], topTEdges[0]), topP(topSEdges[2 * i + 1], topTEdges[0]),
+            topP(topSEdges[2 * i + 1], topTEdges[1]), topP(topSEdges[2 * i], topTEdges[1])
+          ]);
+          if (!q || q.length < 4) return null;
+          voids.push(q);
         }
-        if (cross.length !== 2) return null;
-        const [c0, c1] = cross.sort((p, q) => p.pt.x - q.pt.x);
-        const chain = (fromEdge, toEdge) => {
-          const out = [];
-          for (let i = fromEdge + 1; i !== toEdge; i = (i + 1) % pts.length) out.push(pts[i]);
-          return out;
-        };
-        const a = [...chain(c0.edge, c1.edge), c1.pt, c0.pt];
-        const b = [...chain(c1.edge, c0.edge), c0.pt, c1.pt];
-        const maxY = (ch) => Math.max(...ch.map(p => p.y));
-        return maxY(a) >= maxY(b) ? [a, b] : [b, a];
-      };
-      // Full heart cutout with a solid bar across its middle: upper void (above the bar top)
-      // and lower void (below the bar bottom). The strip between them stays solid panel.
-      const makeHeartVoids = (pts, barHalfH) => {
-        const top = splitHeartAtY(pts, barHalfH);
-        const bot = splitHeartAtY(pts, -barHalfH);
-        if (!top || !bot) return null;
-        const upper = ensureCCW2D(top[0]);
-        const lower = ensureCCW2D(bot[1]);
-        if (!upper || !lower || upper.length < 4 || lower.length < 4) return null;
-        return [upper, lower];
+        // Side face parallelogram: s up the front edge, t along the slant. One ribbon
+        // (slant-parallel, rh) splits it into two panes.
+        const sideP = (s, t) => ({ x: Fw / 2 + t * dx, y: -Fh / 2 + s * Fh + t * dy });
+        const sideSEdges = [b / Fh, 0.5 - rh / (2 * Fh), 0.5 + rh / (2 * Fh), 1 - b / Fh];
+        const sideTEdges = [b / dx, 1 - b / dx];
+        if (!segOK(sideSEdges, Fh) || dx - 2 * b < 4) return null;
+        for (let i = 0; i < 2; i++) {
+          const q = ensureCCW2D([
+            sideP(sideSEdges[2 * i], sideTEdges[0]), sideP(sideSEdges[2 * i + 1], sideTEdges[0]),
+            sideP(sideSEdges[2 * i + 1], sideTEdges[1]), sideP(sideSEdges[2 * i], sideTEdges[1])
+          ]);
+          if (!q || q.length < 4) return null;
+          voids.push(q);
+        }
+        // Bow: two tilted loop holes above the back-top edge (solid panel between them = knot).
+        const bowY = Fh / 2 + dy + 5.5;
+        const bowL = makeEllipse2D(dx / 2 - 8, bowY, 5.5, 3.8, -30);
+        const bowR = makeEllipse2D(dx / 2 + 8, bowY, 5.5, 3.8, 30);
+        if (!bowL || !bowR) return null;
+        voids.push(bowL, bowR);
+        return voids;
       };
       const xform = (pts, cx, cz, rot) => {
         const c = Math.cos(rot), s = Math.sin(rot);
         return pts.map(p => ({ x: cx + p.x * c - p.y * s, y: cz + p.x * s + p.y * c }));
       };
       const sizes = [
-        { heartW: 54, heartH: 54 },
-        { heartW: 52, heartH: 52 },
-        { heartW: 50, heartH: 51 },
-        { heartW: 48, heartH: 49 },
-        { heartW: 46, heartH: 47 },
-        { heartW: 44, heartH: 45 },
-        { heartW: 42, heartH: 43 }
+        { Fw: 46, Fh: 42, dx: 15, dy: 14, b: 3.0, rv: 7 },
+        { Fw: 44, Fh: 40, dx: 14, dy: 13, b: 2.8, rv: 7 },
+        { Fw: 42, Fh: 38, dx: 13, dy: 12, b: 2.8, rv: 6.5 },
+        { Fw: 40, Fh: 36, dx: 12, dy: 11, b: 2.6, rv: 6.5 },
+        { Fw: 38, Fh: 34, dx: 12, dy: 11, b: 2.6, rv: 6 }
       ];
       const textSpecs = [
-        { charW: 6.2, charH: 12, stroke: 1.6, gap: 1.0 },
-        { charW: 5.9, charH: 11.5, stroke: 1.55, gap: 0.95 },
-        { charW: 5.6, charH: 10.5, stroke: 1.5, gap: 0.9 },
-        { charW: 5.2, charH: 10, stroke: 1.45, gap: 0.85 },
-        { charW: 5.0, charH: 9.5, stroke: 1.4, gap: 0.85 },
-        { charW: 4.6, charH: 9, stroke: 1.35, gap: 0.8 },
-        { charW: 4.2, charH: 8.5, stroke: 1.3, gap: 0.75 },
-        { charW: 3.9, charH: 8, stroke: 1.25, gap: 0.7 }
+        { charW: 5.4, charH: 9.5, stroke: 1.4, gap: 0.85 },
+        { charW: 5.1, charH: 9, stroke: 1.35, gap: 0.8 },
+        { charW: 4.8, charH: 8.5, stroke: 1.3, gap: 0.75 },
+        { charW: 4.5, charH: 8, stroke: 1.25, gap: 0.7 },
+        { charW: 4.2, charH: 7.5, stroke: 1.2, gap: 0.65 },
+        { charW: 4.0, charH: 7, stroke: 1.15, gap: 0.6 }
       ];
       for (const size of sizes) {
-        const outer = makeHeart(size.heartW, size.heartH);
         for (const ts of textSpecs) {
-          const barHalfH = ts.charH / 2 + 2.2;
-          const voids = makeHeartVoids(outer, barHalfH);
+          // Horizontal ribbon width: 2.2 mm clearance above and below the text.
+          const rh = ts.charH + 4.4;
+          const voids = makeGiftbox(size, rh);
           if (!voids) continue;
-          // Mirrored so NATSUKO reads correctly from the -X outside face.
+          // NATSUKO along the horizontal ribbon across the front face (mirrored for -X view).
           const textLoops = buildStencilTextLoops('NATSUKO', 0, 0, ts.charW, ts.charH, ts.stroke, ts.gap, 0, true);
           if (!textLoops || !textLoops.length) continue;
-          // Text must sit inside the solid bar: vertically with margin, horizontally inside
-          // the heart at the bar's top/bottom edges, and clear of both void polygons.
-          const ys = textLoops.flatMap(l => l.map(p => p.y));
-          if (Math.max(...ys) > barHalfH - 2.0 || Math.min(...ys) < -barHalfH + 2.0) continue;
+          // Text must stay clear of every face pane (2.0 mm) — the ribbon strip is solid panel.
           const voidEdges = voids.map(makeEdges);
           if (!textLoops.every(l => voidEdges.every((ve, i) => loopClearOf(l, voids[i], ve, 2.0)))) continue;
           for (const rotDeg of [-8, -4, 0, 4, 8, 10, 11, 12, 13, 14, 16, 20, 24, 28]) {
@@ -1800,7 +1851,7 @@ export function buildThroatArm(params, kin) {
                   const fits = (loops) => loops.every(l =>
                     loopInside(l, midCavityPoly, cavityEdges, 2.0)
                     && loopInside(l, sideWallPoly, sideEdges, 2.0)
-                    && loopClearOf(l, pDriveCollarHole, driveEdges, 1.5)
+                    && driveEdges.every((de, i) => loopClearOf(l, pDriveCollarHoles[i], de, 1.5))
                     && clipEdges.every((ce, i) => loopClearOf(l, clipWidePolys[i], ce, 1.5)));
                   if (fits(shell)) {
                     const placed = [...shell, ...textR.map(l => xform(l, cx, cz, 0))];
@@ -1821,13 +1872,13 @@ export function buildThroatArm(params, kin) {
     // ---- 100% SUPPORT-FREE WATERTIGHT Z-STACK (w = 0 on -X outer face -> wSpineRight flush at spineInnerX!) ----
 
     // Layer 0 [0 .. wSide]: Solid Full-C -X left sidewall w/ circular P_drive cutout & through-boss snap-clip slots!
-    // Natusko heart/bar stencil cuts live ONLY in this 2.0 mm sidewall layer (both caps + wall loops).
-    mb.addTriangulatedZ(sideWallPoly, [pDriveCollarHole, ...clipWidePolys, ...natuskoCutouts], 0, false);
+    // Natsuko gift box stencil cuts live ONLY in this 1.0 mm sidewall layer (both caps + wall loops).
+    mb.addTriangulatedZ(sideWallPoly, [...pDriveCollarHoles, ...clipWidePolys, ...natuskoCutouts], 0, false);
     mb.addWallLoop(sideWallPoly, 0, wSide, false);
-    mb.addWallLoop(pDriveCollarHole, 0, wSide, true);
+    pDriveCollarHoles.forEach(p => mb.addWallLoop(p, 0, wSide, true));
     clipWidePolys.forEach(p => mb.addWallLoop(p, 0, wSide, true));
     natuskoCutouts.forEach(p => mb.addWallLoop(p, 0, wSide, true));
-    mb.addTriangulatedZ(midCavityPoly, [pDriveCollarHole, ...natuskoCutouts], wSide, true);
+    mb.addTriangulatedZ(midCavityPoly, [...pDriveCollarHoles, ...natuskoCutouts], wSide, true);
 
     // Sleek Inside-C Circular Splash Liner (independent rib running uninterrupted from wSide -> wSpineRight!)
     mb.addWallLoop(innerCLinerPoly, wSide, wSpineRight, false);
@@ -1857,7 +1908,7 @@ export function buildThroatArm(params, kin) {
 
     parts.push(createPart({
       id: 'upper_splash_hood',
-      name: `Tool-Free Straight-On +X Snap-Latch Tight-Visor Splash Shroud (${snapPins.length}× Twin-Jaw Clips) — Natsuko Heart Cutout`,
+      name: `Tool-Free Straight-On +X Snap-Latch Tight-Visor Splash Shroud (${snapPins.length}× Twin-Jaw Clips) — Natsuko Gift Box Cutout`,
       category: 'throat',
       filename: '06_full_splash_shroud.stl',
       mesh: mb,
@@ -1871,7 +1922,7 @@ export function buildThroatArm(params, kin) {
         rotation: SIDE_PROFILE_POS
       },
       explodedOffset: [-58, 0, 12],
-      printOrientationNote: `ABS — Black (40101). Print FLAT on its smooth -X outer left sidewall at Z=0 (3–4 walls, 20% gyroid, ZERO supports!). -X sidewall carries a large full through-cut Natsuko heart with a solid bar across its middle and NATSUKO stencil-cut through the bar (2.0 mm sidewall only — water can pass through the heart). Align straight on and press firmly RIGHT (+X) until all ${snapPins.length} twin-jaw snap clips click flush onto 03's 45° detent pins (zero downward slotting needed!). Pull straight LEFT (-X) to remove.`
+      printOrientationNote: `ABS — Black (40101). Print FLAT on its smooth -X outer left sidewall at Z=0 (2 walls for the 1.0 mm sidewall, 20% gyroid, ZERO supports!). -X sidewall carries a large through-cut 3D Natsuko gift box with ribbons crossing its faces and NATSUKO stencil-cut along the horizontal ribbon (1.0 mm sidewall only — water can pass through the panes). Align straight on and press firmly RIGHT (+X) until all ${snapPins.length} twin-jaw snap clips click flush onto 03's 45° detent pins (zero downward slotting needed!). Pull straight LEFT (-X) to remove.`
     }));
   }
 
