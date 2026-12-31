@@ -1641,14 +1641,193 @@ export function buildThroatArm(params, kin) {
     const dowelInnerPolys = dowelPins.map(pin => makeCircle2D(pin.y, pin.z, dw.socketR, 28));
     const dowelEntryPolys = dowelPins.map(pin => makeCircle2D(pin.y, pin.z, dw.socketR + dowelChamf, 28));
 
+    // "Natsuko" heart cutout — through the 2.0 mm -X sidewall ONLY (Layer 0), into the
+    // hollow mid-cavity. The heart is a FULL cutout split into upper/lower voids by a solid
+    // horizontal bar across its middle; NATSUKO is stencil-cut through that bar. Text is
+    // mirrored (mirrorX) so it reads correctly from the -X outside face, where local +x (saw Y)
+    // appears to the viewer's left. Placement is searched against the real midCavityPoly /
+    // P_drive hole; if nothing fits a preset, the logo is omitted rather than breaking the shroud.
+    const natuskoCutouts = (() => {
+      const loopSamples = (loop) => {
+        const pts = [];
+        for (let i = 0; i < loop.length; i++) {
+          const a = loop[i], b = loop[(i + 1) % loop.length];
+          const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2.0));
+          for (let s = 0; s < steps; s++) pts.push({ x: a.x + ((b.x - a.x) * s) / steps, y: a.y + ((b.y - a.y) * s) / steps });
+        }
+        return pts;
+      };
+      // Fast margin checks: every sample must be >= margin from all edges and on the
+      // required side (inside for cavity/sidewall, outside for holes). Early-exits on the
+      // first near edge; far edges are skipped by bounding box.
+      const makeEdges = (poly) => poly.map((a, i) => {
+        const b = poly[(i + 1) % poly.length];
+        return [a.x, a.y, b.x, b.y, Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)];
+      });
+      const pointInPoly = (px, py, poly) => {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          if (((poly[i].y > py) !== (poly[j].y > py)) && (px < (poly[j].x - poly[i].x) * (py - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x)) inside = !inside;
+        }
+        return inside;
+      };
+      const sampleClearOfEdges = (p, edges, margin) => {
+        const m2 = margin * margin;
+        for (const e of edges) {
+          if (p.x < e[4] - margin || p.x > e[6] + margin || p.y < e[5] - margin || p.y > e[7] + margin) continue;
+          const dx = e[2] - e[0], dy = e[3] - e[1];
+          const l2 = dx * dx + dy * dy;
+          const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - e[0]) * dx + (p.y - e[1]) * dy) / l2)) : 0;
+          const qx = p.x - (e[0] + t * dx), qy = p.y - (e[1] + t * dy);
+          if (qx * qx + qy * qy < m2) return false;
+        }
+        return true;
+      };
+      const cavityEdges = makeEdges(midCavityPoly), sideEdges = makeEdges(sideWallPoly);
+      const driveEdges = makeEdges(pDriveCollarHole), clipEdges = clipWidePolys.map(makeEdges);
+      const loopInside = (loop, poly, edges, margin) => loopSamples(loop).every(p => sampleClearOfEdges(p, edges, margin) && pointInPoly(p.x, p.y, poly));
+      const loopClearOf = (loop, poly, edges, margin) => loopSamples(loop).every(p => sampleClearOfEdges(p, edges, margin) && !pointInPoly(p.x, p.y, poly));
+      // Classic smooth parametric heart curve: rounded lobes, shallow dip, pointed tip
+      // (C1 everywhere except the natural bottom cusp — no angular Bézier joins).
+      const makeHeart = (W, H, segs = 120) => {
+        const raw = [];
+        for (let i = 0; i < segs; i++) {
+          const t = (i / segs) * Math.PI * 2;
+          raw.push({
+            x: 16 * Math.pow(Math.sin(t), 3),
+            y: 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)
+          });
+        }
+        const xs = raw.map(p => p.x), ys = raw.map(p => p.y);
+        const sx = W / (Math.max(...xs) - Math.min(...xs));
+        const sy = H / (Math.max(...ys) - Math.min(...ys));
+        const cx0 = 0.5 * (Math.max(...xs) + Math.min(...xs));
+        const cy0 = 0.5 * (Math.max(...ys) + Math.min(...ys));
+        return raw.map(p => ({ x: (p.x - cx0) * sx, y: (p.y - cy0) * sy }));
+      };
+      // Intersections of a horizontal line y with the heart outline: [left, right] or null.
+      const heartCrossings = (pts, y) => {
+        const xs = [];
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i], b = pts[(i + 1) % pts.length];
+          if ((a.y - y) * (b.y - y) < 0) xs.push(a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y));
+        }
+        xs.sort((p, q) => p - q);
+        return xs.length === 2 ? [{ x: xs[0], y }, { x: xs[1], y }] : null;
+      };
+      const heartHalfWidthAt = (pts, y) => {
+        const c = heartCrossings(pts, y);
+        return c ? 0.5 * (c[1].x - c[0].x) : 0;
+      };
+      // Split the heart outline at height y into the two chains between its crossings;
+      // returns [chainOverTop, chainUnderBottom] (vertex lists, crossings appended at the end).
+      const splitHeartAtY = (pts, y) => {
+        const cross = [];
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i], b = pts[(i + 1) % pts.length];
+          if ((a.y - y) * (b.y - y) < 0) cross.push({ edge: i, pt: { x: a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y), y } });
+        }
+        if (cross.length !== 2) return null;
+        const [c0, c1] = cross.sort((p, q) => p.pt.x - q.pt.x);
+        const chain = (fromEdge, toEdge) => {
+          const out = [];
+          for (let i = fromEdge + 1; i !== toEdge; i = (i + 1) % pts.length) out.push(pts[i]);
+          return out;
+        };
+        const a = [...chain(c0.edge, c1.edge), c1.pt, c0.pt];
+        const b = [...chain(c1.edge, c0.edge), c0.pt, c1.pt];
+        const maxY = (ch) => Math.max(...ch.map(p => p.y));
+        return maxY(a) >= maxY(b) ? [a, b] : [b, a];
+      };
+      // Full heart cutout with a solid bar across its middle: upper void (above the bar top)
+      // and lower void (below the bar bottom). The strip between them stays solid panel.
+      const makeHeartVoids = (pts, barHalfH) => {
+        const top = splitHeartAtY(pts, barHalfH);
+        const bot = splitHeartAtY(pts, -barHalfH);
+        if (!top || !bot) return null;
+        const upper = ensureCCW2D(top[0]);
+        const lower = ensureCCW2D(bot[1]);
+        if (!upper || !lower || upper.length < 4 || lower.length < 4) return null;
+        return [upper, lower];
+      };
+      const xform = (pts, cx, cz, rot) => {
+        const c = Math.cos(rot), s = Math.sin(rot);
+        return pts.map(p => ({ x: cx + p.x * c - p.y * s, y: cz + p.x * s + p.y * c }));
+      };
+      const sizes = [
+        { heartW: 54, heartH: 54 },
+        { heartW: 52, heartH: 52 },
+        { heartW: 50, heartH: 51 },
+        { heartW: 48, heartH: 49 },
+        { heartW: 46, heartH: 47 },
+        { heartW: 44, heartH: 45 },
+        { heartW: 42, heartH: 43 }
+      ];
+      const textSpecs = [
+        { charW: 6.2, charH: 12, stroke: 1.6, gap: 1.0 },
+        { charW: 5.9, charH: 11.5, stroke: 1.55, gap: 0.95 },
+        { charW: 5.6, charH: 10.5, stroke: 1.5, gap: 0.9 },
+        { charW: 5.2, charH: 10, stroke: 1.45, gap: 0.85 },
+        { charW: 5.0, charH: 9.5, stroke: 1.4, gap: 0.85 },
+        { charW: 4.6, charH: 9, stroke: 1.35, gap: 0.8 },
+        { charW: 4.2, charH: 8.5, stroke: 1.3, gap: 0.75 },
+        { charW: 3.9, charH: 8, stroke: 1.25, gap: 0.7 }
+      ];
+      for (const size of sizes) {
+        const outer = makeHeart(size.heartW, size.heartH);
+        for (const ts of textSpecs) {
+          const barHalfH = ts.charH / 2 + 2.2;
+          const voids = makeHeartVoids(outer, barHalfH);
+          if (!voids) continue;
+          // Mirrored so NATSUKO reads correctly from the -X outside face.
+          const textLoops = buildStencilTextLoops('NATSUKO', 0, 0, ts.charW, ts.charH, ts.stroke, ts.gap, 0, true);
+          if (!textLoops || !textLoops.length) continue;
+          // Text must sit inside the solid bar: vertically with margin, horizontally inside
+          // the heart at the bar's top/bottom edges, and clear of both void polygons.
+          const ys = textLoops.flatMap(l => l.map(p => p.y));
+          if (Math.max(...ys) > barHalfH - 2.0 || Math.min(...ys) < -barHalfH + 2.0) continue;
+          const voidEdges = voids.map(makeEdges);
+          if (!textLoops.every(l => voidEdges.every((ve, i) => loopClearOf(l, voids[i], ve, 2.0)))) continue;
+          for (const rotDeg of [-8, -4, 0, 4, 8, 10, 11, 12, 13, 14, 16, 20, 24, 28]) {
+            const rot = (rotDeg * Math.PI) / 180;
+            const voidsR = voids.map(v => xform(v, 0, 0, rot));
+            const textR = textLoops.map(l => xform(l, 0, 0, rot));
+            const tryCenters = (cxList, czList) => {
+              for (const cx of cxList) {
+                for (const cz of czList) {
+                  const shell = voidsR.map(l => xform(l, cx, cz, 0));
+                  // Clear of the cavity edge, the P_drive hole, and every snap-clip slot (all Layer-0 holes).
+                  const fits = (loops) => loops.every(l =>
+                    loopInside(l, midCavityPoly, cavityEdges, 2.0)
+                    && loopInside(l, sideWallPoly, sideEdges, 2.0)
+                    && loopClearOf(l, pDriveCollarHole, driveEdges, 1.5)
+                    && clipEdges.every((ce, i) => loopClearOf(l, clipWidePolys[i], ce, 1.5)));
+                  if (fits(shell)) {
+                    const placed = [...shell, ...textR.map(l => xform(l, cx, cz, 0))];
+                    if (fits(placed)) return placed;
+                  }
+                }
+              }
+              return null;
+            };
+            const hit = tryCenters([...Array(21)].map((_, i) => i * 2), [...Array(16)].map((_, i) => 212 + i * 2));
+            if (hit) return hit;
+          }
+        }
+      }
+      return [];
+    })();
+
     // ---- 100% SUPPORT-FREE WATERTIGHT Z-STACK (w = 0 on -X outer face -> wSpineRight flush at spineInnerX!) ----
 
     // Layer 0 [0 .. wSide]: Solid Full-C -X left sidewall w/ circular P_drive cutout & through-boss snap-clip slots!
-    mb.addTriangulatedZ(sideWallPoly, [pDriveCollarHole, ...clipWidePolys], 0, false);
+    // Natusko heart/bar stencil cuts live ONLY in this 2.0 mm sidewall layer (both caps + wall loops).
+    mb.addTriangulatedZ(sideWallPoly, [pDriveCollarHole, ...clipWidePolys, ...natuskoCutouts], 0, false);
     mb.addWallLoop(sideWallPoly, 0, wSide, false);
     mb.addWallLoop(pDriveCollarHole, 0, wSide, true);
     clipWidePolys.forEach(p => mb.addWallLoop(p, 0, wSide, true));
-    mb.addTriangulatedZ(midCavityPoly, [pDriveCollarHole], wSide, true);
+    natuskoCutouts.forEach(p => mb.addWallLoop(p, 0, wSide, true));
+    mb.addTriangulatedZ(midCavityPoly, [pDriveCollarHole, ...natuskoCutouts], wSide, true);
 
     // Sleek Inside-C Circular Splash Liner (independent rib running uninterrupted from wSide -> wSpineRight!)
     mb.addWallLoop(innerCLinerPoly, wSide, wSpineRight, false);
@@ -1678,7 +1857,7 @@ export function buildThroatArm(params, kin) {
 
     parts.push(createPart({
       id: 'upper_splash_hood',
-      name: `Tool-Free Straight-On +X Snap-Latch Tight-Visor Splash Shroud (${snapPins.length}× Twin-Jaw Clips)`,
+      name: `Tool-Free Straight-On +X Snap-Latch Tight-Visor Splash Shroud (${snapPins.length}× Twin-Jaw Clips) — Natsuko Heart Cutout`,
       category: 'throat',
       filename: '06_full_splash_shroud.stl',
       mesh: mb,
@@ -1692,7 +1871,7 @@ export function buildThroatArm(params, kin) {
         rotation: SIDE_PROFILE_POS
       },
       explodedOffset: [-58, 0, 12],
-      printOrientationNote: `ABS — Black (40101). Print FLAT on its smooth -X outer left sidewall at Z=0 (3–4 walls, 20% gyroid, ZERO supports!). Align straight on and press firmly RIGHT (+X) until all ${snapPins.length} twin-jaw snap clips click flush onto 03's 45° detent pins (zero downward slotting needed!). Pull straight LEFT (-X) to remove.`
+      printOrientationNote: `ABS — Black (40101). Print FLAT on its smooth -X outer left sidewall at Z=0 (3–4 walls, 20% gyroid, ZERO supports!). -X sidewall carries a large full through-cut Natsuko heart with a solid bar across its middle and NATSUKO stencil-cut through the bar (2.0 mm sidewall only — water can pass through the heart). Align straight on and press firmly RIGHT (+X) until all ${snapPins.length} twin-jaw snap clips click flush onto 03's 45° detent pins (zero downward slotting needed!). Pull straight LEFT (-X) to remove.`
     }));
   }
 
